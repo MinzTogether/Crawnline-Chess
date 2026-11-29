@@ -954,6 +954,184 @@ test('executeMatchReviewPass deduplicates repeated positions within a single pas
   assert.deepEqual(pass2.reviewedMoves[3].evalAfter, { type: 'cp', value: 45 });
 });
 
+test('Chess960 Game Review does not treat false stalemate as terminal when Chess960 castling is the only legal move (initialFen & fenAfter)', async () => {
+  const { Chess } = await import('chess.js');
+  const { applyChess960Move, canCastleChess960, toShredderFen } = await import('./chess960');
+
+  // Position where White has Kg1, Rh1, Ph2; Black has Ka8, Rf8, Ra2, Ph3.
+  // White is NOT in check and has 0 regular moves (chess.js reports isStalemate() === true),
+  // but Chess960 O-O (Kg1 + Rh1 -> Kg1, Rf1) IS strictly legal!
+  const rightsWithWK = { wK: 7, wQ: null, bK: null, bQ: null };
+  const beforeBlackMoveFen = 'k4r2/8/8/8/8/7p/1r5P/6KR b - - 0 1';
+  const beforeBlackEngineFen = toShredderFen(beforeBlackMoveFen, rightsWithWK);
+
+  const ply1 = applyChess960Move(beforeBlackMoveFen, rightsWithWK, 'b2', 'a2');
+  assert.ok(ply1);
+  // Sanity-check: chess.js alone believes ply1.fenAfter is stalemate, while Chess960 O-O is legal
+  assert.equal(new Chess(ply1.fenAfter).isStalemate(), true);
+  assert.equal(canCastleChess960(ply1.fenAfter, ply1.castlingRightsAfter, 'k').legal, true);
+  assert.equal(ply1.isDraw, false);
+
+  const ply2 = applyChess960Move(ply1.fenAfter, ply1.castlingRightsAfter, 'g1', 'h1');
+  assert.ok(ply2);
+  assert.equal(ply2.san, 'O-O');
+  assert.equal(ply2.uci, 'g1h1');
+
+  const moves: MoveRecord[] = [
+    {
+      ply: 1,
+      moveNumber: 1,
+      color: ply1.color,
+      san: ply1.san,
+      uci: ply1.uci,
+      from: ply1.from,
+      to: ply1.to,
+      piece: ply1.piece,
+      fenBefore: beforeBlackMoveFen,
+      fenAfter: ply1.fenAfter,
+      engineFenAfter: ply1.shredderFenAfter,
+      castlingRights960: ply1.castlingRightsAfter,
+    },
+    {
+      ply: 2,
+      moveNumber: 2,
+      color: ply2.color,
+      san: ply2.san,
+      uci: ply2.uci,
+      from: ply2.from,
+      to: ply2.to,
+      piece: ply2.piece,
+      fenBefore: ply1.fenAfter,
+      fenAfter: ply2.fenAfter,
+      engineFenAfter: ply2.shredderFenAfter,
+      castlingRights960: ply2.castlingRightsAfter,
+    },
+  ];
+
+  // Part A: False stalemate at ply1.fenAfter must STILL be evaluated by Stockfish, NOT short-circuited to 0cp
+  const evaluatedEngineFensA: string[] = [];
+  const resA = await executeMatchReviewPass({
+    initialFen: beforeBlackMoveFen,
+    initialEngineFen: beforeBlackEngineFen,
+    initialChess960Rights: rightsWithWK,
+    moves,
+    isStandardVariant: false,
+    depth: 10,
+    evaluatePosition: async (_fen, _depth, engineFen) => {
+      evaluatedEngineFensA.push(engineFen ?? _fen);
+      if (engineFen === ply1.shredderFenAfter) {
+        return okEval(-180, 'g1h1');
+      }
+      return okEval(-175, 'f8f1');
+    },
+    isCancelled: () => false,
+  });
+
+  assert.equal(resA.completed, true);
+  assert.equal(resA.error, null);
+  assert.equal(evaluatedEngineFensA.length, 3);
+  assert.ok(evaluatedEngineFensA.includes(ply1.shredderFenAfter));
+  // Real Stockfish eval (-180cp) preserved instead of fake stalemate 0cp, and O-O gets bestMoveBefore = g1h1
+  assert.deepEqual(resA.reviewedMoves[0].evalAfter, { type: 'cp', value: -180 });
+  assert.equal(resA.reviewedMoves[1].bestMoveBefore, 'g1h1');
+  assert.equal(resA.reviewedMoves[1].classification, 'best');
+
+  // Part B: False stalemate directly at initialFen must ALSO be sent to evaluatePosition
+  const evaluatedEngineFensB: string[] = [];
+  const resB = await executeMatchReviewPass({
+    initialFen: ply1.fenAfter,
+    initialEngineFen: ply1.shredderFenAfter,
+    initialChess960Rights: ply1.castlingRightsAfter,
+    moves: [{ ...moves[1], ply: 1 }],
+    isStandardVariant: false,
+    depth: 10,
+    evaluatePosition: async (_fen, _depth, engineFen) => {
+      evaluatedEngineFensB.push(engineFen ?? _fen);
+      return okEval(-180, 'g1h1');
+    },
+    isCancelled: () => false,
+  });
+
+  assert.equal(resB.completed, true);
+  assert.equal(evaluatedEngineFensB.length, 2);
+  assert.equal(evaluatedEngineFensB[0], ply1.shredderFenAfter);
+  assert.equal(resB.reviewedMoves[0].bestMoveBefore, 'g1h1');
+  assert.equal(resB.reviewedMoves[0].classification, 'best');
+});
+
+test('Chess960 Game Review detects true stalemate when neither regular moves nor Chess960 castling exist, and supports custom hasLegalChess960Move callback', async () => {
+  const { applyChess960Move } = await import('./chess960');
+
+  // Same geometry, but White has NO castling rights -> 1... Ra2 creates a genuine stalemate
+  const noRights = { wK: null, wQ: null, bK: null, bQ: null };
+  const beforeBlackMoveFen = 'k4r2/8/8/8/8/7p/1r5P/6KR b - - 0 1';
+  const ply1 = applyChess960Move(beforeBlackMoveFen, noRights, 'b2', 'a2');
+  assert.ok(ply1);
+  assert.equal(ply1.isDraw, true);
+
+  const stalemateMoves: MoveRecord[] = [
+    {
+      ply: 1,
+      moveNumber: 1,
+      color: ply1.color,
+      san: ply1.san,
+      uci: ply1.uci,
+      from: ply1.from,
+      to: ply1.to,
+      piece: ply1.piece,
+      fenBefore: beforeBlackMoveFen,
+      fenAfter: ply1.fenAfter,
+      engineFenAfter: ply1.shredderFenAfter,
+      castlingRights960: ply1.castlingRightsAfter,
+    },
+  ];
+
+  // Part A: True stalemate -> skips evaluatePosition on ply1.fenAfter and records 0cp directly
+  let evalCallsTrueStalemate = 0;
+  const trueStalemateRes = await executeMatchReviewPass({
+    initialFen: beforeBlackMoveFen,
+    initialEngineFen: beforeBlackMoveFen,
+    initialChess960Rights: noRights,
+    moves: stalemateMoves,
+    isStandardVariant: false,
+    depth: 10,
+    evaluatePosition: async () => {
+      evalCallsTrueStalemate += 1;
+      return okEval(-500, 'f8f1');
+    },
+    isCancelled: () => false,
+  });
+
+  assert.equal(trueStalemateRes.completed, true);
+  assert.equal(evalCallsTrueStalemate, 1); // Only initialFen evaluated; terminal stalemate resolved directly
+  assert.deepEqual(trueStalemateRes.reviewedMoves[0].evalAfter, { type: 'cp', value: 0 });
+
+  // Part B: Custom hasLegalChess960Move callback can override stalemate check explicitly
+  let callbackInvocations = 0;
+  let evalCallsWithCallback = 0;
+  const callbackRes = await executeMatchReviewPass({
+    initialFen: beforeBlackMoveFen,
+    moves: stalemateMoves,
+    isStandardVariant: false,
+    depth: 10,
+    hasLegalChess960Move: () => {
+      callbackInvocations += 1;
+      return true;
+    },
+    evaluatePosition: async () => {
+      evalCallsWithCallback += 1;
+      return okEval(-210, 'g1h1');
+    },
+    isCancelled: () => false,
+  });
+
+  assert.equal(callbackRes.completed, true);
+  assert.equal(callbackInvocations, 1);
+  assert.equal(evalCallsWithCallback, 2);
+  assert.deepEqual(callbackRes.reviewedMoves[0].evalAfter, { type: 'cp', value: -210 });
+});
+
+
 
 
 

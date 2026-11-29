@@ -3,6 +3,11 @@ import type { EvalScore, MoveRecord } from '../types/chess';
 import type { EvaluateOnceResult } from '../engine/stockfishService';
 import { positionKeyFromFen } from '../engine/evalStabilizer';
 import { classifyMove } from '../engine/uciParser';
+import {
+  hasLegalChess960Castling,
+  parseShredderFen,
+  type Chess960CastlingRights,
+} from './chess960';
 import { isTacticalPieceSacrifice } from './chessLogic';
 import { detectOpening } from './openings';
 
@@ -12,6 +17,14 @@ export interface MatchReviewPassParams {
   initialFen: string;
   /** Optional Shredder-FEN for Chess960 initial position evaluation */
   initialEngineFen?: string;
+  /** Optional Chess960 castling rights for initialFen (prevents false stalemate detection) */
+  initialChess960Rights?: Chess960CastlingRights | null;
+  /** Optional callback to determine whether a Chess960 position still has any legal move */
+  hasLegalChess960Move?: (
+    fen: string,
+    rights: Chess960CastlingRights | null,
+    engineFen?: string
+  ) => boolean;
   moves: MoveRecord[];
   isStandardVariant: boolean;
   depth?: number;
@@ -38,7 +51,31 @@ export interface MatchReviewPassResult {
   reviewedMoves: MoveRecord[];
 }
 
-function getTerminalScoreIfGameOver(fen: string): { score: EvalScore; bestMove: null } | null {
+function resolveChess960Rights(
+  explicitRights: Chess960CastlingRights | null | undefined,
+  engineFen: string | undefined,
+  isStandardVariant: boolean
+): Chess960CastlingRights | null {
+  if (explicitRights) return explicitRights;
+  if (isStandardVariant || !engineFen) return null;
+  const castlingField = engineFen.trim().split(/\s+/)[2];
+  if (!castlingField || castlingField === '-') return null;
+  const parsed = parseShredderFen(engineFen);
+  return parsed.ok ? parsed.castlingRights : null;
+}
+
+function getTerminalScoreIfGameOver(
+  fen: string,
+  options?: {
+    chess960Rights?: Chess960CastlingRights | null;
+    engineFen?: string;
+    hasLegalChess960Move?: (
+      fen: string,
+      rights: Chess960CastlingRights | null,
+      engineFen?: string
+    ) => boolean;
+  }
+): { score: EvalScore; bestMove: null } | null {
   try {
     const chess = new Chess(fen);
     if (!chess.isGameOver()) return null;
@@ -47,6 +84,21 @@ function getTerminalScoreIfGameOver(fen: string): { score: EvalScore; bestMove: 
         score: { type: 'mate', value: chess.turn() === 'w' ? -1 : 1 },
         bestMove: null,
       };
+    }
+    if (chess.isInsufficientMaterial() || chess.isDrawByFiftyMoves()) {
+      return {
+        score: { type: 'cp', value: 0 },
+        bestMove: null,
+      };
+    }
+    if (chess.isStalemate()) {
+      const rights = options?.chess960Rights ?? null;
+      const hasChess960Move = options?.hasLegalChess960Move
+        ? options.hasLegalChess960Move(fen, rights, options.engineFen)
+        : hasLegalChess960Castling(fen, rights);
+      if (hasChess960Move) {
+        return null;
+      }
     }
     return {
       score: { type: 'cp', value: 0 },
@@ -65,6 +117,8 @@ function getTerminalScoreIfGameOver(fen: string): { score: EvalScore; bestMove: 
 export async function executeMatchReviewPass({
   initialFen,
   initialEngineFen,
+  initialChess960Rights,
+  hasLegalChess960Move,
   moves,
   isStandardVariant,
   depth = 10,
@@ -87,7 +141,16 @@ export async function executeMatchReviewPass({
 
   let prevEval: { score: EvalScore; bestMove: string | null };
   const initialEvalFen = initialEngineFen ?? initialFen;
-  const initialTerminal = getTerminalScoreIfGameOver(initialFen);
+  const initialRights = resolveChess960Rights(
+    initialChess960Rights,
+    initialEngineFen,
+    isStandardVariant
+  );
+  const initialTerminal = getTerminalScoreIfGameOver(initialFen, {
+    chess960Rights: initialRights,
+    engineFen: initialEvalFen,
+    hasLegalChess960Move,
+  });
   if (initialTerminal) {
     prevEval = initialTerminal;
   } else {
@@ -126,9 +189,18 @@ export async function executeMatchReviewPass({
 
     const move = reviewed[i];
     const moveEngineFen = move.engineFenAfter ?? move.fenAfter;
+    const moveRights = resolveChess960Rights(
+      move.castlingRights960,
+      move.engineFenAfter,
+      isStandardVariant
+    );
     const moveCacheKey = positionKeyFromFen(moveEngineFen);
     let afterEval: { score: EvalScore; bestMove: string | null };
-    const terminalAfter = getTerminalScoreIfGameOver(move.fenAfter);
+    const terminalAfter = getTerminalScoreIfGameOver(move.fenAfter, {
+      chess960Rights: moveRights,
+      engineFen: moveEngineFen,
+      hasLegalChess960Move,
+    });
     const cachedAfter = terminalAfter ? null : passEvalCache.get(moveCacheKey) ?? null;
 
     if (terminalAfter) {

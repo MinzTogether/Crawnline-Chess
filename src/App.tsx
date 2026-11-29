@@ -1201,6 +1201,7 @@ export default function App() {
         const result = await executeMatchReviewPass({
           initialFen: targetInitialFen,
           initialEngineFen: targetInitialEngineFen,
+          initialChess960Rights: targetIsChess960 ? targetInitialRights : null,
           moves: targetMoves,
           isStandardVariant: targetIsStandard,
           depth: 10,

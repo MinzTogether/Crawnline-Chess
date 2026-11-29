@@ -454,6 +454,36 @@ export function canCastleChess960(
 }
 
 /**
+ * Returns true if the side to move has at least one strictly legal Chess960 castling move.
+ */
+export function hasLegalChess960Castling(
+  fen: string,
+  rights: Chess960CastlingRights | null | undefined
+): boolean {
+  if (!rights) return false;
+  return (
+    canCastleChess960(fen, rights, 'k').legal ||
+    canCastleChess960(fen, rights, 'q').legal
+  );
+}
+
+/**
+ * Returns true if the side to move has at least one legal Chess960 move (either regular or castling).
+ */
+export function hasLegalChess960Move(
+  fen: string,
+  rights: Chess960CastlingRights | null | undefined
+): boolean {
+  try {
+    const chess = new Chess(fen);
+    if (chess.moves().length > 0) return true;
+  } catch {
+    return false;
+  }
+  return hasLegalChess960Castling(fen, rights);
+}
+
+/**
  * Updates Chess960 castling rights after a regular or castling move.
  */
 export function updateChess960CastlingRights(
