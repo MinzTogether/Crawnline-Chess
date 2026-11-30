@@ -65,6 +65,66 @@ export const PauseModal: React.FC<PauseModalProps> = ({ onResume, onRestart, onR
   );
 };
 
+interface ExitMatchConfirmModalProps {
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+export const ExitMatchConfirmModal: React.FC<ExitMatchConfirmModalProps> = ({
+  onConfirm,
+  onCancel,
+}) => {
+  const { t } = useI18n();
+  return (
+    <div
+      className="fixed inset-0 z-[60] bg-black/72 flex items-center justify-center p-4 anim-backdrop-enter"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="exit-match-confirm-title"
+        aria-describedby="exit-match-confirm-desc"
+        data-testid="exit-match-confirm-modal"
+        className="w-full max-w-sm bg-[var(--app-surface)] border border-[var(--app-border-strong)] rounded-xl p-6 shadow-2xl flex flex-col gap-5 anim-modal-enter"
+      >
+        <div>
+          <h2 id="exit-match-confirm-title" className="text-xl font-extrabold text-[var(--app-text)]">
+            {t('exitMatchTitle')}
+          </h2>
+          <p
+            id="exit-match-confirm-desc"
+            className="text-sm text-[var(--app-text-muted)] mt-2 leading-relaxed"
+          >
+            {t('exitMatchPrompt')}
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            data-testid="exit-match-cancel"
+            onClick={onCancel}
+            className="w-full py-2.5 px-4 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text)] text-sm font-bold transition-colors cursor-pointer anim-interactive"
+          >
+            {t('confirmNo')}
+          </button>
+          <button
+            type="button"
+            data-testid="exit-match-confirm"
+            onClick={onConfirm}
+            className="w-full py-2.5 px-4 rounded-lg bg-[#C84B4B] hover:bg-[#D95959] text-white text-sm font-extrabold transition-colors cursor-pointer anim-interactive"
+          >
+            {t('confirmYes')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+
 interface GameOverModalProps {
   termination: GameTermination;
   whiteName: string;

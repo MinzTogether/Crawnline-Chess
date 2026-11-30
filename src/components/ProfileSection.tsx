@@ -341,51 +341,62 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-[var(--app-text)]">{t('matchHistory')}</h2>
-          <span className="text-xs text-[var(--app-text-muted)]">{t('clickToRateHint')}</span>
+          {savedMatches.length > 0 && (
+            <span className="text-xs text-[var(--app-text-muted)]">{t('clickToRateHint')}</span>
+          )}
         </div>
-        <div className="flex flex-col divide-y divide-[var(--app-border)]">
-          {savedMatches.map((m) => (
-            <div key={m.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-[var(--app-text)] truncate">
-                  {m.whiteName} vs {m.blackName}
+        {savedMatches.length === 0 ? (
+          <div
+            data-testid="profile-history-empty"
+            className="py-6 text-center text-xs text-[var(--app-text-muted)] leading-relaxed"
+          >
+            {t('noMatchesYet')}
+          </div>
+        ) : (
+          <div className="flex flex-col divide-y divide-[var(--app-border)]">
+            {savedMatches.map((m) => (
+              <div key={m.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[var(--app-text)] truncate">
+                    {m.whiteName} vs {m.blackName}
+                  </div>
+                  <div className="text-xs text-[var(--app-text-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 font-mono tabular-nums">
+                    <span className="font-bold text-[var(--app-text)]">{m.result}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-sans">{m.reason}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-sans">{m.openingName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {m.movesCount} {t('movesUnit')}
+                    </span>
+                    {(() => {
+                      const displayEstElo = m.userSide === 'b' ? m.blackGameElo : m.whiteGameElo;
+                      if (typeof displayEstElo !== 'number' || !Number.isFinite(displayEstElo)) return null;
+                      return (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[var(--app-accent)]">
+                            {t('estEloPrefix')} {displayEstElo} Elo
+                          </span>
+                        </>
+                      );
+                    })()}
+                  </div>
                 </div>
-                <div className="text-xs text-[var(--app-text-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 font-mono tabular-nums">
-                  <span className="font-bold text-[var(--app-text)]">{m.result}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-sans">{m.reason}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-sans">{m.openingName}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {m.movesCount} {t('movesUnit')}
-                  </span>
-                  {(() => {
-                    const displayEstElo = m.userSide === 'b' ? m.blackGameElo : m.whiteGameElo;
-                    if (typeof displayEstElo !== 'number' || !Number.isFinite(displayEstElo)) return null;
-                    return (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-[var(--app-accent)]">
-                          {t('estEloPrefix')} {displayEstElo} Elo
-                        </span>
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
 
-              <button
-                type="button"
-                onClick={() => onOpenMatchRating(m.pgn, `${m.whiteName} vs ${m.blackName}`)}
-                className="px-3.5 py-2 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold transition-colors flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer anim-interactive"
-              >
-                <span>{t('rateMatch')}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenMatchRating(m.pgn, `${m.whiteName} vs ${m.blackName}`)}
+                  className="px-3.5 py-2 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold transition-colors flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer anim-interactive"
+                >
+                  <span>{t('rateMatch')}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

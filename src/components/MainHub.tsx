@@ -193,26 +193,65 @@ export const MainHub: React.FC<MainHubProps> = ({
   };
 
   return (
-    <div className="hub-shell min-h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col md:flex-row">
-      {/* Left Vertical Chess.com-style Sidebar Rail (Tablet/Desktop/Landscape) — Strictly Home, Settings, Profile */}
-      <aside
-        aria-label="Main navigation"
-        className="hub-rail hidden md:flex md:flex-col md:w-[208px] lg:w-[244px] shrink-0 bg-[var(--app-rail)] border-r border-[var(--app-border)] p-4 justify-between sticky top-0 h-screen"
+    <div className="min-h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col">
+      {/* Top Brand & Profile Bar — visible on Phone Landscape, iPad, and PC; hidden strictly on Phone Portrait */}
+      <header
+        data-testid="hub-topbar"
+        className="hub-topbar sticky top-0 z-30 flex items-center justify-between gap-3 px-4 md:px-5 h-14 shrink-0 bg-[var(--app-rail)] border-b border-[var(--app-border)]"
       >
-        <div className="flex flex-col gap-5">
-          {/* Brand Lockup with Customizable App Icon */}
-          <div className="flex items-center gap-3 px-1.5 pt-1">
-            <AppLogoIcon iconId={preferences.appIcon} className="w-9 h-9 lg:w-10 lg:h-10 shrink-0" />
-            <div className="hub-rail-text min-w-0">
-              <div className="text-base lg:text-lg font-extrabold tracking-tight text-[var(--app-text)] leading-none truncate">
-                Crownline
-              </div>
-              <div className="text-[11px] text-[var(--app-text-muted)] mt-1 truncate">
-                {t('brandSubtitle')}
-              </div>
+        <button
+          type="button"
+          onClick={() => handleSelectNavSection('home')}
+          className="flex items-center gap-2.5 shrink-0 text-left cursor-pointer anim-interactive"
+        >
+          <AppLogoIcon iconId={preferences.appIcon} className="w-8 h-8 md:w-9 md:h-9 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-base font-extrabold tracking-tight text-[var(--app-text)] leading-none whitespace-nowrap">
+              Crownline
+            </div>
+            <div className="hidden md:block text-[11px] text-[var(--app-text-muted)] mt-0.5 truncate">
+              {t('brandSubtitle')}
             </div>
           </div>
+        </button>
 
+        <button
+          type="button"
+          onClick={() => handleSelectNavSection('profile')}
+          aria-label={safeDisplayName}
+          className="flex items-center gap-2.5 px-2 py-1.5 rounded-xl hover:bg-[var(--app-surface-hover)] border border-transparent hover:border-[var(--app-border)] transition-colors min-w-0 cursor-pointer anim-interactive"
+        >
+          {profile.avatarImage ? (
+            <img
+              src={profile.avatarImage}
+              alt={safeDisplayName}
+              className="w-7 h-7 rounded-lg object-cover border border-[var(--app-border-strong)] shrink-0"
+            />
+          ) : (
+            <div
+              className="w-7 h-7 rounded-lg shrink-0 flex items-center justify-center font-extrabold text-xs text-[#12160D]"
+              style={{ backgroundColor: profile.avatarColor }}
+            >
+              {profileInitials}
+            </div>
+          )}
+          <div className="min-w-0 text-left">
+            <div className="text-xs font-bold text-[var(--app-text)] truncate max-w-[160px] leading-tight">
+              {safeDisplayName}
+            </div>
+            <div className="hidden sm:block text-[10px] text-[var(--app-text-muted)] truncate max-w-[160px] leading-tight">
+              {safeTitle}
+            </div>
+          </div>
+        </button>
+      </header>
+
+      <div className="hub-shell flex-1 w-full flex flex-col md:flex-row min-h-0">
+        {/* Left Vertical Chess.com-style Sidebar Rail (Tablet/Desktop/Landscape) — Strictly Home, Settings, Profile */}
+        <aside
+          aria-label="Main navigation"
+          className="hub-rail hidden md:flex md:flex-col md:w-[208px] lg:w-[244px] shrink-0 bg-[var(--app-rail)] border-r border-[var(--app-border)] p-4 justify-between sticky top-14 h-[calc(100vh-3.5rem)]"
+        >
           {/* Navigation Links: Strictly Home, Settings, Profile */}
           <nav className="flex flex-col gap-1" aria-label="Primary sections">
             {navItems.map((item) => {
@@ -242,71 +281,10 @@ export const MainHub: React.FC<MainHubProps> = ({
               );
             })}
           </nav>
-        </div>
+        </aside>
 
-        {/* Bottom Compact Profile Card */}
-        <button
-          type="button"
-          onClick={() => handleSelectNavSection('profile')}
-          aria-label={safeDisplayName}
-          className="w-full overflow-hidden flex items-center gap-2.5 p-2 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] transition-colors text-left cursor-pointer anim-interactive"
-        >
-          {profile.avatarImage ? (
-            <img
-              src={profile.avatarImage}
-              alt={safeDisplayName}
-              className="w-9 h-9 rounded-lg shrink-0 object-cover border border-[var(--app-border-strong)]"
-            />
-          ) : (
-            <div
-              className="w-9 h-9 rounded-lg shrink-0 flex items-center justify-center font-extrabold text-sm text-[#12160D]"
-              style={{ backgroundColor: profile.avatarColor }}
-            >
-              {profileInitials}
-            </div>
-          )}
-          <div className="hub-rail-text min-w-0 flex-1">
-            <div className="text-xs font-bold text-[var(--app-text)] truncate">{safeDisplayName}</div>
-            <div className="text-[11px] text-[var(--app-text-muted)] truncate">{safeTitle}</div>
-          </div>
-        </button>
-      </aside>
-
-      {/* Mobile Portrait Top Brand Bar */}
-      <div className="hub-mobile-topbar md:hidden flex items-center justify-between gap-3 px-4 py-3 bg-[var(--app-rail)] border-b border-[var(--app-border)]">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <AppLogoIcon iconId={preferences.appIcon} className="w-8 h-8 shrink-0" />
-          <span className="text-base font-extrabold tracking-tight text-[var(--app-text)] whitespace-nowrap">
-            Crownline
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => handleSelectNavSection('profile')}
-          className="flex items-center gap-2 min-w-0 cursor-pointer"
-        >
-          {profile.avatarImage ? (
-            <img
-              src={profile.avatarImage}
-              alt={safeDisplayName}
-              className="w-6 h-6 rounded-md object-cover border border-[var(--app-border-strong)] shrink-0"
-            />
-          ) : (
-            <div
-              className="w-6 h-6 rounded-md shrink-0 flex items-center justify-center font-extrabold text-[10px] text-[#12160D]"
-              style={{ backgroundColor: profile.avatarColor }}
-            >
-              {profileInitials}
-            </div>
-          )}
-          <span className="text-xs font-bold text-[var(--app-text)] truncate max-w-[160px]">
-            {safeDisplayName}
-          </span>
-        </button>
-      </div>
-
-      {/* Main Content Area */}
-      <main className="hub-main flex-1 min-w-0 pb-20 md:pb-8">
+        {/* Main Content Area */}
+        <main className="hub-main flex-1 min-w-0 pb-20 md:pb-8">
         {/* ================= HOME VIEW (CHESS.COM-STYLE MODE LAUNCHER, NO BOARD) ================= */}
         {section === 'home' && (
           <div
@@ -558,35 +536,44 @@ export const MainHub: React.FC<MainHubProps> = ({
                       {t('viewAll')} →
                     </button>
                   </div>
-                  <div className="flex flex-col divide-y divide-[var(--app-border)]">
-                    {savedMatches.slice(0, 5).map((m) => (
-                      <div key={m.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-[var(--app-text)] truncate">
-                            {m.whiteName} vs {m.blackName}
+                  {savedMatches.length === 0 ? (
+                    <div
+                      data-testid="home-history-empty"
+                      className="py-6 text-center text-xs text-[var(--app-text-muted)] leading-relaxed"
+                    >
+                      {t('noMatchesYet')}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col divide-y divide-[var(--app-border)]">
+                      {savedMatches.slice(0, 5).map((m) => (
+                        <div key={m.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-bold text-[var(--app-text)] truncate">
+                              {m.whiteName} vs {m.blackName}
+                            </div>
+                            <div className="text-[11px] text-[var(--app-text-muted)] flex items-center gap-1.5 font-mono tabular-nums mt-0.5">
+                              <span className="font-bold text-[var(--app-text)]">{m.result}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-sans truncate">{m.openingName}</span>
+                              {typeof m.whiteAccuracy === 'number' && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{m.whiteAccuracy.toFixed(0)}%</span>
+                                </>
+                              )}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-[var(--app-text-muted)] flex items-center gap-1.5 font-mono tabular-nums mt-0.5">
-                            <span className="font-bold text-[var(--app-text)]">{m.result}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-sans truncate">{m.openingName}</span>
-                            {typeof m.whiteAccuracy === 'number' && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{m.whiteAccuracy.toFixed(0)}%</span>
-                              </>
-                            )}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenMatchRating(m.pgn, `${m.whiteName} vs ${m.blackName}`)}
+                            className="px-3.5 py-2 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-accent)] hover:text-[var(--app-accent-fg)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-text)] transition-colors whitespace-nowrap shrink-0 cursor-pointer anim-interactive"
+                          >
+                            {t('rateMatch')}
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onOpenMatchRating(m.pgn, `${m.whiteName} vs ${m.blackName}`)}
-                          className="px-3.5 py-2 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-accent)] hover:text-[var(--app-accent-fg)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-text)] transition-colors whitespace-nowrap shrink-0 cursor-pointer anim-interactive"
-                        >
-                          {t('rateMatch')}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
               </div>
             )}
@@ -1403,7 +1390,8 @@ export const MainHub: React.FC<MainHubProps> = ({
             onOpenMatchRating={onOpenMatchRating}
           />
         )}
-      </main>
+        </main>
+      </div>
 
       {/* Mobile Portrait Bottom Navigation Bar — Strictly Home, Settings, Profile (<= 10% height) */}
       <nav

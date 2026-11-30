@@ -3,14 +3,20 @@ import type { AppLanguage } from '../i18n/translations';
 import {
   ANIMATION_EASING_CURVES,
   ANIMATION_PRESET_DEFAULTS,
+  clampImpactIntensity,
+  clampPieceArcHeight,
   clampPieceSpeedMs,
   clampUiSpeedMultiplier,
+  isValidCaptureEffect,
+  isValidPieceAnimationType,
   type AnimationEasingId,
   type AnimationLevelId,
+  type CaptureEffectId,
+  type PieceAnimationTypeId,
 } from '../utils/animationConfig';
 import { resolveAppIconId, type AppIconId } from '../utils/appIconCatalog';
 
-export type { AnimationEasingId, AnimationLevelId, AppIconId };
+export type { AnimationEasingId, AnimationLevelId, AppIconId, CaptureEffectId, PieceAnimationTypeId };
 
 export type AppThemeId =
   | 'dark-slate'
@@ -590,11 +596,19 @@ export interface AppPreferences {
   pieceStyle: PieceStyleId;
   language: AppLanguage;
   animationLevel: AnimationLevelId;
+  pieceAnimationType: PieceAnimationTypeId;
+  captureEffect: CaptureEffectId;
   pieceSpeedMs: number;
   uiSpeedMultiplier: number;
+  pieceArcHeight: number;
+  impactIntensity: number;
   animationEasing: AnimationEasingId;
   pieceLiftEffect: boolean;
   pieceMoveAnimation: boolean;
+  moveTrailEffect: boolean;
+  landingRippleEffect: boolean;
+  castleRookAnimation: boolean;
+  promotionEffect: boolean;
   badgePopAnimation: boolean;
   boardHighlightsAnimation: boolean;
   evalBarAnimation: boolean;
@@ -615,11 +629,19 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   pieceStyle: 'classic',
   language: 'en',
   animationLevel: 'smooth',
+  pieceAnimationType: 'arc',
+  captureEffect: 'ring',
   pieceSpeedMs: 185,
   uiSpeedMultiplier: 1.0,
+  pieceArcHeight: 100,
+  impactIntensity: 100,
   animationEasing: 'smooth',
   pieceLiftEffect: true,
   pieceMoveAnimation: true,
+  moveTrailEffect: true,
+  landingRippleEffect: true,
+  castleRookAnimation: true,
+  promotionEffect: true,
   badgePopAnimation: true,
   boardHighlightsAnimation: true,
   evalBarAnimation: true,
@@ -641,40 +663,9 @@ export const DEFAULT_PROFILE: UserProfile = {
   bio: 'Studying openings and reviewing every match with Stockfish.',
 };
 
-export const SEEDED_MATCHES: SavedMatch[] = [
-  {
-    id: 'seed-italian-match',
-    date: 'Today',
-    whiteName: 'Club Challenger',
-    blackName: 'Stockfish (Club Player)',
-    result: '1-0',
-    reason: 'Checkmate',
-    openingName: 'C50 · Italian Game',
-    movesCount: 8,
-    pgn: '1. e4 e5 2. Nf3 Nc6 3. Bc4 d6 4. Nc3 Bg4 5. h3 Bh5 6. Nxe5 Bxd1 7. Bxf7+ Ke7 8. Nd5#',
-    whiteAccuracy: 92.4,
-    blackAccuracy: 68.5,
-    whiteGameElo: 2200,
-    blackGameElo: 1200,
-    userSide: 'w',
-  },
-  {
-    id: 'seed-opera-match',
-    date: 'Yesterday',
-    whiteName: 'Paul Morphy',
-    blackName: 'Duke Karl & Count Isouard',
-    result: '1-0',
-    reason: 'Checkmate',
-    openingName: 'C41 · Philidor Defense',
-    movesCount: 17,
-    pgn: '1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#',
-    whiteAccuracy: 97.6,
-    blackAccuracy: 64.5,
-    whiteGameElo: 2680,
-    blackGameElo: 1150,
-    userSide: 'w',
-  },
-];
+export const SEEDED_MATCHES: SavedMatch[] = [];
+
+const REMOVED_SEEDED_MATCH_IDS = new Set<string>(['seed-italian-match', 'seed-opera-match']);
 
 export const PREFERENCES_STORAGE_KEY = 'crownline_preferences_v1';
 export const PROFILE_STORAGE_KEY = 'crownline_profile_v1';
@@ -904,6 +895,14 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
       ? (payload.animationEasing as AnimationEasingId)
       : DEFAULT_PREFERENCES.animationEasing;
 
+  const pieceAnimationType: PieceAnimationTypeId = isValidPieceAnimationType(payload.pieceAnimationType)
+    ? payload.pieceAnimationType
+    : DEFAULT_PREFERENCES.pieceAnimationType;
+
+  const captureEffect: CaptureEffectId = isValidCaptureEffect(payload.captureEffect)
+    ? payload.captureEffect
+    : DEFAULT_PREFERENCES.captureEffect;
+
   return {
     appTheme,
     appIcon: resolveAppIconId(typeof payload.appIcon === 'string' ? payload.appIcon : undefined),
@@ -911,6 +910,8 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
     pieceStyle,
     language,
     animationLevel,
+    pieceAnimationType,
+    captureEffect,
     pieceSpeedMs:
       typeof payload.pieceSpeedMs === 'number'
         ? clampPieceSpeedMs(payload.pieceSpeedMs)
@@ -919,9 +920,21 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
       typeof payload.uiSpeedMultiplier === 'number'
         ? clampUiSpeedMultiplier(payload.uiSpeedMultiplier)
         : DEFAULT_PREFERENCES.uiSpeedMultiplier,
+    pieceArcHeight:
+      typeof payload.pieceArcHeight === 'number'
+        ? clampPieceArcHeight(payload.pieceArcHeight)
+        : DEFAULT_PREFERENCES.pieceArcHeight,
+    impactIntensity:
+      typeof payload.impactIntensity === 'number'
+        ? clampImpactIntensity(payload.impactIntensity)
+        : DEFAULT_PREFERENCES.impactIntensity,
     animationEasing,
     pieceLiftEffect: readBool(payload.pieceLiftEffect, DEFAULT_PREFERENCES.pieceLiftEffect),
     pieceMoveAnimation: readBool(payload.pieceMoveAnimation, DEFAULT_PREFERENCES.pieceMoveAnimation),
+    moveTrailEffect: readBool(payload.moveTrailEffect, DEFAULT_PREFERENCES.moveTrailEffect),
+    landingRippleEffect: readBool(payload.landingRippleEffect, DEFAULT_PREFERENCES.landingRippleEffect),
+    castleRookAnimation: readBool(payload.castleRookAnimation, DEFAULT_PREFERENCES.castleRookAnimation),
+    promotionEffect: readBool(payload.promotionEffect, DEFAULT_PREFERENCES.promotionEffect),
     badgePopAnimation: readBool(payload.badgePopAnimation, DEFAULT_PREFERENCES.badgePopAnimation),
     boardHighlightsAnimation: readBool(
       payload.boardHighlightsAnimation,
@@ -988,6 +1001,7 @@ function extractValidSavedMatches(raw: unknown): SavedMatch[] | null {
     const item = list[idx];
     if (!isRecord(item)) continue;
     const rawId = readString(item.id, '', 80).trim();
+    if (REMOVED_SEEDED_MATCH_IDS.has(rawId)) continue;
     const pgn = readString(item.pgn, '', 20000).trim();
     if (!pgn) continue;
 

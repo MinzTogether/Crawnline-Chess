@@ -6,15 +6,24 @@ import {
   type BoardArrow,
   type BoardThemeId,
   type EvalScore,
-  type MoveClassification,
 } from '../types/chess';
 import type { PieceStyleId } from '../types/preferences';
 import { getChess960LegalTargets, type Chess960CastlingRights } from '../game/chess960';
 import { stripCastlingRights } from '../game/chessLogic';
+import { computeMoveAnimation, type BoardLastMoveInfo } from '../game/moveAnimation';
 import { ChessPiece } from './ChessPieces';
 import { EvalBar } from './EvalBar';
 import { MoveBadge } from './MoveBadge';
 import { useI18n } from '../i18n/LanguageContext';
+
+const CAPTURE_SHARDS = [
+  { x: '-26px', y: '-22px', rot: '-42deg' },
+  { x: '26px', y: '-22px', rot: '42deg' },
+  { x: '-30px', y: '8px', rot: '-75deg' },
+  { x: '30px', y: '8px', rot: '75deg' },
+  { x: '-16px', y: '26px', rot: '-120deg' },
+  { x: '16px', y: '26px', rot: '120deg' },
+] as const;
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
@@ -35,7 +44,7 @@ interface ChessBoardProps {
   pieceStyle?: PieceStyleId;
   interactive: boolean;
   allowedTurn?: Color | 'both';
-  lastMove?: { from: Square; to: Square; classification?: MoveClassification } | null;
+  lastMove?: BoardLastMoveInfo | null;
   engineArrows: BoardArrow[];
   showCoordinates: boolean;
   showLegalMoves: boolean;
@@ -81,28 +90,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
   const fenPlacement = useMemo(() => fen.split(' ')[0], [fen]);
 
-  // Compute percentage delta so the moved piece glides smoothly from its origin square
-  const slideDelta = useMemo(() => {
-    if (!lastMove) return null;
-    const fromFile = FILES.indexOf(lastMove.from[0] as (typeof FILES)[number]);
-    const fromRank = parseInt(lastMove.from[1], 10);
-    const toFile = FILES.indexOf(lastMove.to[0] as (typeof FILES)[number]);
-    const toRank = parseInt(lastMove.to[1], 10);
-    if (fromFile < 0 || toFile < 0 || Number.isNaN(fromRank) || Number.isNaN(toRank)) return null;
-
-    const fromCol = orientation === 'w' ? fromFile : 7 - fromFile;
-    const toCol = orientation === 'w' ? toFile : 7 - toFile;
-    const fromRow = orientation === 'w' ? 8 - fromRank : fromRank - 1;
-    const toRow = orientation === 'w' ? 8 - toRank : toRank - 1;
-
-    // Account for piece container being 88% of square width/height
-    const scaleFactor = 100 / 88;
-    return {
-      x: `${(fromCol - toCol) * 100 * scaleFactor}%`,
-      y: `${(fromRow - toRow) * 100 * scaleFactor}%`,
-      key: `${lastMove.from}-${lastMove.to}-${fenPlacement}`,
-    };
-  }, [lastMove, orientation, fenPlacement]);
+  // Compute rich move animation geometry: primary glide, motion trail, castling rook sync, capture ghost & knockback
+  const moveAnim = useMemo(
+    () =>
+      computeMoveAnimation({
+        lastMove,
+        orientation,
+        fenAfter: fen,
+        pieceContainerPct: 88,
+      }),
+    [lastMove, orientation, fen]
+  );
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [draggingFrom, setDraggingFrom] = useState<Square | null>(null);
@@ -501,25 +499,110 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* Chess Piece SVG with smooth square-to-square glide on last move */}
-                  {piece && draggingFrom !== sq && (
-                    <div
-                      key={isLastTo && slideDelta ? slideDelta.key : `${sq}-${piece.color}-${piece.type}`}
-                      className={`w-[88%] h-[88%] relative z-10 pointer-events-none ${
-                        isLastTo && slideDelta ? 'anim-piece-slide' : ''
+                  {/* Landing settle pulse on destination square */}
+                  {isLastTo && moveAnim && (
+                    <span
+                      key={`ripple-${moveAnim.key}`}
+                      aria-hidden="true"
+                      className={`absolute inset-[14%] rounded-full border-2 pointer-events-none z-[12] anim-landing-ripple ${
+                        moveAnim.isCapture
+                          ? 'border-[#F59E0B]/85'
+                          : moveAnim.isPromotion
+                            ? 'border-[#F6C945]/95'
+                            : 'border-white/65'
                       }`}
-                      style={
-                        isLastTo && slideDelta
-                          ? ({
-                              '--slide-x': slideDelta.x,
-                              '--slide-y': slideDelta.y,
-                            } as React.CSSProperties)
-                          : undefined
-                      }
-                    >
-                      <ChessPiece type={piece.type} color={piece.color} pieceStyle={pieceStyle} />
-                    </div>
+                    />
                   )}
+
+                  {/* Promotion crown burst halo */}
+                  {isLastTo && moveAnim?.isPromotion && (
+                    <span
+                      key={`promo-ring-${moveAnim.key}`}
+                      aria-hidden="true"
+                      className="absolute inset-[6%] rounded-full border-[3px] border-[#F6C945] shadow-[0_0_16px_rgba(246,201,69,0.65)] pointer-events-none z-[14] anim-promo-ring"
+                    />
+                  )}
+
+                  {/* Capture VFX: Ghost piece + Shockwave ring + Shatter shards (all CSS-channel controlled) */}
+                  {moveAnim?.capturedGhost && moveAnim.capturedGhost.square === sq && (
+                    <React.Fragment key={`capture-vfx-${moveAnim.key}`}>
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-[6%] pointer-events-none z-[11] anim-capture-ghost"
+                        style={
+                          {
+                            '--knock-x': moveAnim.capturedGhost.knockX,
+                            '--knock-y': moveAnim.capturedGhost.knockY,
+                            '--knock-rot': moveAnim.capturedGhost.knockRot,
+                          } as React.CSSProperties
+                        }
+                      >
+                        <ChessPiece
+                          type={moveAnim.capturedGhost.piece.type}
+                          color={moveAnim.capturedGhost.piece.color}
+                          pieceStyle={pieceStyle}
+                        />
+                      </div>
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-[12%] rounded-full border-[3px] border-[#F59E0B]/90 pointer-events-none z-[13] anim-capture-ring"
+                      />
+                      {CAPTURE_SHARDS.map((shard, shardIdx) => (
+                        <span
+                          key={shardIdx}
+                          aria-hidden="true"
+                          className="absolute left-1/2 top-1/2 -ml-1 -mt-1 w-2 h-2 rounded-[2px] bg-[#F5C156] shadow-[0_0_6px_rgba(245,158,11,0.75)] pointer-events-none z-[14] anim-capture-shard"
+                          style={
+                            {
+                              '--shard-x': shard.x,
+                              '--shard-y': shard.y,
+                              '--shard-rot': shard.rot,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
+                    </React.Fragment>
+                  )}
+
+                  {/* Chess Piece SVG with upgraded movement styles & synchronized castling rook glide */}
+                  {piece && draggingFrom !== sq && (() => {
+                    const isPrimaryAnimated = Boolean(isLastTo && moveAnim);
+                    const isRookAnimated = Boolean(
+                      !isPrimaryAnimated && moveAnim?.secondaryRook && moveAnim.secondaryRook.square === sq
+                    );
+                    const animClass = isPrimaryAnimated
+                      ? `anim-piece-slide${moveAnim?.isPromotion ? ' anim-promo-glow' : ''}`
+                      : isRookAnimated
+                        ? 'anim-rook-slide'
+                        : '';
+                    const animStyle = isPrimaryAnimated && moveAnim
+                      ? ({
+                          '--slide-x': moveAnim.primary.slideX,
+                          '--slide-y': moveAnim.primary.slideY,
+                          '--anim-tilt-sign': String(moveAnim.primary.tiltSign),
+                        } as React.CSSProperties)
+                      : isRookAnimated && moveAnim?.secondaryRook
+                        ? ({
+                            '--slide-x': moveAnim.secondaryRook.slideX,
+                            '--slide-y': moveAnim.secondaryRook.slideY,
+                          } as React.CSSProperties)
+                        : undefined;
+                    const animKey = isPrimaryAnimated && moveAnim
+                      ? moveAnim.key
+                      : isRookAnimated && moveAnim
+                        ? `rook-${moveAnim.key}`
+                        : `${sq}-${piece.color}-${piece.type}`;
+
+                    return (
+                      <div
+                        key={animKey}
+                        className={`w-[88%] h-[88%] relative ${isPrimaryAnimated ? 'z-[15]' : 'z-10'} pointer-events-none ${animClass}`}
+                        style={animStyle}
+                      >
+                        <ChessPiece type={piece.type} color={piece.color} pieceStyle={pieceStyle} />
+                      </div>
+                    );
+                  })()}
 
                   {/* Chess.com-style move evaluation badge on destination square */}
                   {moveClassification && (
@@ -535,6 +618,58 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             })
           )}
         </div>
+
+        {/* SVG Move Path Trail Overlay (tapered luminous motion streak behind gliding piece) */}
+        {moveAnim && moveAnim.trail.length > 0 && (
+          <svg
+            key={`trail-${moveAnim.key}`}
+            viewBox="0 0 800 800"
+            className="absolute inset-0 w-full h-full pointer-events-none z-[12] anim-move-trail"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient
+                id={`move-trail-grad-${moveAnim.key.replace(/[^a-zA-Z0-9_-]/g, '')}`}
+                gradientUnits="userSpaceOnUse"
+                x1={moveAnim.trail.x1}
+                y1={moveAnim.trail.y1}
+                x2={moveAnim.trail.x2}
+                y2={moveAnim.trail.y2}
+              >
+                <stop
+                  offset="0%"
+                  stopColor={moveAnim.isCapture ? '#F59E0B' : '#FFFFFF'}
+                  stopOpacity="0.06"
+                />
+                <stop
+                  offset="55%"
+                  stopColor={moveAnim.isCapture ? '#F59E0B' : '#F8FAFC'}
+                  stopOpacity="0.34"
+                />
+                <stop
+                  offset="100%"
+                  stopColor={moveAnim.isCapture ? '#FBBF24' : '#FFFFFF'}
+                  stopOpacity="0.72"
+                />
+              </linearGradient>
+            </defs>
+            <circle
+              cx={moveAnim.trail.x1}
+              cy={moveAnim.trail.y1}
+              r="18"
+              fill={moveAnim.isCapture ? 'rgba(245, 158, 11, 0.25)' : 'rgba(255, 255, 255, 0.22)'}
+            />
+            <line
+              x1={moveAnim.trail.x1}
+              y1={moveAnim.trail.y1}
+              x2={moveAnim.trail.x2}
+              y2={moveAnim.trail.y2}
+              stroke={`url(#move-trail-grad-${moveAnim.key.replace(/[^a-zA-Z0-9_-]/g, '')})`}
+              strokeWidth={moveAnim.isCapture ? '24' : '18'}
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
 
         {/* SVG Arrow Overlay (Stockfish Best Move + Threat + User Right-Click Arrows) */}
         {allArrows.length > 0 && (

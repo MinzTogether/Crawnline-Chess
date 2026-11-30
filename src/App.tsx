@@ -68,6 +68,7 @@ import {
   type Chess960CastlingRights,
 } from './game/chess960';
 import { detectOpening } from './game/openings';
+import { shouldConfirmExitMatch } from './game/exitGuard';
 import { playChessSound } from './utils/sound';
 import { resolveAnimationTokens } from './utils/animationConfig';
 import { AppLogoIcon, syncBrowserFavicon } from './components/AppIcons';
@@ -78,7 +79,12 @@ import { RightPanel, type RightPanelTab } from './components/RightPanel';
 import { LanguageProvider } from './i18n/LanguageContext';
 import { translate } from './i18n/translations';
 import { MainHub, type HubSection } from './components/MainHub';
-import { GameOverModal, NewMatchModal, PauseModal } from './components/GameModals';
+import {
+  ExitMatchConfirmModal,
+  GameOverModal,
+  NewMatchModal,
+  PauseModal,
+} from './components/GameModals';
 
 const INITIAL_FEN = new Chess().fen();
 
@@ -128,6 +134,8 @@ export default function App() {
   const [appState, setAppState] = useState<AppState>(() => (getAutostartFlag() ? 'playing' : 'title'));
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
   const [showNewMatchModal, setShowNewMatchModal] = useState(false);
+  const [pendingExitTarget, setPendingExitTarget] = useState<HubSection | null>(null);
+  const hasHistoryGuardRef = useRef<boolean>(false);
 
   // Active match runtime state
   const [initialFen, setInitialFen] = useState<string>(INITIAL_FEN);
@@ -229,7 +237,13 @@ export default function App() {
       root.style.setProperty(prop, value);
     }
     root.dataset.animationLevel = animTokens.dataset.animationLevel;
+    root.dataset.pieceAnimType = animTokens.dataset.pieceAnimType;
+    root.dataset.captureEffect = animTokens.dataset.captureEffect;
     root.dataset.pieceMotion = animTokens.dataset.pieceMotion;
+    root.dataset.moveTrail = animTokens.dataset.moveTrail;
+    root.dataset.landingRipple = animTokens.dataset.landingRipple;
+    root.dataset.castleAnim = animTokens.dataset.castleAnim;
+    root.dataset.promotionFx = animTokens.dataset.promotionFx;
     root.dataset.badgeMotion = animTokens.dataset.badgeMotion;
     root.dataset.highlightMotion = animTokens.dataset.highlightMotion;
     root.dataset.evalMotion = animTokens.dataset.evalMotion;
@@ -618,6 +632,7 @@ export default function App() {
         depth: 0,
       };
       setShowNewMatchModal(false);
+      setPendingExitTarget(null);
 
       const initialTurn = new Chess(resolvedFen).turn();
       if (cfg.mode === 'analysis' || tc.initialSeconds === 0) {
@@ -1110,7 +1125,11 @@ export default function App() {
   // Active Match Timestamp-Based Clock (starts immediately upon entering 'playing')
   const hasTimedClock = whiteClock !== null && blackClock !== null;
   const shouldClockRun =
-    appState === 'playing' && activeMode !== 'analysis' && !termination.isOver && hasTimedClock;
+    appState === 'playing' &&
+    activeMode !== 'analysis' &&
+    !termination.isOver &&
+    hasTimedClock &&
+    pendingExitTarget === null;
   const activeClockTurn = latestTurn;
 
   useEffect(() => {
@@ -1417,6 +1436,12 @@ export default function App() {
       }
 
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        if (pendingExitTarget !== null) {
+          if (e.key === 'Escape') {
+            setPendingExitTarget(null);
+          }
+          return;
+        }
         if (showNewMatchModal) {
           setShowNewMatchModal(false);
           return;
@@ -1429,7 +1454,7 @@ export default function App() {
         else if (appState === 'paused') setAppState('playing');
         return;
       }
-      if (appState === 'paused') return;
+      if (appState === 'paused' || pendingExitTarget !== null) return;
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -1457,6 +1482,7 @@ export default function App() {
   }, [
     appState,
     gameOverDismissed,
+    pendingExitTarget,
     showNewMatchModal,
     handleRequestHint,
     updatePreferences,
@@ -1524,6 +1550,12 @@ export default function App() {
 
   const viewedLastFrom = viewedLastMove?.from;
   const viewedLastTo = viewedLastMove?.to;
+  const viewedLastPiece = viewedLastMove?.piece;
+  const viewedLastColor = viewedLastMove?.color;
+  const viewedLastCaptured = viewedLastMove?.captured;
+  const viewedLastPromotion = viewedLastMove?.promotion;
+  const viewedLastSan = viewedLastMove?.san;
+  const viewedLastFenBefore = viewedLastMove?.fenBefore;
   const viewedLastClassification = showMoveEvaluationBadges ? viewedLastMove?.classification : undefined;
 
   const boardLastMove = useMemo(
@@ -1532,10 +1564,26 @@ export default function App() {
         ? {
             from: viewedLastFrom,
             to: viewedLastTo,
+            piece: viewedLastPiece,
+            color: viewedLastColor,
+            captured: viewedLastCaptured,
+            promotion: viewedLastPromotion,
+            san: viewedLastSan,
+            fenBefore: viewedLastFenBefore,
             classification: viewedLastClassification,
           }
         : null,
-    [viewedLastFrom, viewedLastTo, viewedLastClassification]
+    [
+      viewedLastFrom,
+      viewedLastTo,
+      viewedLastPiece,
+      viewedLastColor,
+      viewedLastCaptured,
+      viewedLastPromotion,
+      viewedLastSan,
+      viewedLastFenBefore,
+      viewedLastClassification,
+    ]
   );
 
   const handleSelectPly = useCallback((ply: number) => {
@@ -1596,12 +1644,61 @@ export default function App() {
       opponentRef.current?.terminate();
       analyzerRef.current?.terminate();
       clockRef.current = null;
+      hasHistoryGuardRef.current = false;
+      setPendingExitTarget(null);
       setEngineAnalysis(null);
       setHubSection(targetSection);
       setAppState('title');
     },
     [cancelOngoingReview]
   );
+
+  const isExitGuardActive = shouldConfirmExitMatch({
+    appState,
+    activeMode,
+    isGameOver: termination.isOver,
+  });
+
+  const requestExitToHub = useCallback(
+    (targetSection: HubSection) => {
+      if (isExitGuardActive) {
+        setPendingExitTarget(targetSection);
+        return;
+      }
+      returnToHub(targetSection);
+    },
+    [isExitGuardActive, returnToHub]
+  );
+
+  // Intercept browser/device Back navigation while an unfinished match is active
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!isExitGuardActive) {
+      hasHistoryGuardRef.current = false;
+      return;
+    }
+
+    if (!hasHistoryGuardRef.current) {
+      try {
+        window.history.pushState({ crownlineMatchGuard: true }, '');
+        hasHistoryGuardRef.current = true;
+      } catch {
+        // Ignore restricted history APIs in sandboxed iframes
+      }
+    }
+
+    const handlePopState = () => {
+      try {
+        window.history.pushState({ crownlineMatchGuard: true }, '');
+      } catch {
+        // Ignore restricted history APIs
+      }
+      setPendingExitTarget('home');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isExitGuardActive]);
 
   // Main Chess.com-style Hub (Home, Settings, Profile) before choosing a play mode
   if (appState === 'title') {
@@ -1631,6 +1728,7 @@ export default function App() {
 
   const canInteractWithBoard =
     appState === 'playing' &&
+    pendingExitTarget === null &&
     (!termination.isOver || activeMode === 'analysis') &&
     (isViewingLatest || activeMode === 'analysis') &&
     !isBotThinking;
@@ -1644,7 +1742,7 @@ export default function App() {
         <div className="arena-topbar w-full max-w-[1320px] mx-auto px-4 sm:px-6 pt-3 pb-1 flex items-center justify-between gap-4 shrink-0">
           <button
             type="button"
-            onClick={() => returnToHub('home')}
+            onClick={() => requestExitToHub('home')}
             className="flex items-center gap-2.5 text-left group cursor-pointer anim-interactive min-w-0"
           >
             <AppLogoIcon iconId={preferences.appIcon} className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
@@ -1681,7 +1779,7 @@ export default function App() {
               title={translate(preferences.language, 'navHome')}
               onClick={(e) => {
                 e.currentTarget.blur();
-                returnToHub('home');
+                requestExitToHub('home');
               }}
               className="arena-topbar-btn w-8 h-8 rounded-md bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer anim-interactive"
             >
@@ -1774,10 +1872,10 @@ export default function App() {
             tabIndex={-1}
             aria-label="Open settings"
             title="App Settings"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              returnToHub('settings');
-            }}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                requestExitToHub('settings');
+              }}
             className="arena-topbar-btn w-8 h-8 rounded-md bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5" />
@@ -1953,7 +2051,14 @@ export default function App() {
         <PauseModal
           onResume={() => setAppState('playing')}
           onRestart={() => startMatch()}
-          onReturnHome={() => returnToHub('home')}
+          onReturnHome={() => requestExitToHub('home')}
+        />
+      )}
+
+      {pendingExitTarget !== null && (
+        <ExitMatchConfirmModal
+          onConfirm={() => returnToHub(pendingExitTarget)}
+          onCancel={() => setPendingExitTarget(null)}
         />
       )}
 

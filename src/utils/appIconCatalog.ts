@@ -23,107 +23,120 @@ export interface AppIconMeta {
   pieceLabelKey: 'pieceKing' | 'pieceQueen' | 'pieceRook' | 'pieceBishop' | 'pieceKnight' | 'piecePawn';
   name: string;
   subtitle: string;
+  imagePath: string;
 }
 
 export const APP_ICONS: AppIconMeta[] = [
-  // Frosted Translucent White Jade Set (6 pieces)
+  // Frosted Translucent White Alabaster Marble Set (6 pieces)
   {
     id: 'white-king',
     piece: 'k',
     tone: 'white',
     pieceLabelKey: 'pieceKing',
-    name: 'White Jade King',
-    subtitle: 'Frosted white jade',
+    name: 'White Alabaster King',
+    subtitle: 'Frosted white marble',
+    imagePath: 'app-icons/white-king.png',
   },
   {
     id: 'white-queen',
     piece: 'q',
     tone: 'white',
     pieceLabelKey: 'pieceQueen',
-    name: 'White Jade Queen',
-    subtitle: 'Frosted white jade',
+    name: 'White Alabaster Queen',
+    subtitle: 'Frosted white marble',
+    imagePath: 'app-icons/white-queen.png',
   },
   {
     id: 'white-rook',
     piece: 'r',
     tone: 'white',
     pieceLabelKey: 'pieceRook',
-    name: 'White Jade Rook',
-    subtitle: 'Frosted white jade',
+    name: 'White Alabaster Rook',
+    subtitle: 'Frosted white marble',
+    imagePath: 'app-icons/white-rook.png',
   },
   {
     id: 'white-bishop',
     piece: 'b',
     tone: 'white',
     pieceLabelKey: 'pieceBishop',
-    name: 'White Jade Bishop',
-    subtitle: 'Frosted white jade',
+    name: 'White Alabaster Bishop',
+    subtitle: 'Frosted white marble',
+    imagePath: 'app-icons/white-bishop.png',
   },
   {
     id: 'white-knight',
     piece: 'n',
     tone: 'white',
     pieceLabelKey: 'pieceKnight',
-    name: 'White Jade Knight',
-    subtitle: 'Frosted white jade',
+    name: 'White Alabaster Knight',
+    subtitle: 'Frosted white marble',
+    imagePath: 'assets/aistudio/file_00000000c0308206a02e728ae05e5ba5_18708c09.png',
   },
   {
     id: 'white-pawn',
     piece: 'p',
     tone: 'white',
     pieceLabelKey: 'piecePawn',
-    name: 'White Jade Pawn',
-    subtitle: 'Frosted white jade',
+    name: 'White Alabaster Pawn',
+    subtitle: 'Frosted white marble',
+    imagePath: 'app-icons/white-pawn.png',
   },
 
-  // Frosted Translucent Black Jade Set (6 pieces)
+  // Frosted Translucent Smoked Obsidian Marble Set (6 pieces)
   {
     id: 'black-king',
     piece: 'k',
     tone: 'black',
     pieceLabelKey: 'pieceKing',
-    name: 'Black Jade King',
-    subtitle: 'Frosted black jade',
+    name: 'Black Obsidian King',
+    subtitle: 'Smoked obsidian marble',
+    imagePath: 'app-icons/black-king.png',
   },
   {
     id: 'black-queen',
     piece: 'q',
     tone: 'black',
     pieceLabelKey: 'pieceQueen',
-    name: 'Black Jade Queen',
-    subtitle: 'Frosted black jade',
+    name: 'Black Obsidian Queen',
+    subtitle: 'Smoked obsidian marble',
+    imagePath: 'app-icons/black-queen.png',
   },
   {
     id: 'black-rook',
     piece: 'r',
     tone: 'black',
     pieceLabelKey: 'pieceRook',
-    name: 'Black Jade Rook',
-    subtitle: 'Frosted black jade',
+    name: 'Black Obsidian Rook',
+    subtitle: 'Smoked obsidian marble',
+    imagePath: 'app-icons/black-rook.png',
   },
   {
     id: 'black-bishop',
     piece: 'b',
     tone: 'black',
     pieceLabelKey: 'pieceBishop',
-    name: 'Black Jade Bishop',
-    subtitle: 'Frosted black jade',
+    name: 'Black Obsidian Bishop',
+    subtitle: 'Smoked obsidian marble',
+    imagePath: 'app-icons/black-bishop.png',
   },
   {
     id: 'black-knight',
     piece: 'n',
     tone: 'black',
     pieceLabelKey: 'pieceKnight',
-    name: 'Black Jade Knight',
-    subtitle: 'Frosted black jade',
+    name: 'Black Obsidian Knight',
+    subtitle: 'Smoked obsidian marble',
+    imagePath: 'app-icons/black-knight.png',
   },
   {
     id: 'black-pawn',
     piece: 'p',
     tone: 'black',
     pieceLabelKey: 'piecePawn',
-    name: 'Black Jade Pawn',
-    subtitle: 'Frosted black jade',
+    name: 'Black Obsidian Pawn',
+    subtitle: 'Smoked obsidian marble',
+    imagePath: 'app-icons/black-pawn.png',
   },
 ];
 
@@ -141,7 +154,7 @@ const LEGACY_ICON_MIGRATION: Record<string, AppIconId> = {
 };
 
 /**
- * Safely resolves any persisted or legacy AppIconId into a valid frosted-jade icon ID.
+ * Safely resolves any persisted or legacy AppIconId into a valid frosted-marble icon ID.
  */
 export function resolveAppIconId(raw: unknown): AppIconId {
   if (typeof raw === 'string') {

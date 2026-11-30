@@ -19,9 +19,9 @@ import urllib.request
 from datetime import datetime, timezone
 
 VERSION = "3.0.2"
-BOT_NAME = "Crawnline Chess"
+BOT_NAME = "Crawnline Chess Notifier"
 OWN_WORKFLOW_NAME = "Crawn Discord Monitor"
-RELEASES_URL = "https://github.com/MinzTogether/Crawnline-Chess/releases"
+RELEASES_URL = "https://github.com/MinzTogether/CrawnlineChess/releases"
 
 # Discord embed limits are: title 256, description 4096, field name 256,
 # field value 1024, 25 fields and 6000 characters in total. We stay below them.

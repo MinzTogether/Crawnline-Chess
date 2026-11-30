@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import type { PieceSymbol } from 'chess.js';
 import {
   APP_ICONS,
@@ -6,580 +6,391 @@ import {
   resolveAppIconId,
   type AppIconId,
   type AppIconMeta,
+  type AppIconTone,
 } from '../utils/appIconCatalog';
+import { resolvePublicAssetUrl } from '../utils/assetUrl';
 
 export { APP_ICONS, getAppIconMeta, resolveAppIconId };
-export type { AppIconMeta };
+export type { AppIconId, AppIconMeta, AppIconTone };
 
 interface AppLogoIconProps {
   iconId: AppIconId;
   className?: string;
 }
 
-interface PiecePaths {
-  fillStroke: string;
-  outlineStroke: string;
-  detailStroke: string;
-  accentFill: string;
-}
-
-function renderChessPieceGlyph(piece: PieceSymbol, p: PiecePaths): React.ReactNode {
+/**
+ * Fallback sculpted Staunton silhouettes aligned above the isometric 3x3 marble plinth
+ * in case an image asset fails to load offline.
+ */
+function renderPieceFallbackPaths(
+  piece: PieceSymbol,
+  bodyFill: string,
+  rimStroke: string,
+  veinStroke: string,
+  sheenColor: string,
+  sheenOpacity: number
+) {
   switch (piece) {
     case 'k':
       return (
         <g strokeLinejoin="round" strokeLinecap="round">
-          {/* Cross finial */}
           <path
-            d="M32 11.2v7.2M28.6 14.3h6.8"
-            fill="none"
-            stroke={p.outlineStroke}
-            strokeWidth="2.3"
+            d="M32 10V17.5M28.6 13.4H35.4"
+            stroke={rimStroke}
+            strokeWidth="2.1"
           />
           <path
-            d="M32 11.2v7.2M28.6 14.3h6.8"
-            fill="none"
-            stroke={p.detailStroke}
-            strokeWidth="1.05"
+            d="M27.2 18.8H36.8C37.6 18.8 38.2 19.6 38 20.5L36.5 26.2H27.5L26 20.5C25.8 19.6 26.4 18.8 27.2 18.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          {/* Imperial flared crown lobes */}
           <path
-            d="M32 20.2c-2.6-2.4-7.1-2.5-10.3-.2-3.5 2.5-4.3 7.5-2.1 12.1 1.3 2.7 2.9 4.5 3.6 6.7h17.6c.7-2.2 2.3-4 3.6-6.7 2.2-4.6 1.4-9.6-2.1-12.1-3.2-2.3-7.7-2.2-10.3.2z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M25.5 27.6H38.5C39.2 27.6 39.6 28.4 39.2 29.1L38.2 30.8H25.8L24.8 29.1C24.4 28.4 24.8 27.6 25.5 27.6Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.15"
           />
-          {/* Central carved rib */}
-          <path d="M32 20.5v17.8" fill="none" stroke={p.detailStroke} strokeWidth="1.1" strokeOpacity="0.8" />
-          {/* Collar ring */}
-          <rect
-            x="20.2"
-            y="38.8"
-            width="23.6"
-            height="3.4"
-            rx="1.7"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.25"
-          />
-          {/* Stepped pedestal base */}
           <path
-            d="M19.8 42.4h24.4l2.2 4.6c.4.8-.2 1.8-1.1 1.8H18.7c-.9 0-1.5-1-1.1-1.8l2.2-4.6z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M27.6 30.8H36.4L38.2 41.2H25.8L27.6 30.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          <rect
-            x="16.2"
-            y="48.8"
-            width="31.6"
-            height="3.2"
-            rx="1.6"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.3"
+          <path
+            d="M22.8 41.2H41.2C42.2 41.2 42.9 42.1 42.7 43.2L42.1 45.8H21.9L21.3 43.2C21.1 42.1 21.8 41.2 22.8 41.2Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          <path d="M21.2 45.6h21.6" fill="none" stroke={p.detailStroke} strokeWidth="1" strokeOpacity="0.7" />
+          <path d="M29.4 32.8L31.4 37.8L29.6 40.5" fill="none" stroke={veinStroke} strokeWidth="0.95" />
+          <path d="M29.2 21.4L28.8 39.4" fill="none" stroke={sheenColor} strokeWidth="1.6" strokeOpacity={sheenOpacity} />
         </g>
       );
 
     case 'q':
       return (
         <g strokeLinejoin="round" strokeLinecap="round">
-          {/* Five coronet jewels */}
-          <circle cx="15.8" cy="20.4" r="2.15" fill={p.accentFill} stroke={p.outlineStroke} strokeWidth="1.15" />
-          <circle cx="23.4" cy="16.4" r="2.2" fill={p.accentFill} stroke={p.outlineStroke} strokeWidth="1.15" />
-          <circle cx="32" cy="14.4" r="2.45" fill={p.accentFill} stroke={p.outlineStroke} strokeWidth="1.2" />
-          <circle cx="40.6" cy="16.4" r="2.2" fill={p.accentFill} stroke={p.outlineStroke} strokeWidth="1.15" />
-          <circle cx="48.2" cy="20.4" r="2.15" fill={p.accentFill} stroke={p.outlineStroke} strokeWidth="1.15" />
-          {/* Sculpted five-point royal crown */}
+          <circle cx="22.8" cy="18.2" r="1.5" fill={bodyFill} stroke={rimStroke} strokeWidth="1" />
+          <circle cx="27.4" cy="15.2" r="1.5" fill={bodyFill} stroke={rimStroke} strokeWidth="1" />
+          <circle cx="32" cy="13.8" r="1.8" fill={bodyFill} stroke={rimStroke} strokeWidth="1.05" />
+          <circle cx="36.6" cy="15.2" r="1.5" fill={bodyFill} stroke={rimStroke} strokeWidth="1" />
+          <circle cx="41.2" cy="18.2" r="1.5" fill={bodyFill} stroke={rimStroke} strokeWidth="1" />
           <path
-            d="M16.4 22.8l4.5 16h22.2l4.5-16-7.8 9.2L40 19l-5.2 11.4L32 17.4l-2.8 13L24 19l.2 13-7.8-9.2z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M23.2 19.8L27.2 26.8H36.8L40.8 19.8L36.2 23.4L32 16.4L27.8 23.4L23.2 19.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          {/* Cinched collar */}
-          <rect
-            x="19.8"
-            y="38.8"
-            width="24.4"
-            height="3.4"
-            rx="1.7"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.25"
-          />
-          {/* Pedestal base */}
           <path
-            d="M19.5 42.4h25l2.1 4.6c.4.8-.2 1.8-1.1 1.8H18.5c-.9 0-1.5-1-1.1-1.8l2.1-4.6z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M26 27.8H38L37 30.8H27L26 27.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.15"
           />
-          <rect
-            x="16.2"
-            y="48.8"
-            width="31.6"
-            height="3.2"
-            rx="1.6"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.3"
+          <path
+            d="M28 30.8H36L38.2 41.2H25.8L28 30.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          <path d="M21 45.6h22" fill="none" stroke={p.detailStroke} strokeWidth="1" strokeOpacity="0.72" />
+          <path
+            d="M22.8 41.2H41.2C42.2 41.2 42.9 42.1 42.7 43.2L42.1 45.8H21.9L21.3 43.2C21.1 42.1 21.8 41.2 22.8 41.2Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
+          />
+          <path d="M29.4 33.4L32 38.4" fill="none" stroke={veinStroke} strokeWidth="0.95" />
+          <path d="M29.5 31.8L28.6 39.6" fill="none" stroke={sheenColor} strokeWidth="1.55" strokeOpacity={sheenOpacity} />
         </g>
       );
 
     case 'r':
       return (
         <g strokeLinejoin="round" strokeLinecap="round">
-          {/* Battlement parapet */}
           <path
-            d="M18.6 14.8h6.1v4.2h4.2v-4.2h6.2v4.2h4.2v-4.2h6.1v9.4l-3.6 3.2H22.2l-3.6-3.2v-9.4z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M23.8 15.8H27.4V19.6H30.2V15.8H33.8V19.6H36.6V15.8H40.2V23.4L37.6 25.8H26.4L23.8 23.4V15.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          {/* Tower keep column */}
           <path
-            d="M22.4 27.4h19.2l1.6 13.6H20.8l1.6-13.6z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M26.8 25.8H37.2L38.6 41.2H25.4L26.8 25.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          {/* Carved masonry lines & embrasure slit */}
-          <path d="M21.2 24.1h21.6" fill="none" stroke={p.detailStroke} strokeWidth="1.05" strokeOpacity="0.75" />
-          <rect
-            x="30.4"
-            y="30.6"
-            width="3.2"
-            height="6.4"
-            rx="1.6"
-            fill="none"
-            stroke={p.detailStroke}
-            strokeWidth="1.15"
-            strokeOpacity="0.82"
-          />
-          {/* Stepped fortress base */}
           <path
-            d="M19.8 41h24.4l2.2 4.8c.4.8-.2 1.8-1.1 1.8H18.7c-.9 0-1.5-1-1.1-1.8l2.2-4.8z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M22.8 41.2H41.2C42.2 41.2 42.9 42.1 42.7 43.2L42.1 45.8H21.9L21.3 43.2C21.1 42.1 21.8 41.2 22.8 41.2Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          <rect
-            x="16.2"
-            y="47.8"
-            width="31.6"
-            height="3.8"
-            rx="1.7"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.3"
-          />
+          <path d="M31.4 28.4L29.6 35.4L32.6 39.6" fill="none" stroke={veinStroke} strokeWidth="0.95" />
+          <path d="M28.6 27.6L27.8 39.4" fill="none" stroke={sheenColor} strokeWidth="1.6" strokeOpacity={sheenOpacity} />
         </g>
       );
 
     case 'b':
       return (
         <g strokeLinejoin="round" strokeLinecap="round">
-          {/* Mitre finial orb */}
-          <circle cx="32" cy="14" r="2.8" fill={p.accentFill} stroke={p.outlineStroke} strokeWidth="1.25" />
-          {/* Sculpted teardrop mitre */}
+          <circle cx="32" cy="13.4" r="2.2" fill={bodyFill} stroke={rimStroke} strokeWidth="1.15" />
           <path
-            d="M32 17.2c-7.8 3.7-11.2 11.4-8.4 18.2.9 2.2 2.4 3.4 3.2 4.4h10.4c.8-1 2.3-2.2 3.2-4.4 2.8-6.8-.6-14.5-8.4-18.2z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M32 15.8C27.4 18.8 25.2 22.8 26.2 27.2H37.8C38.8 22.8 36.6 18.8 32 15.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          {/* Liturgical diagonal cleft & inner cross etch */}
-          <path d="M32.2 22.8l5.8 5.6" fill="none" stroke={p.detailStroke} strokeWidth="1.5" strokeOpacity="0.9" />
-          <path d="M27.4 33.4h9.2" fill="none" stroke={p.detailStroke} strokeWidth="1.05" strokeOpacity="0.72" />
-          {/* Collar ring */}
-          <rect
-            x="21.4"
-            y="39.6"
-            width="21.2"
-            height="3.3"
-            rx="1.65"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.25"
-          />
-          {/* Flared base */}
+          <path d="M34.8 19.6L31.4 24.4" stroke={rimStroke} strokeWidth="1.5" />
           <path
-            d="M21 43h22l2.4 4.6c.4.8-.2 1.8-1.1 1.8H19.7c-.9 0-1.5-1-1.1-1.8L21 43z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M25.6 27.8H38.4L37.4 30.8H26.6L25.6 27.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.15"
           />
-          <rect
-            x="16.4"
-            y="49.2"
-            width="31.2"
-            height="3.1"
-            rx="1.55"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.3"
+          <path
+            d="M28 30.8H36L38.2 41.2H25.8L28 30.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
+          <path
+            d="M22.8 41.2H41.2C42.2 41.2 42.9 42.1 42.7 43.2L42.1 45.8H21.9L21.3 43.2C21.1 42.1 21.8 41.2 22.8 41.2Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
+          />
+          <path d="M29.4 19.4C28.2 21.4 28 24 28.6 26" fill="none" stroke={sheenColor} strokeWidth="1.45" strokeOpacity={sheenOpacity} />
         </g>
       );
 
     case 'n':
       return (
         <g strokeLinejoin="round" strokeLinecap="round">
-          {/* Heroic sculpted stallion profile */}
           <path
-            d="M21.4 42.2c.6-5.7 4.4-9 8.2-12.2-2.6.8-5.3 1.4-7.9 1.6-1.9.1-3.3-.9-3.9-2.4-.5-1.2-.2-2.6.6-3.7l5.3-6.6c.7-.9 1.1-2 .9-3.2-.1-.9.4-1.8 1.2-2 1.2-.3 2.5.4 3.5 1.5 2-.8 4.4-.9 6.8-.2 5.9 1.7 9.9 7.8 10.3 16.2.2 3.8-.5 7.9-1.9 11H21.4z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
-          />
-          {/* Carved mane contour */}
-          <path
-            d="M34.2 18.6c4.2 2 6.8 6.8 7.2 13.6.2 3-.2 6.1-1.1 8.8"
-            fill="none"
-            stroke={p.detailStroke}
+            d="M24.8 41.2C24.4 36.2 26.8 32.4 29.8 29.8C27.2 29.6 24.6 30.4 22.8 31.8C21.8 30.4 21.6 28.6 22.6 27.2L27.4 21.4L28.8 15.4L32.4 18.2C38.4 19.2 42.2 24.8 41.6 33.4C41.3 36.6 40.2 39.2 38.8 41.2H24.8Z"
+            fill={bodyFill}
+            stroke={rimStroke}
             strokeWidth="1.2"
-            strokeOpacity="0.82"
           />
-          {/* Eye glint & jaw etch */}
-          <circle cx="26.2" cy="22.8" r="1.35" fill={p.detailStroke} />
-          <path d="M22.2 28.4c2-.5 3.8-1.4 5.2-2.6" fill="none" stroke={p.detailStroke} strokeWidth="1" strokeOpacity="0.72" />
-          {/* Pedestal base */}
           <path
-            d="M19.8 42.2h25l2 4.8c.3.8-.2 1.7-1.1 1.7H18.9c-.9 0-1.5-.9-1.1-1.7l2-4.8z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M22.8 41.2H41.2C42.2 41.2 42.9 42.1 42.7 43.2L42.1 45.8H21.9L21.3 43.2C21.1 42.1 21.8 41.2 22.8 41.2Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          <rect
-            x="16.4"
-            y="48.8"
-            width="31.2"
-            height="3.2"
-            rx="1.6"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.3"
-          />
+          <path d="M35.2 22.2C38.2 24.4 39.4 28.8 38.6 34.4" fill="none" stroke={sheenColor} strokeWidth="1.45" strokeOpacity={sheenOpacity} />
+          <path d="M32.4 27.4L30.2 34.2" fill="none" stroke={veinStroke} strokeWidth="0.95" />
         </g>
       );
 
     case 'p':
+    default:
       return (
         <g strokeLinejoin="round" strokeLinecap="round">
-          {/* Classical pawn sphere */}
-          <circle cx="32" cy="20.4" r="6.4" fill={p.fillStroke} stroke={p.outlineStroke} strokeWidth="1.35" />
-          {/* Subtle sphere specular highlight */}
+          <circle cx="32" cy="21" r="6.2" fill={bodyFill} stroke={rimStroke} strokeWidth="1.2" />
           <path
-            d="M28.6 18.4a3.6 3.6 0 0 1 3.4-2.1"
-            fill="none"
-            stroke={p.detailStroke}
-            strokeWidth="1.1"
-            strokeOpacity="0.72"
+            d="M25.6 28H38.4L37.4 31H26.6L25.6 28Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.15"
           />
-          {/* Collar ring */}
-          <rect
-            x="23.2"
-            y="27"
-            width="17.6"
-            height="3.4"
-            rx="1.7"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.25"
-          />
-          {/* Graceful concave pawn stem */}
           <path
-            d="M26.2 30.6h11.6c.4 5.2 2.4 9.5 6.4 13.4H19.8c4-3.9 6-8.2 6.4-13.4z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M28.2 31H35.8L38.4 41.2H25.6L28.2 31Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          {/* Stepped pedestal base */}
           <path
-            d="M19.6 44h24.8l1.6 3.6c.3.7-.2 1.5-1 1.5H19c-.8 0-1.3-.8-1-1.5L19.6 44z"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.35"
+            d="M22.8 41.2H41.2C42.2 41.2 42.9 42.1 42.7 43.2L42.1 45.8H21.9L21.3 43.2C21.1 42.1 21.8 41.2 22.8 41.2Z"
+            fill={bodyFill}
+            stroke={rimStroke}
+            strokeWidth="1.2"
           />
-          <rect
-            x="16.6"
-            y="49"
-            width="30.8"
-            height="3.1"
-            rx="1.55"
-            fill={p.fillStroke}
-            stroke={p.outlineStroke}
-            strokeWidth="1.3"
-          />
+          <path d="M28.8 18.6C29.8 17.1 31.4 16.6 33 17" fill="none" stroke={sheenColor} strokeWidth="1.5" strokeOpacity={sheenOpacity} />
         </g>
       );
   }
 }
 
-/**
- * Translucent Frosted White Jade & Frosted Black Jade App Emblem supporting all 6 chess pieces
- * (King, Queen, Rook, Bishop, Knight, Pawn) in both luminous frosted-white and smoked frosted-black sets.
- */
-export const AppLogoIcon: React.FC<AppLogoIconProps> = ({ iconId, className = 'w-9 h-9' }) => {
+const FrostedMarbleFallbackSvg: React.FC<{
+  piece: PieceSymbol;
+  tone: AppIconTone;
+  className?: string;
+}> = ({ piece, tone, className }) => {
   const uid = useId().replace(/:/g, '');
-  const meta = getAppIconMeta(iconId);
-  const isWhite = meta.tone === 'white';
+  const isWhite = tone === 'white';
 
-  const clipId = `fj-clip-${uid}`;
-  const baseGradId = `fj-base-${uid}`;
-  const sheenId = `fj-sheen-${uid}`;
-  const causticId = `fj-caustic-${uid}`;
-  const rimId = `fj-rim-${uid}`;
-  const coreGlowId = `fj-glow-${uid}`;
-  const pieceGradId = `fj-piece-${uid}`;
-  const grainId = `fj-grain-${uid}`;
-  const pieceShadowId = `fj-pshadow-${uid}`;
-
-  const pieceStyle: PiecePaths = isWhite
-    ? {
-        fillStroke: `url(#${pieceGradId})`,
-        outlineStroke: '#3D5254',
-        detailStroke: '#50686A',
-        accentFill: '#FFFFFF',
-      }
-    : {
-        fillStroke: `url(#${pieceGradId})`,
-        outlineStroke: '#D9E9EB',
-        detailStroke: '#F0F9FA',
-        accentFill: '#45545A',
-      };
+  const bgId = `fm-bg-${uid}`;
+  const bodyId = `fm-body-${uid}`;
+  const orbitId = `fm-orbit-${uid}`;
+  const rimStroke = isWhite ? '#FFFFFF' : '#DDE5F5';
+  const veinStroke = isWhite ? 'rgba(130, 140, 158, 0.36)' : 'rgba(206, 218, 240, 0.28)';
+  const sheenColor = '#FFFFFF';
+  const sheenOpacity = isWhite ? 0.85 : 0.45;
+  const plinthLight = isWhite ? '#F7F9FC' : '#586073';
+  const plinthDark = isWhite ? '#C4CAD8' : '#262B37';
+  const plinthEdge = isWhite ? '#AEB6C6' : '#181C26';
 
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+    <svg
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
       <defs>
-        <clipPath id={clipId}>
-          <rect x="3" y="3" width="58" height="58" rx="16" />
-        </clipPath>
-
-        {/* Fine satin frosted-jade matte micro-grain */}
-        <filter id={grainId} x="0%" y="0%" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency="1.45" numOctaves="2" seed="11" result="noise" />
-          <feColorMatrix type="saturate" values="0" in="noise" result="grayNoise" />
-        </filter>
-
-        {/* Soft sculptural relief shadow / luminous separation under the carved piece */}
-        <filter id={pieceShadowId} x="-18%" y="-18%" width="136%" height="136%">
+        <linearGradient id={bgId} x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
           {isWhite ? (
-            <feDropShadow dx="0" dy="1.8" stdDeviation="1.6" floodColor="#233738" floodOpacity="0.28" />
+            <>
+              <stop offset="0%" stopColor="#B4B8C4" />
+              <stop offset="56%" stopColor="#D6DAE4" />
+              <stop offset="100%" stopColor="#F4F5F8" />
+            </>
           ) : (
-            <feDropShadow dx="0" dy="1.2" stdDeviation="2.1" floodColor="#9DC0C4" floodOpacity="0.28" />
+            <>
+              <stop offset="0%" stopColor="#262933" />
+              <stop offset="58%" stopColor="#3B404E" />
+              <stop offset="100%" stopColor="#6D7486" />
+            </>
           )}
-        </filter>
+        </linearGradient>
 
-        {isWhite ? (
-          <>
-            {/* Frosted White Translucent Jade tile body (semi-transparent matte white celadon) */}
-            <linearGradient id={baseGradId} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.72" />
-              <stop offset="48%" stopColor="#E6F1EE" stopOpacity="0.52" />
-              <stop offset="100%" stopColor="#BFD1CD" stopOpacity="0.64" />
-            </linearGradient>
+        <linearGradient id={bodyId} x1="20" y1="12" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+          {isWhite ? (
+            <>
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="55%" stopColor="#E6E9F2" />
+              <stop offset="100%" stopColor="#C1C7D6" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#5D6579" />
+              <stop offset="52%" stopColor="#333948" />
+              <stop offset="100%" stopColor="#1B1F2A" />
+            </>
+          )}
+        </linearGradient>
 
-            {/* Subsurface translucent milky jade diffusion */}
-            <radialGradient id={coreGlowId} cx="38%" cy="30%" r="62%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.72" />
-              <stop offset="56%" stopColor="#EAF4F2" stopOpacity="0.30" />
-              <stop offset="100%" stopColor="#A9BEBA" stopOpacity="0" />
-            </radialGradient>
-
-            {/* Curved top-left frosted specular arc */}
-            <linearGradient id={sheenId} x1="6" y1="4" x2="46" y2="38" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-              <stop offset="46%" stopColor="#FFFFFF" stopOpacity="0.26" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </linearGradient>
-
-            {/* Bottom-right soft jade caustic bounce */}
-            <radialGradient id={causticId} cx="78%" cy="84%" r="44%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.58" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </radialGradient>
-
-            {/* Crisp frosted-pearl outer rim */}
-            <linearGradient id={rimId} x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
-              <stop offset="46%" stopColor="#8CA4A2" stopOpacity="0.78" />
-              <stop offset="100%" stopColor="#F2FAF8" stopOpacity="0.94" />
-            </linearGradient>
-
-            {/* Sculpted milky translucent white jade piece fill */}
-            <linearGradient id={pieceGradId} x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-              <stop offset="48%" stopColor="#F2F8F6" stopOpacity="0.88" />
-              <stop offset="100%" stopColor="#CADAD6" stopOpacity="0.86" />
-            </linearGradient>
-          </>
-        ) : (
-          <>
-            {/* Frosted Black Translucent Jade tile body (semi-transparent smoked obsidian jade) */}
-            <linearGradient id={baseGradId} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#3D4B50" stopOpacity="0.68" />
-              <stop offset="48%" stopColor="#171E22" stopOpacity="0.72" />
-              <stop offset="100%" stopColor="#070A0C" stopOpacity="0.84" />
-            </linearGradient>
-
-            {/* Smoked obsidian-jade subsurface mist glow */}
-            <radialGradient id={coreGlowId} cx="42%" cy="34%" r="60%">
-              <stop offset="0%" stopColor="#89A8AC" stopOpacity="0.34" />
-              <stop offset="56%" stopColor="#2E3E42" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="#090D0F" stopOpacity="0" />
-            </radialGradient>
-
-            {/* Top-left smoked satin frost specular */}
-            <linearGradient id={sheenId} x1="6" y1="4" x2="46" y2="38" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#EAF5F6" stopOpacity="0.34" />
-              <stop offset="46%" stopColor="#B8D0D2" stopOpacity="0.10" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </linearGradient>
-
-            {/* Bottom-right translucent smoked caustic light */}
-            <radialGradient id={causticId} cx="80%" cy="86%" r="44%">
-              <stop offset="0%" stopColor="#A6C1C4" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-            </radialGradient>
-
-            {/* Etched silver-obsidian jade rim */}
-            <linearGradient id={rimId} x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#DFECEE" stopOpacity="0.90" />
-              <stop offset="48%" stopColor="#4F6367" stopOpacity="0.68" />
-              <stop offset="100%" stopColor="#A8BFC2" stopOpacity="0.80" />
-            </linearGradient>
-
-            {/* Sculpted smoked translucent black jade piece fill */}
-            <linearGradient id={pieceGradId} x1="16" y1="10" x2="48" y2="54" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#56676E" stopOpacity="0.92" />
-              <stop offset="46%" stopColor="#232C30" stopOpacity="0.92" />
-              <stop offset="100%" stopColor="#0A0E10" stopOpacity="0.96" />
-            </linearGradient>
-          </>
-        )}
+        <linearGradient id={orbitId} x1="10" y1="40" x2="56" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+          <stop offset="55%" stopColor="#F5F8FF" stopOpacity="0.98" />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.72" />
+        </linearGradient>
       </defs>
 
-      {/* Clipped frosted translucent jade body */}
-      <g clipPath={`url(#${clipId})`}>
-        {/* Subtle atmospheric frost wash (keeps translucency legible on both light & dark UI) */}
-        <rect
-          x="3"
-          y="3"
-          width="58"
-          height="58"
-          rx="16"
-          fill={isWhite ? '#DCE8E5' : '#0E1316'}
-          fillOpacity={isWhite ? '0.28' : '0.32'}
-        />
+      <rect width="64" height="64" rx="15" fill={`url(#${bgId})`} />
 
-        {/* Primary frosted translucent jade gradient */}
-        <rect x="3" y="3" width="58" height="58" rx="16" fill={`url(#${baseGradId})`} />
-
-        {/* Subsurface optical jade mist */}
-        <circle cx="29" cy="25" r="28" fill={`url(#${coreGlowId})`} />
-
-        {/* Satin etched micro-frost grain */}
-        <rect
-          x="3"
-          y="3"
-          width="58"
-          height="58"
-          filter={`url(#${grainId})`}
-          opacity={isWhite ? '0.095' : '0.125'}
-        />
-
-        {/* Curved top frosted glass specular sheen */}
-        <path
-          d="M19 3h26c8.8 0 16 7.2 16 16v3.2c-10.2-4.6-23-5.6-35.8-2.4-7.2 1.8-13.8 4.8-22.2 8.8V19C3 10.2 10.2 3 19 3z"
-          fill={`url(#${sheenId})`}
-        />
-
-        {/* Soft lower-right translucent caustic reflection */}
-        <rect x="3" y="3" width="58" height="58" rx="16" fill={`url(#${causticId})`} />
-
-        {/* Sculpted frosted translucent chess piece with soft relief shadow */}
-        <g filter={`url(#${pieceShadowId})`}>
-          {renderChessPieceGlyph(meta.piece, pieceStyle)}
-        </g>
+      {/* Isometric frosted 3x3 chessboard plinth */}
+      <g>
+        <polygon points="10,49.5 32,42 54,49.5 32,57" fill={plinthLight} />
+        <polygon points="10,49.5 32,57 32,60.2 10,52.8" fill={plinthDark} />
+        <polygon points="54,49.5 32,57 32,60.2 54,52.8" fill={plinthEdge} />
+        {/* Alternating frosted tiles */}
+        <polygon points="21,45.8 32,42 43,45.8 32,49.5" fill={plinthDark} fillOpacity="0.55" />
+        <polygon points="17.5,52 24.8,49.5 32,52 24.8,54.5" fill={plinthDark} fillOpacity="0.65" />
+        <polygon points="39.2,49.5 46.5,52 39.2,54.5 32,52" fill={plinthDark} fillOpacity="0.65" />
+        <polygon points="10,49.5 32,42 54,49.5 32,57" fill="none" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="0.75" />
       </g>
 
-      {/* Inner hairline frost bevel */}
-      <rect
-        x="5.6"
-        y="5.6"
-        width="52.8"
-        height="52.8"
-        rx="13.4"
+      {/* Rear arc of tilted luminous orbital ring */}
+      <path
+        d="M11 39.2C10.2 33.4 20.6 27.6 34.4 24.4C45.8 21.8 54.4 22.8 54.8 26.4"
+        stroke="#FFFFFF"
+        strokeOpacity="0.45"
+        strokeWidth="1.4"
+        strokeLinecap="round"
         fill="none"
-        stroke={isWhite ? '#FFFFFF' : '#E2F0F2'}
-        strokeOpacity={isWhite ? '0.62' : '0.24'}
-        strokeWidth="0.95"
       />
 
-      {/* Outer crisp luminous rim outline */}
-      <rect
-        x="3"
-        y="3"
-        width="58"
-        height="58"
-        rx="16"
+      {/* Sculpted frosted marble chess piece */}
+      {renderPieceFallbackPaths(piece, `url(#${bodyId})`, rimStroke, veinStroke, sheenColor, sheenOpacity)}
+
+      {/* Front arc of tilted luminous orbital ring + crisp 4-point starlight flare */}
+      <path
+        d="M11 39.2C12.2 43.2 23.4 41.2 36.2 36.8C47.6 32.8 55.4 29.2 54.8 26.4"
+        stroke={`url(#${orbitId})`}
+        strokeWidth="1.9"
+        strokeLinecap="round"
         fill="none"
-        stroke={`url(#${rimId})`}
-        strokeWidth="1.7"
       />
+      <g transform="translate(49.5 30.2)">
+        <circle r="3.1" fill="#FFFFFF" fillOpacity="0.42" />
+        <path d="M0 -5.2L0.85 -0.85L5.2 0L0.85 0.85L0 5.2L-0.85 0.85L-5.2 0L-0.85 -0.85Z" fill="#FFFFFF" />
+      </g>
     </svg>
   );
 };
 
-function getFaviconPieceMarkup(piece: PieceSymbol, fill: string, stroke: string): string {
-  switch (piece) {
-    case 'k':
-      return `<path d='M32 11v7M28.5 14.3h7' fill='none' stroke='${stroke}' stroke-width='2.6' stroke-linecap='round'/><path d='M32 20c-2.6-2.4-7.1-2.5-10.3-.2-3.5 2.5-4.3 7.5-2.1 12.1 1.3 2.7 2.9 4.5 3.6 6.7h17.6c.7-2.2 2.3-4 3.6-6.7 2.2-4.6 1.4-9.6-2.1-12.1-3.2-2.3-7.7-2.2-10.3.2z' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/><rect x='17' y='44' width='30' height='7' rx='2.5' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/>`;
-    case 'q':
-      return `<circle cx='16' cy='20' r='2.3' fill='${fill}' stroke='${stroke}' stroke-width='1.4'/><circle cx='23.5' cy='16' r='2.3' fill='${fill}' stroke='${stroke}' stroke-width='1.4'/><circle cx='32' cy='14' r='2.5' fill='${fill}' stroke='${stroke}' stroke-width='1.4'/><circle cx='40.5' cy='16' r='2.3' fill='${fill}' stroke='${stroke}' stroke-width='1.4'/><circle cx='48' cy='20' r='2.3' fill='${fill}' stroke='${stroke}' stroke-width='1.4'/><path d='M16.5 23l4.5 16h22l4.5-16-7.8 9L40 19l-5.2 11.4L32 17.4l-2.8 13L24 19l.2 13z' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/><rect x='17' y='44' width='30' height='7' rx='2.5' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/>`;
-    case 'r':
-      return `<path d='M18.5 15h6v4h4.5v-4h6v4h4.5v-4h6v9l-3.5 3.2v14.8h-20V27.2L18.5 24z' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/><rect x='17' y='44' width='30' height='7' rx='2.5' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/>`;
-    case 'b':
-      return `<circle cx='32' cy='14' r='2.8' fill='${fill}' stroke='${stroke}' stroke-width='1.6'/><path d='M32 17.2c-7.8 3.7-11.2 11.4-8.4 18.2.9 2.2 2.4 3.4 3.2 4.4h10.4c.8-1 2.3-2.2 3.2-4.4 2.8-6.8-.6-14.5-8.4-18.2z' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/><rect x='17' y='44' width='30' height='7' rx='2.5' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/>`;
-    case 'n':
-      return `<path d='M21.4 42.2c.6-5.7 4.4-9 8.2-12.2-2.6.8-5.3 1.4-7.9 1.6-2 .1-3.4-1-4-2.5-.5-1.2-.2-2.6.6-3.7l5.3-6.6c.7-.9 1.1-2 .9-3.2-.1-.9.4-1.8 1.2-2 1.2-.3 2.5.4 3.5 1.5 2-.8 4.4-.9 6.8-.2 5.9 1.7 9.9 7.8 10.3 16.2.2 3.8-.5 7.9-1.9 11H21.4z' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/><rect x='17' y='44' width='30' height='7' rx='2.5' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/>`;
-    case 'p':
-      return `<circle cx='32' cy='20.4' r='6.5' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/><path d='M25.5 29h13c.4 5.5 2.5 10.2 6.5 14.5H19c4-4.3 6.1-9 6.5-14.5z' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/><rect x='17' y='45' width='30' height='6.5' rx='2.5' fill='${fill}' stroke='${stroke}' stroke-width='1.8'/>`;
-  }
-}
+/**
+ * 3D Frosted Translucent Alabaster & Smoked Obsidian Marble App Emblem
+ * featuring all 6 Staunton chess pieces resting on an isometric 3x3 frosted
+ * marble chessboard plinth encircled by a glowing tilted orbital light ring.
+ */
+export const AppLogoIcon: React.FC<AppLogoIconProps> = ({ iconId, className = 'w-9 h-9' }) => {
+  const meta = getAppIconMeta(iconId);
+  const src = resolvePublicAssetUrl(meta.imagePath);
+  const [imageFailed, setImageFailed] = useState(false);
 
-let lastSyncedFaviconId: AppIconId | null = null;
+  useEffect(() => {
+    setImageFailed(false);
+  }, [src]);
+
+  const isWhite = meta.tone === 'white';
+
+  return (
+    <span
+      className={`relative inline-flex items-center justify-center overflow-hidden rounded-[24%] shrink-0 select-none ${className}`}
+      style={{
+        boxShadow: isWhite
+          ? '0 4px 12px rgba(15, 20, 30, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.65)'
+          : '0 4px 12px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(220, 232, 255, 0.28)',
+        background: isWhite
+          ? 'linear-gradient(180deg, #B6BAC6 0%, #D9DDE6 58%, #F2F4F8 100%)'
+          : 'linear-gradient(180deg, #242833 0%, #383E4C 58%, #636B7E 100%)',
+      }}
+    >
+      {imageFailed ? (
+        <FrostedMarbleFallbackSvg piece={meta.piece} tone={meta.tone} className="w-full h-full" />
+      ) : (
+        <img
+          src={src}
+          alt={meta.name}
+          decoding="async"
+          draggable={false}
+          referrerPolicy="no-referrer"
+          onError={() => setImageFailed(true)}
+          className="w-full h-full object-cover block"
+        />
+      )}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-[24%]"
+        style={{
+          boxShadow: isWhite
+            ? 'inset 0 1px 1px rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(120, 128, 146, 0.28)'
+            : 'inset 0 1px 1px rgba(235, 242, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.14)',
+        }}
+      />
+    </span>
+  );
+};
 
 /**
- * Dynamically updates the browser tab SVG favicon to match the active Frosted White/Black Jade App Icon.
+ * Dynamically updates the browser tab favicon to match the active Frosted Marble / Smoked Obsidian App Icon.
  */
 export function syncBrowserFavicon(iconId: AppIconId): void {
   if (typeof document === 'undefined') return;
-  if (lastSyncedFaviconId === iconId) return;
   const meta = getAppIconMeta(iconId);
-  const isWhite = meta.tone === 'white';
+  const href = resolvePublicAssetUrl(meta.imagePath);
 
-  const bgStart = encodeURIComponent(isWhite ? '#FFFFFF' : '#3D4B50');
-  const bgEnd = encodeURIComponent(isWhite ? '#BFD1CD' : '#090C0E');
-  const rim = encodeURIComponent(isWhite ? '#8CA4A2' : '#D4E4E6');
-  const pieceFill = encodeURIComponent(isWhite ? '#F7FBFA' : '#232C30');
-  const pieceStroke = encodeURIComponent(isWhite ? '#3D5254' : '#E2F0F2');
-
-  const glyph = getFaviconPieceMarkup(meta.piece, pieceFill, pieceStroke);
-
-  const svg = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='${bgStart}' stop-opacity='0.88'/><stop offset='100%25' stop-color='${bgEnd}' stop-opacity='0.94'/></linearGradient></defs><rect x='3' y='3' width='58' height='58' rx='16' fill='url(%23g)' stroke='${rim}' stroke-width='2.6'/>${glyph}</svg>`;
-
-  let link = document.querySelector("link[rel='icon']") as HTMLLinkElement | null;
+  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) {
     link = document.createElement('link');
     link.rel = 'icon';
     document.head.appendChild(link);
   }
-  link.href = svg;
-  lastSyncedFaviconId = iconId;
+  link.type = 'image/png';
+  link.href = href;
 }

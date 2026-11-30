@@ -763,17 +763,27 @@ body {
   --anim-mult: 1;
   --anim-piece-ms: 185ms;
   --anim-eval-ms: 440ms;
+  --anim-capture-ms: 290ms;
+  --anim-ripple-ms: 315ms;
   --anim-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --anim-piece-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --anim-spring: cubic-bezier(0.22, 1.32, 0.36, 1);
   --anim-piece-lift-scale: 1.09;
   --anim-piece-lift-shadow: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.34));
+  --anim-arc-lift: -18px;
+  --anim-hop-lift: -28px;
+  --anim-tilt-max: 6.5deg;
+  --anim-impact-scale: 1;
+  --anim-impact-opacity: 0.88;
+  --anim-trail-opacity: 0.54;
 }
 
 :root[data-animation-level="off"] {
   --anim-mult: 0;
   --anim-piece-ms: 0ms;
   --anim-eval-ms: 0ms;
+  --anim-capture-ms: 0ms;
+  --anim-ripple-ms: 0ms;
 }
 
 @keyframes view-enter {
@@ -790,7 +800,7 @@ body {
 @keyframes card-enter {
   0% {
     opacity: 0;
-    transform: translateY(10px) scale(0.99);
+    transform: translateY(10px) scale(0.985);
   }
   100% {
     opacity: 1;
@@ -829,25 +839,402 @@ body {
   }
 }
 
-@keyframes piece-slide {
+/* 1. Classic Glide: velvety straight glide with subtle elevation & weighted settle */
+@keyframes piece-glide {
   0% {
-    transform: translate(var(--slide-x, 0%), var(--slide-y, 0%)) scale(1);
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1);
     filter: none;
   }
-  42% {
-    transform: translate(calc(var(--slide-x, 0%) * 0.48), calc(var(--slide-y, 0%) * 0.48))
+  44% {
+    transform: translate3d(calc(var(--slide-x, 0%) * 0.44), calc(var(--slide-y, 0%) * 0.44), 0)
+      scale(var(--anim-piece-lift-scale, 1.09));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  88% {
+    transform: translate3d(0%, 0%, 0) scale(0.985);
+    filter: none;
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+    filter: none;
+  }
+}
+
+/* 2. Parabolic Arc: physically grounded lift arc, banking tilt, & soft cushioned touch-down */
+@keyframes piece-arc {
+  0% {
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(0.96) rotate(0deg);
+    filter: none;
+  }
+  24% {
+    transform: translate3d(
+        calc(var(--slide-x, 0%) * 0.68),
+        calc(var(--slide-y, 0%) * 0.68 + var(--anim-arc-lift, -18px) * 0.72),
+        0
+      )
+      scale(calc(1 + (var(--anim-piece-lift-scale, 1.09) - 1) * 0.85))
+      rotate(calc(var(--anim-tilt-sign, 1) * var(--anim-tilt-max, 6.5deg) * 0.85));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  50% {
+    transform: translate3d(
+        calc(var(--slide-x, 0%) * 0.36),
+        calc(var(--slide-y, 0%) * 0.36 + var(--anim-arc-lift, -18px)),
+        0
+      )
+      scale(calc(1 + (var(--anim-piece-lift-scale, 1.09) - 1) * 1.15))
+      rotate(calc(var(--anim-tilt-sign, 1) * var(--anim-tilt-max, 6.5deg)));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  82% {
+    transform: translate3d(0%, 1.5px, 0) scale(1.03, 0.96) rotate(0deg);
+    filter: none;
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+    filter: none;
+  }
+}
+
+/* 3. Magnetic Snap: fast blitz-ready acceleration into crisp magnetic lock-in */
+@keyframes piece-snap {
+  0% {
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1.02, 0.98);
+    filter: none;
+  }
+  62% {
+    transform: translate3d(calc(var(--slide-x, 0%) * 0.08), calc(var(--slide-y, 0%) * 0.08), 0)
+      scale(var(--anim-piece-lift-scale, 1.09));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  80% {
+    transform: translate3d(0%, 0%, 0) scale(1.06, 0.94);
+    filter: none;
+  }
+  92% {
+    transform: translate3d(0%, 0%, 0) scale(0.99, 1.015);
+    filter: none;
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+    filter: none;
+  }
+}
+
+/* 4. Tactile Slam: deliberate elevated carry followed by satisfying wood-on-wood strike squash */
+@keyframes piece-slam {
+  0% {
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(0.94, 1.04) rotate(0deg);
+    filter: none;
+  }
+  20% {
+    transform: translate3d(
+        calc(var(--slide-x, 0%) * 0.85),
+        calc(var(--slide-y, 0%) * 0.85 + var(--anim-arc-lift, -18px) * 1.1),
+        0
+      )
+      scale(calc(1 + (var(--anim-piece-lift-scale, 1.09) - 1) * 1.35))
+      rotate(calc(var(--anim-tilt-sign, 1) * var(--anim-tilt-max, 6.5deg) * -0.7));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  58% {
+    transform: translate3d(
+        calc(var(--slide-x, 0%) * 0.14),
+        calc(var(--slide-y, 0%) * 0.14 + var(--anim-arc-lift, -18px) * 1.25),
+        0
+      )
+      scale(calc(1 + (var(--anim-piece-lift-scale, 1.09) - 1) * 1.45))
+      rotate(calc(var(--anim-tilt-sign, 1) * var(--anim-tilt-max, 6.5deg) * 0.55));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  76% {
+    transform: translate3d(0%, 2.5px, 0) scale(1.13, 0.87) rotate(0deg);
+    filter: none;
+  }
+  90% {
+    transform: translate3d(0%, -1.5px, 0) scale(0.97, 1.04) rotate(0deg);
+    filter: none;
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+    filter: none;
+  }
+}
+
+/* 5. Elastic Hop: buoyant takeoff squash, high playful arc, and elastic bounce settle */
+@keyframes piece-hop {
+  0% {
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1.08, 0.9);
+    filter: none;
+  }
+  18% {
+    transform: translate3d(
+        calc(var(--slide-x, 0%) * 0.82),
+        calc(var(--slide-y, 0%) * 0.82 + var(--anim-hop-lift, -28px) * 0.55),
+        0
+      )
+      scale(0.93, 1.12)
+      rotate(calc(var(--anim-tilt-sign, 1) * var(--anim-tilt-max, 6.5deg) * 1.15));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  48% {
+    transform: translate3d(
+        calc(var(--slide-x, 0%) * 0.42),
+        calc(var(--slide-y, 0%) * 0.42 + var(--anim-hop-lift, -28px)),
+        0
+      )
+      scale(calc(1 + (var(--anim-piece-lift-scale, 1.09) - 1) * 1.3))
+      rotate(calc(var(--anim-tilt-sign, 1) * var(--anim-tilt-max, 6.5deg) * -0.4));
+    filter: var(--anim-piece-lift-shadow, none);
+  }
+  74% {
+    transform: translate3d(0%, 2px, 0) scale(1.1, 0.9) rotate(0deg);
+    filter: none;
+  }
+  87% {
+    transform: translate3d(0%, -5px, 0) scale(0.97, 1.04) rotate(0deg);
+    filter: none;
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+    filter: none;
+  }
+}
+
+/* 6. Ethereal Warp: sleek luminous phase-shift teleport with crisp arrival focus */
+@keyframes piece-warp {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1.06, 0.94);
+    filter: brightness(1.15);
+  }
+  28% {
+    opacity: 0.16;
+    transform: translate3d(calc(var(--slide-x, 0%) * 0.72), calc(var(--slide-y, 0%) * 0.72), 0) scale(0.74, 1.24);
+    filter: blur(2.5px) brightness(1.4);
+  }
+  58% {
+    opacity: 0.18;
+    transform: translate3d(calc(var(--slide-x, 0%) * 0.12), calc(var(--slide-y, 0%) * 0.12), 0) scale(1.22, 0.82);
+    filter: blur(2px) brightness(1.38);
+  }
+  84% {
+    opacity: 1;
+    transform: translate3d(0%, 0%, 0) scale(1.05);
+    filter: brightness(1.12) drop-shadow(0 0 8px rgba(255, 255, 255, 0.35));
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0%, 0%, 0) scale(1);
+    filter: none;
+  }
+}
+
+/* Secondary Rook Castling Sync Glide */
+@keyframes rook-slide {
+  0% {
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1);
+    filter: none;
+  }
+  45% {
+    transform: translate3d(
+        calc(var(--slide-x, 0%) * 0.45),
+        calc(var(--slide-y, 0%) * 0.45 + var(--anim-arc-lift, -18px) * 0.35),
+        0
+      )
       scale(var(--anim-piece-lift-scale, 1.09));
     filter: var(--anim-piece-lift-shadow, none);
   }
   100% {
-    transform: translate(0%, 0%) scale(1);
+    transform: translate3d(0%, 0%, 0) scale(1);
+    filter: none;
+  }
+}
+
+/* Move Path Trail Fade */
+@keyframes move-trail-fade {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: var(--anim-trail-opacity, 0.54);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Landing Settle Ripple */
+@keyframes landing-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.32);
+  }
+  38% {
+    opacity: calc(var(--anim-impact-opacity, 0.88) * 0.72);
+    transform: scale(calc(0.84 * var(--anim-impact-scale, 1)));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(calc(1.28 * var(--anim-impact-scale, 1)));
+  }
+}
+
+/* Capture Effect 1: Impact Ring (Ghost shrink + expanding shockwave ring) */
+@keyframes capture-ghost-ring {
+  0% {
+    opacity: 0.92;
+    transform: scale(1);
+    filter: none;
+  }
+  45% {
+    opacity: 0.7;
+    transform: scale(0.88);
+    filter: brightness(1.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.45);
+    filter: blur(1.5px);
+  }
+}
+
+@keyframes capture-shockwave {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  28% {
+    opacity: var(--anim-impact-opacity, 0.88);
+    transform: scale(calc(0.85 * var(--anim-impact-scale, 1)));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(calc(1.55 * var(--anim-impact-scale, 1)));
+  }
+}
+
+/* Capture Effect 2: Radial Shatter Burst (Ghost implosion + 6 radiating shards) */
+@keyframes capture-ghost-shatter {
+  0% {
+    opacity: 0.95;
+    transform: scale(1);
+    filter: none;
+  }
+  30% {
+    opacity: 0.82;
+    transform: scale(1.12, 0.86);
+    filter: brightness(1.55);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.28) rotate(14deg);
+    filter: blur(2px) brightness(1.8);
+  }
+}
+
+@keyframes capture-shard-fly {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+  }
+  18% {
+    opacity: var(--anim-impact-opacity, 0.88);
+    transform: translate3d(
+        calc(var(--shard-x, 0px) * 0.25 * var(--anim-impact-scale, 1)),
+        calc(var(--shard-y, 0px) * 0.25 * var(--anim-impact-scale, 1)),
+        0
+      )
+      scale(1.05)
+      rotate(var(--shard-rot, 45deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(
+        calc(var(--shard-x, 0px) * var(--anim-impact-scale, 1)),
+        calc(var(--shard-y, 0px) * var(--anim-impact-scale, 1)),
+        0
+      )
+      scale(0.18)
+      rotate(calc(var(--shard-rot, 45deg) * 2.2));
+  }
+}
+
+/* Capture Effect 3: Directional Knockback */
+@keyframes capture-ghost-knockback {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+  }
+  26% {
+    opacity: 0.9;
+    transform: translate3d(calc(var(--knock-x, 60%) * 0.28), calc(var(--knock-y, -40%) * 0.28), 0)
+      scale(1.06, 0.92)
+      rotate(calc(var(--knock-rot, 28deg) * 0.35));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(
+        calc(var(--knock-x, 60%) * var(--anim-impact-scale, 1)),
+        calc(var(--knock-y, -40%) * var(--anim-impact-scale, 1)),
+        0
+      )
+      scale(0.54)
+      rotate(var(--knock-rot, 28deg));
+    filter: blur(1.2px);
+  }
+}
+
+/* Capture Effect 4: Spectral Vaporize */
+@keyframes capture-ghost-vaporize {
+  0% {
+    opacity: 0.92;
+    transform: translate3d(0%, 0%, 0) scale(1);
+    filter: none;
+  }
+  38% {
+    opacity: 0.65;
+    transform: translate3d(0%, -18%, 0) scale(1.06, 1.12);
+    filter: brightness(1.45) blur(0.8px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0%, -56%, 0) scale(0.82, 1.32);
+    filter: brightness(1.85) blur(3.5px);
+  }
+}
+
+/* Promotion Crown Burst */
+@keyframes promo-ring-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(0deg);
+  }
+  32% {
+    opacity: var(--anim-impact-opacity, 0.88);
+    transform: scale(calc(1.08 * var(--anim-impact-scale, 1))) rotate(24deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(calc(1.62 * var(--anim-impact-scale, 1))) rotate(55deg);
+  }
+}
+
+@keyframes promo-piece-glow {
+  0% {
+    filter: brightness(1);
+  }
+  42% {
+    filter: brightness(1.42) drop-shadow(0 0 12px rgba(246, 201, 69, 0.82));
+  }
+  100% {
     filter: none;
   }
 }
 
 @keyframes piece-pop {
   0% {
-    transform: scale(0.9);
+    transform: scale(0.88);
   }
   100% {
     transform: scale(1);
@@ -887,7 +1274,7 @@ body {
   }
   50% {
     opacity: 1;
-    transform: scale(1.045);
+    transform: scale(1.055);
   }
 }
 
@@ -927,9 +1314,92 @@ body {
   animation: tooltip-enter calc(150ms * var(--anim-mult)) var(--anim-ease) both;
 }
 
+/* Primary Piece Movement — dynamically bound to active PieceAnimationTypeId */
 .anim-piece-slide {
+  will-change: transform, opacity;
+  animation: piece-arc var(--anim-piece-ms, 185ms) var(--anim-piece-ease) both;
+}
+
+:root[data-piece-anim-type="glide"] .anim-piece-slide {
+  animation-name: piece-glide;
+}
+
+:root[data-piece-anim-type="arc"] .anim-piece-slide {
+  animation-name: piece-arc;
+}
+
+:root[data-piece-anim-type="snap"] .anim-piece-slide {
+  animation-name: piece-snap;
+}
+
+:root[data-piece-anim-type="slam"] .anim-piece-slide {
+  animation-name: piece-slam;
+}
+
+:root[data-piece-anim-type="hop"] .anim-piece-slide {
+  animation-name: piece-hop;
+}
+
+:root[data-piece-anim-type="warp"] .anim-piece-slide {
+  animation-name: piece-warp;
+}
+
+.anim-rook-slide {
   will-change: transform;
-  animation: piece-slide var(--anim-piece-ms, 185ms) var(--anim-piece-ease) both;
+  animation: rook-slide var(--anim-piece-ms, 185ms) var(--anim-piece-ease) both;
+}
+
+.anim-move-trail {
+  animation: move-trail-fade calc(var(--anim-piece-ms, 185ms) * 1.45) ease-out both;
+}
+
+.anim-landing-ripple {
+  will-change: transform, opacity;
+  animation: landing-ripple var(--anim-ripple-ms, 315ms) cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--anim-piece-ms, 185ms) * 0.58) both;
+}
+
+.anim-capture-ghost {
+  will-change: transform, opacity;
+  animation: capture-ghost-ring var(--anim-capture-ms, 290ms) cubic-bezier(0.2, 0.85, 0.3, 1) both;
+}
+
+:root[data-capture-effect="ring"] .anim-capture-ghost {
+  animation-name: capture-ghost-ring;
+}
+
+:root[data-capture-effect="shatter"] .anim-capture-ghost {
+  animation-name: capture-ghost-shatter;
+}
+
+:root[data-capture-effect="knockback"] .anim-capture-ghost {
+  animation-name: capture-ghost-knockback;
+}
+
+:root[data-capture-effect="vaporize"] .anim-capture-ghost {
+  animation-name: capture-ghost-vaporize;
+}
+
+.anim-capture-ring {
+  will-change: transform, opacity;
+  animation: capture-shockwave var(--anim-capture-ms, 290ms) cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--anim-piece-ms, 185ms) * 0.35) both;
+}
+
+.anim-capture-shard {
+  will-change: transform, opacity;
+  animation: capture-shard-fly calc(var(--anim-capture-ms, 290ms) * 1.18) cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--anim-piece-ms, 185ms) * 0.32) both;
+}
+
+.anim-promo-ring {
+  will-change: transform, opacity;
+  animation: promo-ring-burst calc(max(380ms, var(--anim-piece-ms, 185ms) * 2.1))
+    cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-promo-glow {
+  animation: promo-piece-glow calc(max(420ms, var(--anim-piece-ms, 185ms) * 2.2)) ease-out both;
 }
 
 .animate-piece-pop {
@@ -960,6 +1430,17 @@ body {
   transition-timing-function: var(--anim-ease);
 }
 
+/* Capture effect channel visibility rules */
+:root[data-capture-effect="none"] .anim-capture-ghost,
+:root[data-capture-effect="none"] .anim-capture-ring,
+:root[data-capture-effect="none"] .anim-capture-shard,
+:root[data-capture-effect="knockback"] .anim-capture-shard,
+:root[data-capture-effect="vaporize"] .anim-capture-ring,
+:root[data-capture-effect="vaporize"] .anim-capture-shard,
+:root[data-capture-effect="ring"] .anim-capture-shard {
+  display: none !important;
+}
+
 /* Independent channel toggles & off preset */
 :root[data-animation-level="off"] .anim-view-enter,
 :root[data-animation-level="off"] .anim-card-stagger,
@@ -967,6 +1448,14 @@ body {
 :root[data-animation-level="off"] .anim-modal-enter,
 :root[data-animation-level="off"] .anim-tooltip-enter,
 :root[data-animation-level="off"] .anim-piece-slide,
+:root[data-animation-level="off"] .anim-rook-slide,
+:root[data-animation-level="off"] .anim-move-trail,
+:root[data-animation-level="off"] .anim-landing-ripple,
+:root[data-animation-level="off"] .anim-capture-ghost,
+:root[data-animation-level="off"] .anim-capture-ring,
+:root[data-animation-level="off"] .anim-capture-shard,
+:root[data-animation-level="off"] .anim-promo-ring,
+:root[data-animation-level="off"] .anim-promo-glow,
 :root[data-animation-level="off"] .animate-piece-pop,
 :root[data-animation-level="off"] .anim-badge-pop,
 :root[data-animation-level="off"] .anim-dot-pop,
@@ -978,10 +1467,24 @@ body {
 :root[data-ui-transitions="off"] .anim-tooltip-enter,
 :root[data-piece-motion="off"] .anim-piece-slide,
 :root[data-piece-motion="off"] .animate-piece-pop,
+:root[data-castle-anim="off"] .anim-rook-slide,
 :root[data-badge-motion="off"] .anim-badge-pop,
 :root[data-highlight-motion="off"] .anim-dot-pop,
-:root[data-highlight-motion="off"] .anim-check-pulse {
+:root[data-highlight-motion="off"] .anim-check-pulse,
+:root[data-promotion-fx="off"] .anim-promo-glow {
   animation: none !important;
+}
+
+:root[data-animation-level="off"] .anim-move-trail,
+:root[data-animation-level="off"] .anim-landing-ripple,
+:root[data-animation-level="off"] .anim-capture-ghost,
+:root[data-animation-level="off"] .anim-capture-ring,
+:root[data-animation-level="off"] .anim-capture-shard,
+:root[data-animation-level="off"] .anim-promo-ring,
+:root[data-move-trail="off"] .anim-move-trail,
+:root[data-landing-ripple="off"] .anim-landing-ripple,
+:root[data-promotion-fx="off"] .anim-promo-ring {
+  display: none !important;
 }
 
 :root[data-eval-motion="off"] .anim-eval-fill,
@@ -1001,6 +1504,8 @@ body {
     --anim-mult: 0;
     --anim-piece-ms: 0ms;
     --anim-eval-ms: 0ms;
+    --anim-capture-ms: 0ms;
+    --anim-ripple-ms: 0ms;
   }
   .anim-view-enter,
   .anim-card-stagger,
@@ -1008,11 +1513,21 @@ body {
   .anim-modal-enter,
   .anim-tooltip-enter,
   .anim-piece-slide,
+  .anim-rook-slide,
+  .anim-promo-glow,
   .animate-piece-pop,
   .anim-badge-pop,
   .anim-dot-pop,
   .anim-check-pulse {
     animation: none !important;
+  }
+  .anim-move-trail,
+  .anim-landing-ripple,
+  .anim-capture-ghost,
+  .anim-capture-ring,
+  .anim-capture-shard,
+  .anim-promo-ring {
+    display: none !important;
   }
   .anim-eval-fill,
   .anim-eval-seam {
@@ -1088,14 +1603,26 @@ body {
   }
 }
 
+/* Hide MainHub top brand bar strictly in Phone Portrait mode (kept on Phone Landscape, iPad, and PC) */
+@media (max-width: 767px) and (orientation: portrait) {
+  .hub-topbar {
+    display: none !important;
+  }
+}
+
 /* Phone & Compact Landscape (orientation: landscape & max-height: 560px) */
 @media (orientation: landscape) and (max-height: 560px) {
+  .hub-topbar {
+    height: 44px !important;
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+  }
+
   /* Main Hub switches from vertical bottom nav to sleek left rail so 100% height is usable */
   .hub-shell {
     flex-direction: row !important;
   }
 
-  .hub-mobile-topbar,
   .hub-mobile-bottomnav {
     display: none !important;
   }
@@ -1104,9 +1631,9 @@ body {
     display: flex !important;
     flex-direction: column !important;
     width: 164px !important;
-    height: 100dvh !important;
+    height: calc(100dvh - 44px) !important;
     position: sticky;
-    top: 0;
+    top: 44px !important;
     padding: 0.625rem !important;
     overflow-y: auto;
   }

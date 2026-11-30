@@ -79,6 +79,44 @@ test('sanitizePreferences preserves valid custom settings including NaN protecti
   assert.equal(sanitized.multiPv, 2);
 });
 
+test('sanitizePreferences validates new animation types, capture effects, arc/impact bounds, and channels', () => {
+  const invalid = sanitizePreferences({
+    pieceAnimationType: 'nonexistent-jump',
+    captureEffect: 'laser-beam',
+    pieceArcHeight: 999,
+    impactIntensity: -50,
+    moveTrailEffect: 'yes',
+    landingRippleEffect: false,
+    castleRookAnimation: false,
+    promotionEffect: false,
+  });
+
+  assert.equal(invalid.pieceAnimationType, DEFAULT_PREFERENCES.pieceAnimationType);
+  assert.equal(invalid.captureEffect, DEFAULT_PREFERENCES.captureEffect);
+  assert.equal(invalid.pieceArcHeight, 200);
+  assert.equal(invalid.impactIntensity, 0);
+  assert.equal(invalid.moveTrailEffect, DEFAULT_PREFERENCES.moveTrailEffect);
+  assert.equal(invalid.landingRippleEffect, false);
+  assert.equal(invalid.castleRookAnimation, false);
+  assert.equal(invalid.promotionEffect, false);
+
+  const valid = sanitizePreferences({
+    pieceAnimationType: 'warp',
+    captureEffect: 'knockback',
+    animationEasing: 'cinematic',
+    pieceArcHeight: 165,
+    impactIntensity: 135,
+    moveTrailEffect: false,
+  });
+
+  assert.equal(valid.pieceAnimationType, 'warp');
+  assert.equal(valid.captureEffect, 'knockback');
+  assert.equal(valid.animationEasing, 'cinematic');
+  assert.equal(valid.pieceArcHeight, 165);
+  assert.equal(valid.impactIntensity, 135);
+  assert.equal(valid.moveTrailEffect, false);
+});
+
 test('sanitizeProfile enforces valid strings, hex color, and data:image avatar URLs', () => {
   assert.deepEqual(sanitizeProfile(null), DEFAULT_PROFILE);
 
@@ -111,9 +149,18 @@ test('sanitizeProfile enforces valid strings, hex color, and data:image avatar U
   assert.equal(good.bio, 'Endgame specialist');
 });
 
-test('sanitizeSavedMatches filters corrupted records, caps at 25, and falls back to seeded matches', () => {
-  assert.deepEqual(sanitizeSavedMatches(null), SEEDED_MATCHES);
-  assert.deepEqual(sanitizeSavedMatches([{ id: '', pgn: '' }, 'bad']), SEEDED_MATCHES);
+test('sanitizeSavedMatches filters corrupted records and legacy demo matches, caps at 25, and defaults to empty', () => {
+  assert.deepEqual(SEEDED_MATCHES, []);
+  assert.deepEqual(sanitizeSavedMatches(null), []);
+  assert.deepEqual(sanitizeSavedMatches([{ id: '', pgn: '' }, 'bad']), []);
+  assert.deepEqual(
+    sanitizeSavedMatches([
+      { id: 'seed-italian-match', pgn: '1. e4 e5' },
+      { id: 'seed-opera-match', pgn: '1. e4 e5 2. Nf3 d6' },
+      { id: 'real-user-game', pgn: '1. d4 d5', whiteName: 'Player', blackName: 'Stockfish' },
+    ]).map((m) => m.id),
+    ['real-user-game']
+  );
 
   const many = Array.from({ length: 30 }, (_, idx) => ({
     id: `m-${idx}`,
@@ -262,7 +309,25 @@ test('QuotaExceededError and unavailable LocalStorage fail gracefully without er
   assert.equal(profileWrite.ok, false);
   assert.equal(profileWrite.error, 'quota_exceeded');
 
-  const matchesWrite = saveMatches(SEEDED_MATCHES, fullStorage);
+  const sampleMatch: SavedMatch[] = [
+    {
+      id: 'user-match-2',
+      date: 'Today',
+      whiteName: 'Alice',
+      blackName: 'Stockfish',
+      result: '1-0',
+      reason: 'Checkmate',
+      openingName: 'Italian Game',
+      movesCount: 16,
+      pgn: '1. e4 e5 2. Nf3 Nc6 3. Bc4',
+      whiteAccuracy: 90,
+      blackAccuracy: 74,
+      whiteGameElo: 2100,
+      blackGameElo: 1500,
+      userSide: 'w',
+    },
+  ];
+  const matchesWrite = saveMatches(sampleMatch, fullStorage);
   assert.equal(matchesWrite.ok, false);
   assert.equal(matchesWrite.error, 'quota_exceeded');
 
@@ -276,7 +341,7 @@ test('QuotaExceededError and unavailable LocalStorage fail gracefully without er
   assert.equal(loadSavedMatchesWithStatus(null).status, 'unavailable');
   assert.equal(savePreferences(DEFAULT_PREFERENCES, null).error, 'unavailable');
   assert.equal(saveProfile(DEFAULT_PROFILE, null).error, 'unavailable');
-  assert.equal(saveMatches(SEEDED_MATCHES, null).error, 'unavailable');
+  assert.equal(saveMatches(sampleMatch, null).error, 'unavailable');
   assert.doesNotThrow(() => resetStoredPreferences(null));
 
   const throwingStorage: StorageLike = {
