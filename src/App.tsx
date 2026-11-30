@@ -17,14 +17,16 @@ import {
   type RandomChessStyle,
 } from './types/chess';
 import {
-  loadPreferences,
+  loadPreferencesWithStatus,
   loadProfile,
   loadSavedMatches,
   saveMatches,
   savePreferences,
   saveProfile,
+  type AppIconId,
   type AppPreferences,
   type SavedMatch,
+  type StorageLoadStatus,
   type StorageWriteResult,
   type UserProfile,
 } from './types/preferences';
@@ -72,6 +74,8 @@ import { shouldConfirmExitMatch } from './game/exitGuard';
 import { getGameOverModalDelayMs, type BoardOutcomeInput } from './game/moveAnimation';
 import { playChessSound, type ChessSoundType } from './utils/sound';
 import { resolveAnimationTokens } from './utils/animationConfig';
+import { resolveAppIconId } from './utils/appIconCatalog';
+import { applyNativeAppIcon } from './utils/nativeAppIcon';
 import { AppLogoIcon, syncBrowserFavicon } from './components/AppIcons';
 import { ChessBoard } from './components/ChessBoard';
 import { MobileMoveBar } from './components/MobileMoveBar';
@@ -122,7 +126,12 @@ function resolveMoveSoundKind(flags: {
 
 export default function App() {
   // Persisted Preferences, Profile, and Saved Match Archive
-  const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
+  const initialPrefsStatusRef = useRef<StorageLoadStatus>('ok');
+  const [preferences, setPreferences] = useState<AppPreferences>(() => {
+    const loaded = loadPreferencesWithStatus();
+    initialPrefsStatusRef.current = loaded.status;
+    return loaded.data;
+  });
   const [profile, setProfile] = useState<UserProfile>(() => loadProfile());
   const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() => loadSavedMatches());
   const [hubSection, setHubSection] = useState<HubSection>('home');
@@ -205,6 +214,9 @@ export default function App() {
 
   const prefsMountedRef = useRef(false);
   const matchesMountedRef = useRef(false);
+  const preferencesRef = useRef<AppPreferences>(preferences);
+  preferencesRef.current = preferences;
+  const lastSyncedAppIconRef = useRef<AppIconId | null>(null);
   const pendingPrefsSaveRef = useRef<AppPreferences | null>(null);
   const prefsSaveTimerRef = useRef<number | null>(null);
   const movesRef = useRef<MoveRecord[]>(moves);
@@ -218,6 +230,15 @@ export default function App() {
     b: blackClock,
   });
   clockDisplayRef.current = { w: whiteClock, b: blackClock };
+
+  const flushImmediatePreferencesSave = useCallback((nextPrefs: AppPreferences) => {
+    if (prefsSaveTimerRef.current !== null) {
+      window.clearTimeout(prefsSaveTimerRef.current);
+      prefsSaveTimerRef.current = null;
+    }
+    pendingPrefsSaveRef.current = null;
+    savePreferences(nextPrefs);
+  }, []);
 
   const flushPendingPreferencesSave = useCallback(() => {
     if (prefsSaveTimerRef.current !== null) {
@@ -255,7 +276,46 @@ export default function App() {
     root.dataset.uiTransitions = animTokens.dataset.uiTransitions;
     root.dataset.pieceLift = animTokens.dataset.pieceLift;
     root.lang = preferences.language;
-    syncBrowserFavicon(preferences.appIcon);
+    if (lastSyncedAppIconRef.current === null) {
+      lastSyncedAppIconRef.current = preferences.appIcon;
+      const electronBridge = typeof window !== 'undefined' ? window.crownlineElectron : undefined;
+      if (
+        initialPrefsStatusRef.current === 'missing' &&
+        electronBridge &&
+        typeof electronBridge.getAppIcon === 'function'
+      ) {
+        // Hydrate persisted Windows userData/app-icon.txt without overwriting it when storage is empty
+        syncBrowserFavicon(preferences.appIcon);
+        Promise.resolve(electronBridge.getAppIcon())
+          .then((persistedRaw) => {
+            const persistedId = resolveAppIconId(persistedRaw);
+            if (persistedId !== preferencesRef.current.appIcon) {
+              lastSyncedAppIconRef.current = persistedId;
+              syncBrowserFavicon(persistedId);
+              setPreferences((prev) =>
+                prev.appIcon === persistedId ? prev : { ...prev, appIcon: persistedId }
+              );
+            }
+          })
+          .catch(() => {
+            // Keep default icon cleanly if IPC read fails
+          });
+      } else {
+        // Idempotent startup sync: preserves untouched localStorage on mount while keeping
+        // Android <activity-alias> and Windows window icon aligned without flicker/restart.
+        applyNativeAppIcon(preferences.appIcon, {
+          syncFavicon: syncBrowserFavicon,
+        });
+      }
+    } else if (lastSyncedAppIconRef.current !== preferences.appIcon) {
+      lastSyncedAppIconRef.current = preferences.appIcon;
+      applyNativeAppIcon(preferences.appIcon, {
+        persistBeforeNative: () => flushImmediatePreferencesSave(preferences),
+        syncFavicon: syncBrowserFavicon,
+      });
+    } else {
+      syncBrowserFavicon(preferences.appIcon);
+    }
 
     if (prefsMountedRef.current) {
       // Debounce synchronous LocalStorage writes while keeping DOM visual feedback immediate
@@ -274,7 +334,7 @@ export default function App() {
     } else {
       prefsMountedRef.current = true;
     }
-  }, [preferences]);
+  }, [preferences, flushImmediatePreferencesSave]);
 
   useEffect(() => {
     if (matchesMountedRef.current) {
@@ -328,9 +388,26 @@ export default function App() {
     };
   }, [flushPendingPreferencesSave]);
 
-  const updatePreferences = useCallback((patch: Partial<AppPreferences>) => {
-    setPreferences((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const updatePreferences = useCallback(
+    (patch: Partial<AppPreferences>) => {
+      const nextPrefs: AppPreferences = { ...preferencesRef.current, ...patch };
+      preferencesRef.current = nextPrefs;
+
+      if (patch.appIcon !== undefined) {
+        const iconChanged = lastSyncedAppIconRef.current !== nextPrefs.appIcon;
+        lastSyncedAppIconRef.current = nextPrefs.appIcon;
+        applyNativeAppIcon(nextPrefs.appIcon, {
+          // Persist localStorage synchronously BEFORE toggling Android <activity-alias>
+          persistBeforeNative: () => flushImmediatePreferencesSave(nextPrefs),
+          syncFavicon: syncBrowserFavicon,
+          win: iconChanged && typeof window !== 'undefined' ? window : null,
+        });
+      }
+
+      setPreferences(nextPrefs);
+    },
+    [flushImmediatePreferencesSave]
+  );
 
   const updateProfile = useCallback((patch: Partial<UserProfile>): StorageWriteResult => {
     const nextProfile: UserProfile = { ...profileRef.current, ...patch };
