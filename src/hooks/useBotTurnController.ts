@@ -113,6 +113,15 @@ export function useBotTurnController({
       } else {
         setBotError(null);
       }
+    }).catch((err: unknown) => {
+      if (cancelled) return;
+      setIsBotThinking(false);
+      setBotRetrying(false);
+      setBotError({
+        kind: 'runtime',
+        message: err instanceof Error ? err.message : 'Stockfish bot encountered an unexpected error.',
+        attempts: 1,
+      });
     });
 
     return () => {

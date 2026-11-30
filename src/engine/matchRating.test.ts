@@ -117,7 +117,6 @@ test('estimateGameElo and accuracyToGrade safely reject NaN/Infinity and clamp o
     blunder: 0,
   };
 
-  // Non-finite accuracies must return null / '—', never NaN or fabricated 400/2900
   assert.equal(estimateGameElo(Number.NaN, normalCounts), null);
   assert.equal(estimateGameElo(Number.POSITIVE_INFINITY, normalCounts), null);
   assert.equal(estimateGameElo(Number.NEGATIVE_INFINITY, normalCounts), null);
@@ -125,13 +124,11 @@ test('estimateGameElo and accuracyToGrade safely reject NaN/Infinity and clamp o
   assert.equal(accuracyToGrade(Number.POSITIVE_INFINITY), '—');
   assert.equal(accuracyToGrade(Number.NEGATIVE_INFINITY), '—');
 
-  // Out-of-range finite accuracies clamp cleanly to [0, 100] and [400, 2900]
   assert.equal(estimateGameElo(150, normalCounts), estimateGameElo(100, normalCounts));
   assert.equal(estimateGameElo(-40, normalCounts), estimateGameElo(0, normalCounts));
   assert.equal(accuracyToGrade(150), 'S');
   assert.equal(accuracyToGrade(-20), 'D');
 
-  // Malformed counts (NaN, Infinity, negative, or huge counts) cannot poison or distort Elo into absurdity
   const malformedCounts = {
     book: Number.NaN,
     brilliant: Number.POSITIVE_INFINITY,
@@ -147,33 +144,26 @@ test('estimateGameElo and accuracyToGrade safely reject NaN/Infinity and clamp o
   assert.ok(safeFromMalformed !== null && Number.isFinite(safeFromMalformed));
   assert.equal(safeFromMalformed, estimateGameElo(88, { best: 8, excellent: 2 }));
 
-  // Extreme bonus counts cannot inflate a 55% accuracy game into a master-level rating
   const inflatedCounts = { brilliant: 50, great: 50, best: 10 };
   const inflatedElo = estimateGameElo(55, inflatedCounts);
   assert.ok(inflatedElo !== null && inflatedElo <= 1250);
 
-  // Zero explicit moveCount cannot produce an Elo estimate
   assert.equal(estimateGameElo(95, normalCounts, { moveCount: 0 }), null);
   assert.equal(estimateGameElo(95, normalCounts, { moveCount: Number.NaN }), null);
 });
 
 test('estimateGameElo prevents absurd 2900 Elo on 1-2 move or book-only samples while preserving full-game scale', () => {
-  // 1 book move (100% accuracy) must NOT claim 2900 GM Elo
   const oneBookMove = estimateGameElo(100, { book: 1 }, { moveCount: 1 });
   assert.ok(oneBookMove !== null && oneBookMove <= 1500 && oneBookMove >= 1200);
 
-  // Pure 10-move book opening with 0 independent moves is also moderated
   const pureBook = estimateGameElo(100, { book: 10 }, { moveCount: 10 });
   assert.ok(pureBook !== null && pureBook <= 1700);
 
-  // Full 12-move game with 98% accuracy reaches full GM curve (>= 2700)
   const fullGmGame = estimateGameElo(98, { book: 2, best: 8, excellent: 2 }, { moveCount: 12 });
   assert.ok(fullGmGame !== null && fullGmGame >= 2700);
 });
 
 test('buildMatchRatingReport maintains consistency across accuracy, move count, outcome, and corrupted records', () => {
-  // Equal high accuracy (98%) over 10 moves each where White wins by checkmate:
-  // Winner should not trail loser, and losing side is capped at <= 2600 (no absurd 2850 rating in a loss)
   const makeMove = (ply: number, color: 'w' | 'b', san: string, accuracy: number): MoveRecord => ({
     ply,
     moveNumber: Math.ceil(ply / 2),
@@ -195,13 +185,11 @@ test('buildMatchRatingReport maintains consistency across accuracy, move count, 
     symmetricMoves.push(makeMove(i, i % 2 === 1 ? 'w' : 'b', i === 19 ? 'Qh7#' : 'Nf3', 98));
   }
   symmetricMoves.push(makeMove(20, 'b', 'Ke8', 98));
-  // Explicit 1-0 result
   const decisiveReport = buildMatchRatingReport(symmetricMoves, { result: '1-0' });
   assert.ok(decisiveReport.white.estimatedElo !== null && decisiveReport.black.estimatedElo !== null);
   assert.ok(decisiveReport.white.estimatedElo! > decisiveReport.black.estimatedElo!);
   assert.ok(decisiveReport.black.estimatedElo! <= 2600);
 
-  // Corrupted MoveRecords (NaN/Infinity accuracy, NaN eval, unknown classification) never produce NaN
   const corruptedMoves: MoveRecord[] = [
     {
       ...makeMove(1, 'w', 'e4', Number.NaN),

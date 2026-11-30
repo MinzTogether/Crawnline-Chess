@@ -45,7 +45,6 @@ interface RightPanelProps {
   moves: MoveRecord[];
   viewPly: number;
   currentFen: string;
-  /** Optional FEN shown and copied in Library (Shredder-FEN for Chess960) */
   displayFen?: string;
   opening: OpeningInfo | null;
   positionLabel?: string | null;
@@ -203,7 +202,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
     };
   }, []);
 
-  // Scroll only inside the move list container (never scroll the outer window on mobile)
   useEffect(() => {
     if (activeTab !== 'moves') return;
     const container = moveListContainerRef.current;
@@ -308,7 +306,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
       aria-label="Chess analysis and move history panel"
       className="arena-dock w-full lg:w-[400px] xl:w-[430px] shrink-0 bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl flex flex-col overflow-hidden lg:h-[calc(100vh-4.2rem)] lg:max-h-[820px]"
     >
-      {/* 4-Tab Bar: Moves, Rating, Stockfish, Library */}
       <div
         role="tablist"
         aria-label="Workspace tabs"
@@ -344,7 +341,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
         })}
       </div>
 
-      {/* TAB 1: MOVES & GAME CONTROLS */}
       {activeTab === 'moves' && (
         <div key="tab-moves" className="flex flex-col flex-1 min-h-0 anim-view-enter">
           <div className="px-4 py-2.5 bg-[var(--app-surface-2)] border-b border-[var(--app-border)] flex items-center justify-between gap-2">
@@ -393,7 +389,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             <EvalGraph moves={moves} viewPly={viewPly} onSelectPly={onSelectPly} liveEval={topScore} />
           </div>
 
-          {/* Move History Sub-Header with Compact Flow / 2-Column Table Switcher */}
           <div className="px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-[var(--app-text-muted)] font-mono tabular-nums">
               {moves.length === 0
@@ -447,7 +442,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 </p>
               </div>
             ) : moveViewMode === 'flow' ? (
-              /* Mobile-First Compact Flowing Move Pairs (move numbers never orphan) */
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="move-history-flow">
                 {moveRows.map((row) => (
                   <div key={row.moveNumber} className="inline-flex items-center gap-1">
@@ -492,7 +486,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 ))}
               </div>
             ) : (
-              /* Classic 2-Column Move Table with Touch-Friendly Mobile Targets */
               <div className="flex flex-col gap-0.5" data-testid="move-history-table">
                 {moveRows.map((row) => (
                   <div
@@ -548,7 +541,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             )}
           </div>
 
-          {/* VCR Controls */}
           <MoveVcrControls
             viewPly={viewPly}
             totalPlies={moves.length}
@@ -558,7 +550,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             buttonPaddingClass="py-2.5 lg:py-2"
           />
 
-          {/* Action Footer */}
           <div className="arena-dock-footer p-3.5 border-t border-[var(--app-border)] bg-[var(--app-surface-2)] flex flex-col gap-2 shrink-0">
             <div className="grid grid-cols-4 gap-1.5">
               <button
@@ -624,7 +615,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* TAB 2: DEDICATED MATCH RATING REPORT */}
       {activeTab === 'rating' && (
         <div key="tab-rating" className="flex flex-col flex-1 min-h-0 anim-view-enter">
           <MatchRatingPanel
@@ -651,7 +641,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* TAB 3: LIVE STOCKFISH UCI ENGINE LINES */}
       {activeTab === 'engine' && (
         <div
           key="tab-engine"
@@ -782,11 +771,9 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* TAB 4: LIBRARY, FEN/PGN IMPORT & EXPORT */}
       {activeTab === 'library' && (
         <div key="tab-library" className="flex-1 overflow-y-auto p-4 flex flex-col gap-5 anim-view-enter">
           <div className="flex flex-col gap-3">
-            {/* FEN Display & Copy */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold text-[var(--app-text)]">{t('fenNotation')}</h2>
@@ -811,7 +798,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
               </div>
             </div>
 
-            {/* PGN Display Area & Copy PGN Button */}
             <div className="flex flex-col gap-1.5" data-testid="pgn-display-area">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold text-[var(--app-text)]">{t('pgnNotation')}</h2>

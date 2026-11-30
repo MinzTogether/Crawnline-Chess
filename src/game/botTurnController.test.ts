@@ -184,7 +184,7 @@ test('executeBotTurn retries if Stockfish returns an illegal or malformed move a
     computeMove: async (): Promise<OpponentMoveResult> => {
       calls += 1;
       if (calls === 1) return { status: 'move', move: 'bad' };
-      return { status: 'move', move: 'e8e1' }; // illegal move rejected by applyUciMove
+      return { status: 'move', move: 'e8e1' };
     },
     resetOpponent: () => {
       resets += 1;
@@ -228,4 +228,59 @@ test('executeBotTurn aborts immediately if cancelled while waiting for minMoveDe
 
   assert.deepEqual(outcome, { status: 'cancelled', reason: 'cancelled' });
   assert.equal(applied, false);
+});
+
+test('executeBotTurn catches synchronous throws from applyUciMove, retries, and recovers cleanly', async () => {
+  let calls = 0;
+  let resets = 0;
+
+  const outcome = await executeBotTurn({
+    fen: AFTER_E4_FEN,
+    level: LEVEL,
+    chess960: false,
+    computeMove: async () => {
+      calls += 1;
+      return { status: 'move', move: 'e7e5' };
+    },
+    resetOpponent: () => {
+      resets += 1;
+    },
+    applyUciMove: () => {
+      if (calls === 1) {
+        throw new Error('Board sync fault');
+      }
+      return true;
+    },
+    isCancelled: () => false,
+    maxAutoRetries: 1,
+    retryDelayMs: 0,
+    minMoveDelayMs: 0,
+  });
+
+  assert.deepEqual(outcome, { status: 'applied', move: 'e7e5', attempts: 2 });
+  assert.equal(calls, 2);
+  assert.equal(resets, 1);
+});
+
+test('executeBotTurn returns runtime failure instead of rejecting if applyUciMove always throws', async () => {
+  const outcome = await executeBotTurn({
+    fen: AFTER_E4_FEN,
+    level: LEVEL,
+    chess960: false,
+    computeMove: async () => ({ status: 'move', move: 'e7e5' }),
+    applyUciMove: () => {
+      throw new Error('Persistent board error');
+    },
+    isCancelled: () => false,
+    maxAutoRetries: 1,
+    retryDelayMs: 0,
+    minMoveDelayMs: 0,
+  });
+
+  assert.equal(outcome.status, 'failed');
+  if (outcome.status === 'failed') {
+    assert.equal(outcome.error.kind, 'runtime');
+    assert.equal(outcome.error.attempts, 2);
+    assert.match(outcome.error.message, /Persistent board error/);
+  }
 });

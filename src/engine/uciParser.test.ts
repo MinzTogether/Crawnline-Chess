@@ -21,7 +21,6 @@ test('parseUciInfoLine parses centipawn score for White and normalizes Black per
   assert.deepEqual(parsedW.score, { type: 'cp', value: 48 });
   assert.deepEqual(parsedW.pvUci, ['e2e4', 'e7e5', 'g1f3']);
 
-  // When Black is to move, +120 cp from Stockfish means Black is winning (+120 for Black => -120 for White)
   const blackLine =
     'info depth 14 seldepth 19 multipv 2 score cp 120 nodes 90000 nps 510000 pv c7c5 g1f3';
   const parsedB = parseUciInfoLine(blackLine, 'b');
@@ -127,6 +126,6 @@ test('evalToWhiteWinProbability and calculateAverageAccuracy guard NaN, Infinity
   assert.equal(evalToWhiteWinProbability({ type: 'cp', value: Number.NEGATIVE_INFINITY }), 0);
 
   assert.equal(calculateAverageAccuracy([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]), null);
-  assert.equal(calculateAverageAccuracy([Number.NaN, 150, -20, 80]), 60); // clamped (100 + 0 + 80) / 3 = 60
+  assert.equal(calculateAverageAccuracy([Number.NaN, 150, -20, 80]), 60);
 });
 

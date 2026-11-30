@@ -113,6 +113,5 @@ test('applyNativeAppIcon gracefully no-ops in regular browsers and swallows brid
   assert.equal(faultResult.androidInvoked, false);
   assert.equal(faultResult.electronInvoked, true);
 
-  // Allow microtask queue to flush and ensure rejected Promise was handled cleanly
   await new Promise((resolve) => setTimeout(resolve, 10));
 });

@@ -108,7 +108,6 @@ export function detectWasmSupport(): boolean {
       return WebAssembly.validate(Uint8Array.of(0x0, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00));
     }
   } catch {
-    // Fall back to asm.js
   }
   return false;
 }
@@ -128,11 +127,6 @@ function toError(err: unknown, fallbackMessage: string): Error {
   return new Error(fallbackMessage);
 }
 
-/**
- * Boots a Stockfish Web Worker (WASM with automatic asm.js fallback), runs the full UCI handshake
- * (`uci` -> `uciok` -> `isready` -> `readyok`) under an explicit timeout, and attaches steady-state
- * `message`, `error`, and `messageerror` listeners with deterministic cleanup.
- */
 export function bootStockfishWorker(
   callbacks: StockfishBootCallbacks,
   options: StockfishBootOptions = {}
@@ -162,7 +156,6 @@ export function bootStockfishWorker(
       try {
         activeWorker?.terminate();
       } catch {
-        // Ignore terminate errors on dead worker
       }
       activeWorker = null;
       reject(toError(err, fallbackMessage));
@@ -201,7 +194,6 @@ export function bootStockfishWorker(
         try {
           worker.terminate();
         } catch {
-          // Ignore terminate errors
         }
         if (activeWorker === worker) {
           activeWorker = null;
@@ -296,7 +288,6 @@ export function bootStockfishWorker(
 
 interface PendingJob {
   fen: string;
-  /** Shredder-FEN sent to Stockfish when chess960 is true */
   engineFen: string;
   chess960: boolean;
   chess960Rights?: Chess960CastlingRights;
@@ -308,14 +299,6 @@ interface PendingJob {
   resolveSingle?: (result: EvaluateOnceResult) => void;
 }
 
-/**
- * Dedicated Stockfish Web Worker controller for real-time MultiPV position analysis
- * and on-demand full game review.
- *
- * Strictly serializes stop -> bestmove -> setoption -> isready -> readyok -> go,
- * enforces timeouts on handshake/sync/stop/search, handles runtime error/messageerror,
- * supports safe terminate/restart without duplicate workers, and never fabricates fake evaluations.
- */
 export class StockfishAnalyzer {
   private readonly workerFactory: StockfishWorkerFactory;
   private readonly timeouts: Required<StockfishAnalyzerTimeouts>;
@@ -402,13 +385,11 @@ export class StockfishAnalyzer {
       },
     })
       .then((booted) => {
-        // If terminate() or restart() ran while booting, immediately destroy this stale worker
         if (this.lifecycleGeneration !== bootGen) {
           booted.disposeListeners();
           try {
             booted.worker.terminate();
           } catch {
-            // Ignore terminate errors
           }
           throw new Error('Stockfish worker initialization aborted');
         }
@@ -481,12 +462,10 @@ export class StockfishAnalyzer {
     try {
       dispose?.();
     } catch {
-      // Ignore listener detach errors
     }
     try {
       worker?.terminate();
     } catch {
-      // Ignore terminate errors
     }
   }
 
@@ -550,11 +529,9 @@ export class StockfishAnalyzer {
     const lingeringActive = this.activeJob;
     this.activeJob = null;
 
-    // Worker froze while acknowledging `stop` -> terminate hung worker cleanly
     this.destroyWorkerOnly();
     this.settleJobCancelled(lingeringActive, 'stop-timeout');
 
-    // If a newer job was waiting to start after stop, reboot cleanly and run it unless cancelled/superseded meanwhile
     if (pendingQueued) {
       const stopGen = this.stopGeneration;
       const reqGen = this.requestGeneration;
@@ -596,7 +573,6 @@ export class StockfishAnalyzer {
       return;
     }
 
-    // Resolve any superseded queued single-eval job cleanly as cancelled
     this.settleJobCancelled(this.queuedJob, 'superseded');
     this.queuedJob = job;
 
@@ -604,18 +580,15 @@ export class StockfishAnalyzer {
       this.startQueuedJob();
     } else if (this.phase === 'searching') {
       this.clearEmitTimer();
-      // Resolve superseded active single-eval job immediately so callers never hang
       this.settleJobCancelled(this.activeJob, 'superseded');
       this.activeJob = null;
       this.phase = 'stopping';
       this.armPhaseTimer(this.timeouts.stopTimeoutMs, () => this.handleStopTimeout());
       this.postToWorker('stop');
     } else if (this.phase === 'syncing') {
-      // Active job was still waiting for readyok and is now superseded by queuedJob
       this.settleJobCancelled(this.activeJob, 'superseded');
       this.activeJob = null;
     }
-    // If phase is already 'stopping' or 'syncing', startQueuedJob() will pick up queuedJob automatically.
   }
 
   private startQueuedJob() {
@@ -626,7 +599,6 @@ export class StockfishAnalyzer {
       return;
     }
 
-    // Defensively settle any lingering active single-eval job before replacing it
     this.settleJobCancelled(this.activeJob, 'superseded');
 
     const job = this.queuedJob;
@@ -693,7 +665,6 @@ export class StockfishAnalyzer {
         if (this.phase === 'syncing' && this.pendingSyncCount === 0) {
           this.clearPhaseTimer();
           if (this.queuedJob) {
-            // A newer job arrived while syncing; switch straight to it
             this.startQueuedJob();
             continue;
           }
@@ -740,7 +711,6 @@ export class StockfishAnalyzer {
                 bestMove: best.bestMove,
               });
             } else {
-              // Never fabricate a fake 0.00 cp score when Stockfish returned no eval line
               this.settleSingleJob(finishedJob, {
                 status: 'error',
                 score: null,
@@ -766,12 +736,10 @@ export class StockfishAnalyzer {
       const sideToMove = getTurnFromFen(this.activeJob.fen);
       const parsedInfo = parseUciInfoLine(trimmed, sideToMove);
       if (parsedInfo) {
-        // Reset stall timer on stream searches whenever genuine progress arrives
         if (this.activeJob.mode === 'stream') {
           this.armSearchTimeout(this.activeJob);
         }
 
-        // Defer UCI->SAN chess.js conversion to throttled stream emits (and skip entirely for single-eval Game Review)
         if (parsedInfo.multipv <= this.activeJob.multiPv) {
           this.linesMap.set(parsedInfo.multipv, parsedInfo);
         }
@@ -789,7 +757,6 @@ export class StockfishAnalyzer {
   };
 
   private scheduleThrottledEmit(job: PendingJob) {
-    // Only emit once MultiPV 1 exists so line 2/3 never briefly masquerades as top score
     if (!this.linesMap.has(1)) return;
     const now = performance.now();
     const minIntervalMs = 80;
@@ -946,7 +913,6 @@ export class StockfishAnalyzer {
     const active = this.activeJob;
     this.activeJob = null;
 
-    // Always resolve BOTH queued and active pending single-eval Promises as cancelled
     this.settleJobCancelled(queued, 'stopped');
     this.settleJobCancelled(active, 'stopped');
 
@@ -955,9 +921,6 @@ export class StockfishAnalyzer {
       this.armPhaseTimer(this.timeouts.stopTimeoutMs, () => this.handleStopTimeout());
       this.postToWorker('stop');
     } else if (this.phase === 'syncing') {
-      // Leave phase as 'syncing' with activeJob = null so the in-flight readyok transitions
-      // cleanly back to 'idle' (or starts any new job queued before readyok arrives).
-      // Keep the sync timeout armed so a stuck worker still recovers cleanly.
     }
   }
 
@@ -1007,11 +970,6 @@ interface PendingBotMove {
   resolve: (result: OpponentMoveResult) => void;
 }
 
-/**
- * Dedicated Stockfish Web Worker for playing as the opponent bot with configurable UCI Skill Level.
- * Includes handshake/move/stop timeouts, WASM->asm.js fallback, runtime error/messageerror recovery,
- * and safe terminate/restart without duplicate workers.
- */
 export class StockfishOpponent {
   private readonly workerFactory: StockfishWorkerFactory;
   private readonly timeouts: StockfishOpponentTimeouts;
@@ -1074,7 +1032,6 @@ export class StockfishOpponent {
           try {
             booted.worker.terminate();
           } catch {
-            // Ignore terminate errors
           }
           throw new Error('Stockfish opponent initialization aborted');
         }
@@ -1134,12 +1091,10 @@ export class StockfishOpponent {
     try {
       dispose?.();
     } catch {
-      // Ignore detach errors
     }
     try {
       worker?.terminate();
     } catch {
-      // Ignore terminate errors
     }
   }
 

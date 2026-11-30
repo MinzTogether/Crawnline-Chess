@@ -110,8 +110,6 @@ function createBootedHarness() {
   };
 }
 
-// ---------- 1. Worker Boot, WASM, asm.js Fallback & Handshake ----------
-
 test('bootStockfishWorker completes WASM UCI handshake (uci -> uciok -> isready -> readyok) and wires runtime error/messageerror', async () => {
   const created: MockEventWorker[] = [];
   const runtimeErrors: Error[] = [];
@@ -144,7 +142,6 @@ test('bootStockfishWorker completes WASM UCI handshake (uci -> uciok -> isready 
   const booted = await bootPromise;
   assert.equal(booted.backend, 'wasm');
 
-  // Verify steady-state listeners receive message, error, and messageerror
   created[0].emit('message', { data: 'bestmove e2e4' });
   created[0].emit('error', { message: 'wasm trap' });
   created[0].emit('messageerror', { message: 'corrupt payload' });
@@ -158,7 +155,6 @@ test('bootStockfishWorker completes WASM UCI handshake (uci -> uciok -> isready 
 });
 
 test('bootStockfishWorker falls back to asm.js on WASM error, messageerror, or handshake timeout', async () => {
-  // Case A: WASM messageerror -> asm.js fallback
   const workersA: MockEventWorker[] = [];
   const bootA = bootStockfishWorker(
     { onMessage: () => {}, onError: () => {} },
@@ -184,7 +180,6 @@ test('bootStockfishWorker falls back to asm.js on WASM error, messageerror, or h
   assert.equal(resA.backend, 'asmjs');
   resA.disposeListeners();
 
-  // Case B: WASM handshake timeout -> asm.js fallback
   const workersB: MockEventWorker[] = [];
   const bootB = bootStockfishWorker(
     { onMessage: () => {}, onError: () => {} },
@@ -235,8 +230,6 @@ test('bootStockfishWorker rejects cleanly when both WASM and asm.js handshake ti
   assert.equal(workers[1].terminated, true);
 });
 
-// ---------- 2. Single Worker Guarantee, Stop, Cancellation & No Fake Eval ----------
-
 test('StockfishAnalyzer deduplicates concurrent init() calls and destroys late workers if terminated during boot', async () => {
   const harness = createBootedHarness();
   const analyzer = new StockfishAnalyzer(harness.factory);
@@ -245,7 +238,6 @@ test('StockfishAnalyzer deduplicates concurrent init() calls and destroys late w
   assert.equal(harness.getBootCount(), 1);
   analyzer.terminate();
 
-  // Delayed boot aborted by terminate() -> newly resolved worker must be terminated immediately
   let resolveLate!: (worker: MockEventWorker) => void;
   const lateWorker = new MockEventWorker('/late.js');
   const delayedAnalyzer = new StockfishAnalyzer(async (callbacks) => {
@@ -273,7 +265,6 @@ test('StockfishAnalyzer.stop() resolves active, syncing, and queued evaluateOnce
   const harness = createBootedHarness();
   const analyzer = new StockfishAnalyzer(harness.factory);
 
-  // Active searching + queued job both cancelled cleanly
   const firstPromise = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
   harness.latest().emit('message', { data: 'readyok' });
@@ -289,10 +280,8 @@ test('StockfishAnalyzer.stop() resolves active, syncing, and queued evaluateOnce
   assert.equal(secondResult.status, 'cancelled');
   assert.equal(secondResult.score, null);
 
-  // Complete stop handshake so analyzer returns idle
   harness.latest().emit('message', { data: 'bestmove e2e4' });
 
-  // Syncing phase cancellation + stale readyok ignored
   const syncPromise = analyzer.evaluateOnce(AFTER_E5_FEN, 10);
   await flushAsync();
   analyzer.stop();
@@ -340,13 +329,10 @@ test('StockfishAnalyzer resolves superseded evaluateOnce as cancelled and return
   analyzer.terminate();
 });
 
-// ---------- 3. Runtime Error, Missing Eval Guard, Timeouts & Safe Restart ----------
-
 test('StockfishAnalyzer returns error (never fake 0cp) on runtime error, messageerror, or missing eval info line', async () => {
   const harness = createBootedHarness();
   const analyzer = new StockfishAnalyzer(harness.factory);
 
-  // Case A: bestmove arrives with NO info score line -> must NOT fabricate 0cp
   const missingEvalPromise = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
   harness.latest().emit('message', { data: 'readyok' });
@@ -356,7 +342,6 @@ test('StockfishAnalyzer returns error (never fake 0cp) on runtime error, message
   assert.equal(missingEvalRes.status, 'error');
   assert.equal(missingEvalRes.score, null);
 
-  // Case B: Runtime worker error mid-search -> terminates worker and resolves with error
   const crashedPromise = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
   harness.latest().emit('message', { data: 'readyok' });
@@ -369,7 +354,6 @@ test('StockfishAnalyzer returns error (never fake 0cp) on runtime error, message
   assert.equal(workerBeforeCrash.terminated, true);
   assert.equal(analyzer.isRunning(), false);
 
-  // Case C: Next job automatically boots a fresh worker cleanly and succeeds
   const recoveredPromise = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
   assert.equal(harness.getBootCount(), 2);
@@ -396,13 +380,11 @@ test('StockfishAnalyzer enforces sync, search, and stop timeouts and recovers hu
     stopTimeoutMs: 35,
   });
 
-  // 1. Sync timeout (never receives readyok)
   const syncTimedOut = await analyzer.evaluateOnce(START_FEN, 10);
   assert.equal(syncTimedOut.status, 'timeout');
   assert.equal(syncTimedOut.score, null);
   assert.equal(harness.workers[0].terminated, true);
 
-  // 2. Search timeout (receives readyok, never receives bestmove)
   const searchPromise = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
   harness.latest().emit('message', { data: 'readyok' });
@@ -411,7 +393,6 @@ test('StockfishAnalyzer enforces sync, search, and stop timeouts and recovers hu
   assert.equal(searchTimedOut.score, null);
   assert.equal(harness.workers[1].terminated, true);
 
-  // 3. Stop timeout: worker ignores `stop`, gets terminated & restarted automatically for queued job
   const firstSearch = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
   harness.latest().emit('message', { data: 'readyok' });
@@ -420,7 +401,6 @@ test('StockfishAnalyzer enforces sync, search, and stop timeouts and recovers hu
   const secondSearch = analyzer.evaluateOnce(AFTER_E4_FEN, 10);
   assert.equal((await firstSearch).status, 'cancelled');
 
-  // Wait for stopTimeoutMs to fire and reboot a fresh worker for secondSearch
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(hungWorker.terminated, true);
   assert.equal(harness.getBootCount(), 4);
@@ -437,7 +417,6 @@ test('StockfishAnalyzer enforces sync, search, and stop timeouts and recovers hu
     assert.deepEqual(secondRes.score, { type: 'cp', value: 20 });
   }
 
-  // 4. Explicit restart() terminates current worker and boots exactly 1 fresh worker
   const prevWorker = harness.latest();
   await analyzer.restart();
   assert.equal(prevWorker.terminated, true);
@@ -447,8 +426,6 @@ test('StockfishAnalyzer enforces sync, search, and stop timeouts and recovers hu
   analyzer.terminate();
 });
 
-// ---------- 4. StockfishOpponent Lifecycle ----------
-
 test('StockfishOpponent handles bot move, timeout, runtime error, cancel, and safe restart', async () => {
   const harness = createBootedHarness();
   const opponent = new StockfishOpponent(harness.factory, {
@@ -457,25 +434,21 @@ test('StockfishOpponent handles bot move, timeout, runtime error, cancel, and sa
   });
   const level = STOCKFISH_LEVELS[2];
 
-  // Normal move
   const movePromise = opponent.computeMove(START_FEN, level);
   await flushAsync();
   harness.latest().emit('message', { data: 'bestmove e2e4 ponder e7e5' });
   assert.equal(await movePromise, 'e2e4');
 
-  // Move timeout -> terminates hung worker & rejects cleanly
   const timedOutMove = opponent.computeMove(START_FEN, level);
   await assert.rejects(() => timedOutMove, /timed out/i);
   assert.equal(harness.workers[0].terminated, true);
 
-  // Runtime messageerror -> terminates worker & rejects cleanly
   const errMove = opponent.computeMove(START_FEN, level);
   await flushAsync();
   harness.latest().emit('messageerror', { message: 'corrupted frame' });
   await assert.rejects(() => errMove, /corrupted frame/i);
   assert.equal(harness.workers[1].terminated, true);
 
-  // Explicit restart() boots fresh worker and cancel() resolves null
   await opponent.restart();
   assert.equal(opponent.isRunning(), true);
   const cancelledMove = opponent.computeMove(START_FEN, level);
@@ -487,10 +460,7 @@ test('StockfishOpponent handles bot move, timeout, runtime error, cancel, and sa
   assert.equal(opponent.isRunning(), false);
 });
 
-// ---------- 5. Realtime vs Review Job Queue & Cancellation Invariants ----------
-
 test('StockfishAnalyzer preempts realtime analyzePosition (both during init and searching) for evaluateOnce with zero stale updates or orphaned jobs', async () => {
-  // Part A: analyzePosition awaiting delayed init() is superseded by evaluateOnce before init resolves
   let resolveInit!: (worker: MockEventWorker) => void;
   const bootWorker = new MockEventWorker('/mock/delayed-init.js');
   const delayedFactory: StockfishWorkerFactory = async (callbacks) => {
@@ -512,14 +482,12 @@ test('StockfishAnalyzer preempts realtime analyzePosition (both during init and 
     { depth: 14, multiPv: 2 },
     (snap) => staleUpdatesA.push(snap.depth)
   );
-  // Game Review starts before init() resolves (even without explicit stop())
   const reviewEvalPromiseA = analyzerA.evaluateOnce(AFTER_E4_FEN, 10);
 
   resolveInit(bootWorker);
   await streamPromiseA;
   await flushAsync();
 
-  // Only the review single-eval job should be scheduled; stale stream must never overwrite it
   assert.equal(analyzerA.getQueueState().activeJobMode, 'single');
   assert.equal(analyzerA.getQueueState().queuedJobMode, null);
 
@@ -545,7 +513,6 @@ test('StockfishAnalyzer preempts realtime analyzePosition (both during init and 
   });
   analyzerA.terminate();
 
-  // Part B: active searching realtime stream preempted cleanly by stop() + evaluateOnce
   const harness = createBootedHarness();
   const analyzerB = new StockfishAnalyzer(harness.factory);
   const streamSnapshots: string[] = [];
@@ -561,7 +528,6 @@ test('StockfishAnalyzer preempts realtime analyzePosition (both during init and 
   assert.equal(analyzerB.getQueueState().activeJobMode, 'stream');
   assert.equal(analyzerB.getQueueState().phase, 'searching');
 
-  // Review starts while realtime search is actively searching
   analyzerB.stop();
   const singlePromise = analyzerB.evaluateOnce(AFTER_E4_FEN, 10);
   await flushAsync();
@@ -569,13 +535,11 @@ test('StockfishAnalyzer preempts realtime analyzePosition (both during init and 
   assert.equal(analyzerB.getQueueState().phase, 'stopping');
   assert.equal(analyzerB.getQueueState().queuedJobMode, 'single');
 
-  // Stale info line arriving before bestmove must NOT fire stream callback
   harness.latest().emit('message', {
     data: 'info depth 12 seldepth 14 multipv 1 score cp 99 nodes 900 nps 9000 pv d2d4',
   });
   assert.equal(streamSnapshots.length, 1);
 
-  // Stop completes -> single eval runs and finishes
   harness.latest().emit('message', { data: 'bestmove e2e4' });
   harness.latest().emit('message', { data: 'readyok' });
   harness.latest().emit('message', {
@@ -632,19 +596,16 @@ test('StockfishAnalyzer.stop() during handleStopTimeout reboot cancels queued jo
 
   const analyzer = new StockfishAnalyzer(factory, { stopTimeoutMs: 30 });
 
-  // Start job 1 -> searching
   const job1 = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
   workers[0].emit('message', { data: 'readyok' });
 
-  // Supersede with job 2 -> enters stopping phase; worker ignores stop -> triggers handleStopTimeout reboot
   const job2 = analyzer.evaluateOnce(AFTER_E4_FEN, 10);
   assert.equal((await job1).status, 'cancelled');
 
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(workers[0].terminated, true);
 
-  // User exits review / calls stop() while reboot init() is still pending
   analyzer.stop();
   const rebootedWorker = new MockEventWorker('/mock/rebooted-2.js');
   resolveSecondBoot(rebootedWorker);
@@ -673,7 +634,6 @@ test('StockfishAnalyzer job queue handles rapid multi-burst preemption across sy
   const fen4 = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
 
   const staleStreamSnapshots: string[] = [];
-  // Burst 1: realtime analysis starts syncing
   void analyzer.analyzePosition(
     START_FEN,
     { depth: 12, multiPv: 1 },
@@ -683,10 +643,8 @@ test('StockfishAnalyzer job queue handles rapid multi-burst preemption across sy
   const worker = harness.latest();
   assert.equal(analyzer.getQueueState().phase, 'syncing');
 
-  // Burst 2 & 3: two evaluateOnce jobs arrive while still syncing -> job A supersedes stream, job B supersedes job A
   const jobA = analyzer.evaluateOnce(AFTER_E4_FEN, 10);
   const jobB = analyzer.evaluateOnce(fen3, 10);
-  // Burst 4: final evaluateOnce arrives -> supersedes job B
   const jobC = analyzer.evaluateOnce(fen4, 10);
 
   const [resA, resB] = await Promise.all([jobA, jobB]);
@@ -694,7 +652,6 @@ test('StockfishAnalyzer job queue handles rapid multi-burst preemption across sy
   assert.equal(resB.status, 'cancelled');
   assert.equal(staleStreamSnapshots.length, 0);
 
-  // Flush the queued isready/readyok handshakes; only fen4 should ever be searched
   worker.emit('message', { data: 'readyok' });
   await flushAsync();
   if (analyzer.getQueueState().phase === 'syncing') {
@@ -724,7 +681,6 @@ test('StockfishAnalyzer job queue handles rapid multi-burst preemption across sy
 });
 
 test('Worker startup timeout after uciok (missing readyok) and synchronous Worker constructor failure both fall back to asm.js', async () => {
-  // Case A: WASM sends uciok but hangs before readyok -> handshake timer expires -> falls back to asm.js
   const workersA: MockEventWorker[] = [];
   const resA = await bootStockfishWorker(
     { onMessage: () => {}, onError: () => {} },
@@ -736,7 +692,6 @@ test('Worker startup timeout after uciok (missing readyok) and synchronous Worke
         workersA.push(w);
         if (url.endsWith('stockfish.wasm.js')) {
           setTimeout(() => w.emit('message', { data: 'uciok' }), 5);
-          // Never emits readyok -> stage-2 handshake timeout
         } else {
           setTimeout(() => {
             w.emit('message', { data: 'uciok' });
@@ -754,7 +709,6 @@ test('Worker startup timeout after uciok (missing readyok) and synchronous Worke
   resA.disposeListeners();
   resA.worker.terminate();
 
-  // Case B: WASM constructor throws synchronously -> falls back to asm.js immediately
   let attempts = 0;
   const resB = await bootStockfishWorker(
     { onMessage: () => {}, onError: () => {} },
@@ -780,7 +734,6 @@ test('Worker startup timeout after uciok (missing readyok) and synchronous Worke
   resB.disposeListeners();
   resB.worker.terminate();
 
-  // Case C: StockfishOpponent startup timeout rejects cleanly and recovers on subsequent call
   let oppBootAttempt = 0;
   const opponent = new StockfishOpponent(
     (callbacks) => {
@@ -789,7 +742,7 @@ test('Worker startup timeout after uciok (missing readyok) and synchronous Worke
         return bootStockfishWorker(callbacks, {
           handshakeTimeoutMs: 25,
           detectWasm: () => false,
-          createWorker: (url) => new MockEventWorker(url), // never responds
+          createWorker: (url) => new MockEventWorker(url),
         });
       }
       return bootStockfishWorker(callbacks, {
@@ -852,7 +805,6 @@ test('Worker runtime failure via synchronous postMessage throw fails active job 
     };
   };
 
-  // 1) StockfishAnalyzer recovers cleanly after postMessage throws during search
   const analyzer = new StockfishAnalyzer(factory);
   const failedEvalPromise = analyzer.evaluateOnce(START_FEN, 10);
   await flushAsync();
@@ -864,7 +816,6 @@ test('Worker runtime failure via synchronous postMessage throw fails active job 
   assert.equal(createdWorkers[0].terminated, true);
   assert.equal(analyzer.isRunning(), false);
 
-  // Next request automatically boots worker #2 and returns a real score
   const recoveredPromise = analyzer.evaluateOnce(AFTER_E4_FEN, 10);
   await flushAsync();
   createdWorkers[1].emit('message', { data: 'readyok' });
@@ -880,7 +831,6 @@ test('Worker runtime failure via synchronous postMessage throw fails active job 
   }
   analyzer.terminate();
 
-  // 2) StockfishAnalyzer.analyzePosition notifies onError on runtime fault and recovers on next call
   const streamErrors: string[] = [];
   const streamSnapshots: number[] = [];
   const streamHarness = createBootedHarness();
@@ -901,7 +851,6 @@ test('Worker runtime failure via synchronous postMessage throw fails active job 
   assert.equal(w1.terminated, true);
   assert.equal(streamAnalyzer.isRunning(), false);
 
-  // Next analyzePosition auto-reboots cleanly and delivers live snapshots
   await streamAnalyzer.analyzePosition(
     AFTER_E4_FEN,
     { depth: 12, multiPv: 1 },
@@ -934,7 +883,6 @@ test('StockfishAnalyzer computes pvSan lazily on throttled stream emits with ide
   const w = harness.latest();
   w.emit('message', { data: 'readyok' });
 
-  // Emit several rapid info lines inside the throttle window; only the emitted snapshot needs SAN conversion
   w.emit('message', {
     data: 'info depth 8 seldepth 10 multipv 1 score cp 20 nodes 200 nps 4000 pv e2e4 e7e5 g1f3',
   });
@@ -958,38 +906,32 @@ test('StockfishOpponent.computeMoveDetailed distinguishes move, no_move, cancell
   const harness = createBootedHarness();
   const opponent = new StockfishOpponent(harness.factory, { moveTimeoutMs: 40 });
 
-  // 1) Normal move
   const p1 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
   await flushAsync();
   harness.latest().emit('message', { data: 'bestmove e7e5' });
   assert.deepEqual(await p1, { status: 'move', move: 'e7e5' });
 
-  // 2) Engine returns bestmove (none) -> no_move (distinct from cancel)
   const p2 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
   await flushAsync();
   harness.latest().emit('message', { data: 'bestmove (none)' });
   const res2 = await p2;
   assert.equal(res2.status, 'no_move');
 
-  // 3) Explicit cancel() -> cancelled with reason 'cancelled'
   const p3 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
   await flushAsync();
   opponent.cancel();
   assert.deepEqual(await p3, { status: 'cancelled', reason: 'cancelled' });
-  // Acknowledge stop so worker returns to idle
   harness.latest().emit('message', { data: 'bestmove c7c5' });
 
-  // 4) Superseded by a newer request -> cancelled with reason 'superseded'
   const p4a = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
   await flushAsync();
   const p4b = opponent.computeMoveDetailed(START_FEN, STOCKFISH_LEVELS[2]);
   assert.deepEqual(await p4a, { status: 'cancelled', reason: 'superseded' });
-  harness.latest().emit('message', { data: 'bestmove c7c5' }); // completes stop
+  harness.latest().emit('message', { data: 'bestmove c7c5' });
   await flushAsync();
-  harness.latest().emit('message', { data: 'bestmove d2d4' }); // completes p4b
+  harness.latest().emit('message', { data: 'bestmove d2d4' });
   assert.deepEqual(await p4b, { status: 'move', move: 'd2d4' });
 
-  // 5) Runtime worker error -> error with kind 'runtime'
   const p5 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
   await flushAsync();
   harness.latest().emit('error', { message: 'WASM trap unreachable' });
@@ -1000,7 +942,6 @@ test('StockfishOpponent.computeMoveDetailed distinguishes move, no_move, cancell
     assert.match(res5.error, /WASM trap unreachable/);
   }
 
-  // 6) Move timeout -> error with kind 'timeout'
   const p6 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
   const res6 = await p6;
   assert.equal(res6.status, 'error');
@@ -1009,13 +950,9 @@ test('StockfishOpponent.computeMoveDetailed distinguishes move, no_move, cancell
     assert.match(res6.error, /timed out/i);
   }
 
-  // 7) Explicit terminate() -> cancelled with reason 'terminated'
   const p7 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
   await flushAsync();
   opponent.terminate();
   assert.deepEqual(await p7, { status: 'cancelled', reason: 'terminated' });
 });
-
-
-
 

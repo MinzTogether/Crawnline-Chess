@@ -4,11 +4,6 @@ import { useI18n } from '../i18n/LanguageContext';
 
 interface MoveBadgeProps {
   classification: MoveClassification;
-  /**
-   * - `board`: 22-24px high-contrast Chess.com-style circular token overlaid on the destination square
-   * - `inline`: 16px crisp token used next to SAN moves in Move History & MobileMoveBar
-   * - `legend`: 20px token used in Match Rating tables & Key Turning Points
-   */
   variant?: 'board' | 'inline' | 'legend';
   className?: string;
   showTitle?: boolean;
@@ -20,11 +15,6 @@ interface ChessComBadgePalette {
   glyph: string;
 }
 
-/**
- * Chess.com Game Review authentic color palette for all 9 move classifications:
- * Brilliant (Teal !!), Great (Blue !), Best (Green Star), Excellent (Green Thumbs-Up),
- * Book (Brown Open Book), Good (Sage Checkmark), Inaccuracy (Gold ?!), Mistake (Orange ?), Blunder (Crimson ??).
- */
 const CHESSCOM_BADGE_PALETTES: Record<MoveClassification, ChessComBadgePalette> = {
   brilliant: {
     fill: '#1BADA6',
@@ -82,7 +72,6 @@ const SIZE_CLASSES: Record<NonNullable<MoveBadgeProps['variant']>, string> = {
 function renderChessComGlyph(classification: MoveClassification, color: string) {
   switch (classification) {
     case 'brilliant':
-      // Chess.com iconic bold double exclamation "!!"
       return (
         <g fill={color}>
           <path d="M6.4 4.8h3.4l-.65 9.1H7.05L6.4 4.8z" />
@@ -93,7 +82,6 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
       );
 
     case 'great':
-      // Chess.com iconic bold single exclamation "!"
       return (
         <g fill={color}>
           <path d="M9.9 4.5h4.2l-.75 9.5h-2.7L9.9 4.5z" />
@@ -102,7 +90,6 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
       );
 
     case 'best':
-      // Chess.com iconic centered 5-point star
       return (
         <path
           fill={color}
@@ -111,18 +98,14 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
       );
 
     case 'excellent':
-      // Chess.com iconic white thumbs-up
       return (
         <g fill={color}>
-          {/* Wrist cuff */}
           <rect x="5.2" y="10.8" width="2.9" height="6.8" rx="0.9" />
-          {/* Hand + raised thumb */}
           <path d="M9.3 11.1c0-.45.2-.9.52-1.22l2.6-2.95c.46-.52.66-1.22.58-1.92-.04-.4.27-.76.67-.76h.35c1.1 0 1.92.95 1.78 2.04l-.35 2.71h2.48c1.12 0 1.96 1.02 1.75 2.12l-.74 3.92c-.22 1.17-1.24 2.02-2.43 2.02H10.5c-.66 0-1.2-.54-1.2-1.2v-4.76z" />
         </g>
       );
 
     case 'book':
-      // Chess.com iconic open book silhouette
       return (
         <g fill={color}>
           <path d="M5.2 6.6c2.25-.45 4.75.1 6.35 1.45v9.45c-1.7-1.15-4.2-1.55-6.35-1.15a.72.72 0 0 1-.85-.71V7.42c0-.42.32-.74.85-.82z" />
@@ -131,7 +114,6 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
       );
 
     case 'good':
-      // Chess.com iconic clean bold checkmark
       return (
         <path
           fill="none"
@@ -144,7 +126,6 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
       );
 
     case 'inaccuracy':
-      // Chess.com iconic bold white "?!"
       return (
         <g>
           <path
@@ -162,7 +143,6 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
       );
 
     case 'mistake':
-      // Chess.com iconic bold white "?"
       return (
         <g>
           <path
@@ -178,7 +158,6 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
       );
 
     case 'blunder':
-      // Chess.com iconic bold white "??"
       return (
         <g>
           <path
@@ -204,10 +183,6 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
   }
 }
 
-/**
- * Chess.com-style Game Review move evaluation badge.
- * Renders authentic solid circular tokens with Chess.com's bottom depth lip and crisp white glyphs.
- */
 export const MoveBadge: React.FC<MoveBadgeProps> = ({
   classification,
   variant = 'inline',
@@ -235,13 +210,10 @@ export const MoveBadge: React.FC<MoveBadgeProps> = ({
       }
     >
       <svg viewBox="0 0 24 24" className="w-full h-full overflow-visible block" aria-hidden="true">
-        {/* Chess.com signature 3D bottom lip under the circular medallion */}
         <circle cx="12" cy="12.75" r="11.1" fill={palette.lip} />
 
-        {/* Crisp solid main circle face */}
         <circle cx="12" cy="11.55" r="11.0" fill={palette.fill} />
 
-        {/* Clean Chess.com vector glyph shifted slightly up to sit optically centered on the face */}
         <g transform="translate(0, -0.35)">{renderChessComGlyph(classification, palette.glyph)}</g>
       </svg>
     </span>

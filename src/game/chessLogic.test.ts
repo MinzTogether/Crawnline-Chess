@@ -27,7 +27,6 @@ test('uciLineToSan and formatPvSanWithNumbers convert Stockfish UCI PV lines acc
 });
 
 test('getMaterialSummary computes material advantage and never fabricates captures from default counts', () => {
-  // Non-standard / partial FEN with NO moves and NO initialFen must NOT assume standard 32-piece start
   const fen = 'rnb1kbnr/ppppppp1/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   const withoutContext = getMaterialSummary(fen);
   assert.deepEqual(withoutContext.capturedByWhite, []);
@@ -36,7 +35,6 @@ test('getMaterialSummary computes material advantage and never fabricates captur
   assert.equal(withoutContext.whiteMaterial, 39);
   assert.equal(withoutContext.blackMaterial, 29);
 
-  // When explicit initialFen (or initialInventory) is provided, missing pieces vs that baseline are reported
   const stdStart = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   const withInitialFen = getMaterialSummary(fen, { initialFen: stdStart });
   assert.deepEqual(withInitialFen.capturedByWhite, ['q', 'p']);
@@ -51,7 +49,6 @@ test('getMaterialSummary computes material advantage and never fabricates captur
 });
 
 test('getMaterialSummary handles pawn promotion, capture-promotion, and capturing a promoted piece accurately', () => {
-  // Non-standard starting position: White Rook (5) + Pawn on e7 (1) vs Black Rook on a8 (5) -> +1
   const initialFen = 'r5k1/4P3/8/8/8/8/8/4K2R w - - 0 1';
   const moves: MoveRecord[] = [];
 
@@ -82,33 +79,28 @@ test('getMaterialSummary handles pawn promotion, capture-promotion, and capturin
     return res;
   };
 
-  // Ply 0: Custom/non-standard start has ZERO phantom captures and exact +1 advantage
   const atStart = getMaterialSummary(initialFen, { initialFen, moves: [] });
   assert.deepEqual(atStart.capturedByWhite, []);
   assert.deepEqual(atStart.capturedByBlack, []);
   assert.equal(atStart.advantage, 1);
 
-  // Ply 1: White promotes e7->e8=Q (non-capture) -> NO phantom pawn captured; advantage jumps +1 -> +9!
   const promo = play('e7', 'e8', 'q');
   const afterPromo = getMaterialSummary(promo.fenAfter, { initialFen, moves });
   assert.deepEqual(afterPromo.capturedByWhite, []);
   assert.deepEqual(afterPromo.capturedByBlack, []);
   assert.equal(afterPromo.advantage, 9);
 
-  // Even via initialFen-only fallback (no moves), promoting a pawn does NOT create a phantom captured pawn
   const afterPromoByInitialFen = getMaterialSummary(promo.fenAfter, { initialFen });
   assert.deepEqual(afterPromoByInitialFen.capturedByWhite, []);
   assert.deepEqual(afterPromoByInitialFen.capturedByBlack, []);
   assert.equal(afterPromoByInitialFen.advantage, 9);
 
-  // Ply 2: Black captures the promoted Queen (Rxe8) -> Black captured a QUEEN ('q'), NOT a pawn!
   const capturePromoted = play('a8', 'e8');
   const afterCapturePromoted = getMaterialSummary(capturePromoted.fenAfter, { initialFen, moves });
   assert.deepEqual(afterCapturePromoted.capturedByWhite, []);
   assert.deepEqual(afterCapturePromoted.capturedByBlack, ['q']);
   assert.equal(afterCapturePromoted.advantage, 0);
 
-  // Capture-promotion: pawn captures a Black Rook and promotes to Knight (underpromotion)
   const capPromoStart = '3rk3/4P3/8/8/8/8/8/4K3 w - - 0 1';
   const capRes = applyRuleMove({
     initialFen: capPromoStart,
@@ -141,11 +133,10 @@ test('getMaterialSummary handles pawn promotion, capture-promotion, and capturin
   });
   assert.deepEqual(afterCapPromo.capturedByWhite, ['r']);
   assert.deepEqual(afterCapPromo.capturedByBlack, []);
-  assert.equal(afterCapPromo.advantage, 3); // White has promoted Knight (+3), Black has only King (0)
+  assert.equal(afterCapPromo.advantage, 3);
 });
 
 test('getMaterialSummary handles multiple pieces of same type, Custom Positions, and en passant', () => {
-  // Custom Position: White has 3 Queens (27), Black has 2 Rooks + 2 Queens (28) -> advantage = -1
   const customFen = 'qq1rk1r1/8/8/8/8/8/8/QQQ1K3 w - - 0 1';
   const customMoves: MoveRecord[] = [];
   const playCustom = (from: Square, to: Square) => {
@@ -179,8 +170,6 @@ test('getMaterialSummary handles multiple pieces of same type, Custom Positions,
   assert.deepEqual(atCustomStart.capturedByBlack, []);
   assert.equal(atCustomStart.advantage, -1);
 
-  // White Queen a1 captures Black Queen a8, then Black Queen b8 captures White Queen b1,
-  // then White Queen c1 captures Black Queen b1 -> White captured 2 Queens, Black captured 1 Queen!
   playCustom('a1', 'a8');
   playCustom('b8', 'b1');
   const third = playCustom('c1', 'b1');
@@ -191,10 +180,8 @@ test('getMaterialSummary handles multiple pieces of same type, Custom Positions,
   });
   assert.deepEqual(afterMulti.capturedByWhite, ['q', 'q']);
   assert.deepEqual(afterMulti.capturedByBlack, ['q']);
-  // White has 2 Queens (18) vs Black 2 Rooks (10) -> +8
   assert.equal(afterMulti.advantage, 8);
 
-  // En passant capture records captured pawn accurately
   const epFen = '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1';
   const epRes = applyRuleMove({
     initialFen: epFen,
@@ -270,7 +257,6 @@ test('parsePgnOrFen handles valid PGN, valid FEN, and rejects malformed input', 
 });
 
 test('evaluateGameTermination detects checkmate, resignation, timeout, and ongoing games', () => {
-  // Fool's mate checkmate FEN (White is checkmated)
   const foolsMateFen = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
   const cm = evaluateGameTermination({ fen: foolsMateFen });
   assert.equal(cm.isOver, true);
@@ -340,7 +326,6 @@ test('evaluateGameTermination detects threefold repetition when full move histor
   assert.equal(fullChess.history().length, 8);
   assert.equal(fullChess.isThreefoldRepetition(), true);
 
-  // Passing full moves list triggers threefold repetition even without pre-built Chess instance
   const termByMoves = evaluateGameTermination({
     fen: moves[moves.length - 1].fenAfter,
     initialFen: startFen,
@@ -353,7 +338,6 @@ test('evaluateGameTermination detects threefold repetition when full move histor
 });
 
 test('moving the king permanently strips castling rights even after returning to e1/e8', () => {
-  // Open castling lanes for both sides in Classic mode
   const startFen = 'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1';
   const moves: MoveRecord[] = [];
 
@@ -383,21 +367,17 @@ test('moving the king permanently strips castling rights even after returning to
     return res;
   };
 
-  // White king moves e1 -> f1 -> immediately loses K and Q rights
   const m1 = play('e1', 'f1');
   assert.ok(m1);
   assert.equal(m1.fenAfter.split(' ')[2], 'kq');
 
-  // Black king moves e8 -> d8 -> immediately loses k and q rights
   const m2 = play('e8', 'd8');
   assert.ok(m2);
   assert.equal(m2.fenAfter.split(' ')[2], '-');
 
-  // Both kings return to their home squares e1 and e8
   assert.ok(play('f1', 'e1'));
   assert.ok(play('d8', 'e8'));
 
-  // Castling MUST still be completely forbidden for White (e1->g1 and e1->c1)
   assert.equal(play('e1', 'g1'), null);
   assert.equal(play('e1', 'c1'), null);
 });
@@ -408,7 +388,6 @@ test('non-classic modes completely forbid castling even with king and rooks on c
   assert.equal(stripCastlingRights(fenWithRights, 'w').split(' ')[2], 'kq');
   assert.equal(stripCastlingRights(fenWithRights, 'b').split(' ')[2], 'KQ');
 
-  // Classic mode allows O-O
   const classicCastle = applyRuleMove({
     initialFen: fenWithRights,
     moves: [],
@@ -420,7 +399,6 @@ test('non-classic modes completely forbid castling even with king and rooks on c
   assert.equal(classicCastle.san, 'O-O');
   assert.equal(classicCastle.isCastle, true);
 
-  // Non-classic mode (custom / random / chess960) strictly blocks O-O and O-O-O
   const nonClassicOO = applyRuleMove({
     initialFen: fenWithRights,
     moves: [],
@@ -440,7 +418,6 @@ test('non-classic modes completely forbid castling even with king and rooks on c
 });
 
 test('isTacticalPieceSacrifice detects true piece sacrifices and ignores quiet or equal trades', () => {
-  // White sacrifices a Rook on e5 (undefended, black pawn d6 can take it)
   const beforeSacFen = '4k3/8/3p4/8/8/8/8/4R2K w - - 0 1';
   const sacResult = applyRuleMove({
     initialFen: beforeSacFen,
@@ -466,7 +443,6 @@ test('isTacticalPieceSacrifice detects true piece sacrifices and ignores quiet o
   };
   assert.equal(isTacticalPieceSacrifice(sacMove), true);
 
-  // Quiet pawn move e2 -> e4 is not a piece sacrifice
   const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   const quietResult = applyRuleMove({
     initialFen: startFen,
@@ -513,7 +489,6 @@ test('parsePgnOrFen detects Chess960 variant header, Shredder-FEN, and castling 
     assert.deepEqual(res.initialChess960Rights, { wK: 7, wQ: 5, bK: 7, bQ: 5 });
   }
 
-  // Raw Shredder-FEN import also resolves as Chess960
   const shredderRes = parsePgnOrFen('bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1');
   assert.equal(shredderRes.ok, true);
   if (shredderRes.ok) {
@@ -528,7 +503,6 @@ test('evaluateGameTermination respects Chess960 Shredder-FEN castling rights for
   const boardAfterRightsLost = 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w - - 0 1';
   const engineAfterRightsLost = 'bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w Fhf - 0 1';
 
-  // Position appears once with HFhf, and twice with Fhf -> NOT threefold repetition
   const twoAfterLoss: MoveRecord[] = [
     {
       ply: 1,
@@ -594,7 +568,6 @@ test('evaluateGameTermination respects Chess960 Shredder-FEN castling rights for
   });
   assert.equal(notYetThreefold.isOver, false);
 
-  // One more occurrence with Fhf -> 3 identical Shredder-FEN positions -> Threefold repetition!
   const threeAfterLoss: MoveRecord[] = [
     ...twoAfterLoss,
     {
@@ -616,7 +589,6 @@ test('evaluateGameTermination respects Chess960 Shredder-FEN castling rights for
 });
 
 test('applyRuleMove validates all four promotion targets, underpromotion check, promotion checkmate, Black rank-1 promotion, and pinned pawn rejection', () => {
-  // 1. All 4 promotion pieces (q, r, b, n)
   const promoFen = '4k3/1P6/8/8/8/8/8/4K3 w - - 0 1';
   const expectedSan: Record<'q' | 'r' | 'b' | 'n', string> = {
     q: 'b8=Q+',
@@ -640,7 +612,6 @@ test('applyRuleMove validates all four promotion targets, underpromotion check, 
     assert.equal(new Chess(res.fenAfter).get('b8')?.type, piece);
   }
 
-  // 2. Underpromotion delivering check (=N+)
   const knightCheckFen = '3k4/4P3/8/8/8/8/8/4K3 w - - 0 1';
   const knightPromo = applyRuleMove({
     initialFen: knightCheckFen,
@@ -652,7 +623,6 @@ test('applyRuleMove validates all four promotion targets, underpromotion check, 
   });
   assert.ok(knightPromo);
   assert.equal(knightPromo.san, 'e8=N');
-  // Knight on c8 checks King on e7: let's test direct underpromotion check c7->c8=N+ vs Ke7
   const knightDirectCheckFen = '8/2P1k3/8/8/8/8/8/4K3 w - - 0 1';
   const knightCheck = applyRuleMove({
     initialFen: knightDirectCheckFen,
@@ -666,7 +636,6 @@ test('applyRuleMove validates all four promotion targets, underpromotion check, 
   assert.equal(knightCheck.san, 'c8=N+');
   assert.equal(knightCheck.isCheck, true);
 
-  // 3. Promotion delivering checkmate (=Q#)
   const matePromoFen = '6k1/4Pppp/8/8/8/8/8/4K3 w - - 0 1';
   const matePromo = applyRuleMove({
     initialFen: matePromoFen,
@@ -683,7 +652,6 @@ test('applyRuleMove validates all four promotion targets, underpromotion check, 
   assert.equal(term.winner, 'w');
   assert.equal(term.reason, 'Checkmate');
 
-  // 4. Black pawn promotion on rank 1
   const blackPromoFen = '4k3/8/8/8/8/8/6p1/4K3 b - - 0 1';
   const blackPromo = applyRuleMove({
     initialFen: blackPromoFen,
@@ -698,7 +666,6 @@ test('applyRuleMove validates all four promotion targets, underpromotion check, 
   assert.equal(blackPromo.uci, 'g2g1q');
   assert.equal(new Chess(blackPromo.fenAfter).get('g1')?.type, 'q');
 
-  // 5. Pinned pawn cannot legally capture-promote off the pin line (White Ke1, Pe7, Black Re8 -> e7xd8=Q exposes Ke1 to Re8!)
   const pinnedFen = '3br1k1/4P3/8/8/8/8/8/4K3 w - - 0 1';
   const illegalPinnedPromo = applyRuleMove({
     initialFen: pinnedFen,
@@ -712,8 +679,6 @@ test('applyRuleMove validates all four promotion targets, underpromotion check, 
 });
 
 test('getMaterialSummary tracks multi-promotion captures, ply-by-ply timeline scrubbing, and asymmetric custom positions accurately', () => {
-  // Multi-promotion + partial capture:
-  // Start: White Ka1, Ra2, Pa7, Pb7 (5 + 1 + 1 = 7) vs Black Kh8, Rd8, Re8 (10) -> advantage = -3
   const initialFen = '3rr2k/PP6/8/8/8/8/R7/K7 w - - 0 1';
   const moves: MoveRecord[] = [];
   const play = (from: Square, to: Square, promotion?: 'q' | 'r' | 'b' | 'n') => {
@@ -743,16 +708,11 @@ test('getMaterialSummary tracks multi-promotion captures, ply-by-ply timeline sc
     return res;
   };
 
-  // Ply 1: a7->a8=Q (White: Q+R+P = 15 vs Black: 2R = 10 -> +5, captures: none)
   play('a7', 'a8', 'q');
-  // Ply 2: Rd8xa8 (Black captures promoted Queen! White: R+P = 6 vs Black: 2R = 10 -> -4, Black captured ['q'])
   play('d8', 'a8');
-  // Ply 3: b7->b8=Q (White promotes 2nd pawn -> White: Q+R = 14 vs Black: 2R = 10 -> +4, Black captured ['q'])
   play('b7', 'b8', 'q');
-  // Ply 4: Ra8xa2 (Black captures White's original Rook! White: Q = 9 vs Black: 2R = 10 -> -1, Black captured ['q', 'r'])
   play('a8', 'a2');
 
-  // Verify ply-by-ply timeline scrubbing across every ply 0..4
   const expectedByPly: Array<{
     fen: string;
     capturedByWhite: string[];
@@ -776,7 +736,6 @@ test('getMaterialSummary tracks multi-promotion captures, ply-by-ply timeline sc
     assert.equal(summary.advantage, exp.advantage, `advantage mismatch at ply ${ply}`);
   });
 
-  // Asymmetric Custom Position: White starts down a Queen (White R=5 vs Black Q+N=12 -> -7), captures Black Knight -> ONLY ['n'] captured, advantage = -4
   const asymFen = 'q3k3/8/8/8/8/2n5/8/2R1K3 w - - 0 1';
   const beforeCap = getMaterialSummary(asymFen, { initialFen: asymFen, moves: [] });
   assert.deepEqual(beforeCap.capturedByWhite, []);
@@ -813,4 +772,24 @@ test('getMaterialSummary tracks multi-promotion captures, ply-by-ply timeline sc
   assert.deepEqual(afterCap.capturedByWhite, ['n']);
   assert.deepEqual(afterCap.capturedByBlack, []);
   assert.equal(afterCap.advantage, -4);
+});
+
+test('malformed FEN strings never throw in uciLineToSan, buildChessWithHistory, applyRuleMove, or evaluateGameTermination', () => {
+  const invalidFen = 'not-a-valid-fen-string';
+  assert.deepEqual(uciLineToSan(invalidFen, ['e2e4', 'e7e5']), []);
+
+  const fallbackChess = buildChessWithHistory(invalidFen, [], true);
+  assert.equal(fallbackChess.turn(), 'w');
+
+  const applied = applyRuleMove({
+    initialFen: invalidFen,
+    moves: [],
+    from: 'e2',
+    to: 'e4',
+    allowCastling: true,
+  });
+  assert.equal(applied, null);
+
+  const term = evaluateGameTermination({ fen: invalidFen });
+  assert.equal(term.isOver, false);
 });

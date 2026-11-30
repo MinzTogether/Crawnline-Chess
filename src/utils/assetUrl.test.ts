@@ -19,7 +19,6 @@ test('resolvePublicAssetUrl handles root, subpath, and relative Vite BASE_URL va
     resolvePublicAssetUrl('/stockfish/stockfish.js', './'),
     './stockfish/stockfish.js'
   );
-  // Default in Node (without Vite import.meta.env.BASE_URL) falls back cleanly to '/'
   assert.equal(resolvePublicAssetUrl('/stockfish/stockfish.wasm.js'), '/stockfish/stockfish.wasm.js');
 });
 

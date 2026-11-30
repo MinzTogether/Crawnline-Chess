@@ -78,7 +78,6 @@ test('executeMatchReviewPass completes full review and reports progress up to 10
 });
 
 test('executeMatchReviewPass evaluates terminal checkmate move directly without fake 0cp score', async () => {
-  // Fool's Mate: 1. f3 e5 2. g4 Qh4#
   const foolsMateMoves = buildSampleMoves([
     ['f2', 'f3'],
     ['e7', 'e5'],
@@ -99,7 +98,6 @@ test('executeMatchReviewPass evaluates terminal checkmate move directly without 
   });
 
   assert.equal(result.completed, true);
-  // 1 initial + 3 non-terminal moves = 4 Stockfish calls; ply 4 (checkmate) resolved directly
   assert.equal(evalCalls, 4);
   assert.deepEqual(result.reviewedMoves[3].evalAfter, { type: 'mate', value: -1 });
 });
@@ -138,7 +136,6 @@ test('executeMatchReviewPass aborts cleanly on engine error or timeout without w
   assert.equal(result.cancelled, false);
   assert.match(result.error ?? '', /timed out/i);
   assert.deepEqual(progressUpdates, [33]);
-  // Ply 2 and 3 must NOT have fake 0cp evaluations written
   assert.equal(result.reviewedMoves[1].evalAfter, undefined);
   assert.equal(result.reviewedMoves[1].classification, undefined);
   assert.equal(result.reviewedMoves[2].evalAfter, undefined);
@@ -320,8 +317,6 @@ test('overlapping review runs prevent stale run #1 from writing after run #2 sup
   assert.deepEqual(writes, ['run2', 'run2']);
 });
 
-// ---------- End-to-End Game Review <-> StockfishAnalyzer Job Queue Scenarios ----------
-
 function createAutoRespondingAnalyzerHarness(options?: {
   crashOnGoNumber?: number;
   evalDelayMs?: number;
@@ -416,7 +411,6 @@ test('Scenario 1: Starting Game Review while realtime analysis is running yields
   const realtimeUpdatesDuringReview: number[] = [];
   const realtimeUpdatesAfterReview: number[] = [];
 
-  // 1. Start realtime analysis
   await analyzer.analyzePosition(
     sampleMoves[2].fenAfter,
     { depth: 16, multiPv: 2 },
@@ -426,7 +420,6 @@ test('Scenario 1: Starting Game Review while realtime analysis is running yields
   );
   await new Promise((r) => setTimeout(r, 4));
 
-  // 2. Start Game Review while realtime analysis is actively searching
   isReviewing = true;
   analyzer.stop();
   const reviewRes = await executeMatchReviewPass({
@@ -451,7 +444,6 @@ test('Scenario 1: Starting Game Review while realtime analysis is running yields
     pendingSyncCount: 0,
   });
 
-  // 3. Resume realtime analysis after Review finishes
   await analyzer.analyzePosition(
     sampleMoves[2].fenAfter,
     { depth: 14, multiPv: 2 },
@@ -476,7 +468,6 @@ test('Scenario 2 & 3: Exiting Review mid-way and switching screens cancel cleanl
   const harness = createAutoRespondingAnalyzerHarness({ evalDelayMs: 25 });
   const analyzer = new StockfishAnalyzer(harness.factory);
 
-  // Mid-review cancel via stop()
   let runId = 1;
   const firstRunId = runId;
   const progressA: number[] = [];
@@ -503,7 +494,6 @@ test('Scenario 2 & 3: Exiting Review mid-way and switching screens cancel cleanl
   assert.equal(analyzer.getQueueState().activeJobMode, null);
   assert.equal(analyzer.getQueueState().queuedJobMode, null);
 
-  // Switch screen mid-review (terminate + runId bump) -> no leaked worker, next screen works cleanly
   const secondRunId = ++runId;
   const reviewB = executeMatchReviewPass({
     initialFen: START_FEN,
@@ -564,7 +554,6 @@ test('Scenario 4: Starting Review #2 while Review #1 is running on the same Stoc
     },
   });
 
-  // Interrupt Review #1 mid-flight with Review #2
   await new Promise((r) => setTimeout(r, 25));
   const run2Id = ++currentRunId;
   analyzer.stop();
@@ -607,7 +596,6 @@ test('Scenario 5: Worker runtime crash mid-Review aborts with real error (zero f
     ['e7', 'e5'],
     ['g1', 'f3'],
   ]);
-  // Crash on the 3rd go command (during ply 2 evaluation)
   const harness = createAutoRespondingAnalyzerHarness({ crashOnGoNumber: 3, evalDelayMs: 6 });
   const analyzer = new StockfishAnalyzer(harness.factory);
 
@@ -628,7 +616,6 @@ test('Scenario 5: Worker runtime crash mid-Review aborts with real error (zero f
   assert.equal(analyzer.isRunning(), false);
   assert.equal(harness.terminatedWorkers.length, 1);
 
-  // User clicks Retry Review -> StockfishAnalyzer automatically boots worker #2 and completes 100%
   const retryRun = await executeMatchReviewPass({
     initialFen: START_FEN,
     moves: sampleMoves,
@@ -660,7 +647,7 @@ test('Scenario 5: Worker runtime crash mid-Review aborts with real error (zero f
 
 test('Scenario 6: Chess960 Game Review sends UCI_Chess960=true + Shredder-FEN and classifies O-O (g1h1) accurately', async () => {
   const { applyChess960Move, createChess960Position } = await import('./chess960');
-  const pos = createChess960Position(0); // bbqnnrkr
+  const pos = createChess960Position(0);
   let curFen = pos.fen;
   let curRights = pos.castlingRights;
   const chess960Moves: MoveRecord[] = [];
@@ -670,7 +657,7 @@ test('Scenario 6: Chess960 Game Review sends UCI_Chess960=true + Shredder-FEN an
     ['f7', 'f5'],
     ['f1', 'f3'],
     ['f8', 'f6'],
-    ['g1', 'h1'], // Chess960 O-O (g1h1)
+    ['g1', 'h1'],
   ] as const) {
     const res = applyChess960Move(curFen, curRights, from, to);
     assert.ok(res);
@@ -741,11 +728,9 @@ test('Scenario 6: Chess960 Game Review sends UCI_Chess960=true + Shredder-FEN an
 
   assert.equal(reviewRes.completed, true);
   assert.equal(reviewRes.error, null);
-  // Must enable UCI_Chess960 and send Shredder-FENs with real castling rights
   assert.ok(sentCommands.includes('setoption name UCI_Chess960 value true'));
   assert.ok(sentCommands.includes(`position fen ${pos.shredderFen}`));
   assert.ok(sentCommands.includes(`position fen ${chess960Moves[4].engineFenAfter}`));
-  // Move 5 (O-O, uci g1h1) matches Stockfish bestmove g1h1 -> classified as Best with 100 accuracy
   assert.equal(reviewRes.reviewedMoves[4].san, 'O-O');
   assert.equal(reviewRes.reviewedMoves[4].classification, 'best');
 
@@ -793,14 +778,12 @@ test('Game Review cancellation after ply 2 preserves reviewed prefix, skips rema
   assert.equal(res.cancelled, true);
   assert.equal(res.error, null);
   assert.deepEqual(completedPlies, [1, 2]);
-  // Initial FEN + ply 1 + ply 2 = 3 evaluations only; plies 3..6 MUST NOT be evaluated
   assert.equal(evalCalls, 3);
   assert.ok(res.reviewedMoves[0].classification);
   assert.ok(res.reviewedMoves[1].classification);
   assert.equal(res.reviewedMoves[2].classification, undefined);
   assert.equal(res.reviewedMoves[5].classification, undefined);
 
-  // Realtime analysis must resume cleanly on the same StockfishAnalyzer without rebooting
   const liveDepths: number[] = [];
   await analyzer.analyzePosition(
     sixPlies[5].fenAfter,
@@ -826,7 +809,6 @@ test('Game Review restart recovers immediately after cancellation and replaces c
   const harness = createAutoRespondingAnalyzerHarness({ evalDelayMs: 10 });
   const analyzer = new StockfishAnalyzer(harness.factory);
 
-  // Part A: Start Review #1, cancel mid-way, then immediately restart Review #2 on the same analyzer
   let activeRun = 1;
   const run1 = activeRun;
   const firstAttempt = executeMatchReviewPass({
@@ -872,7 +854,6 @@ test('Game Review restart recovers immediately after cancellation and replaces c
     pendingSyncCount: 0,
   });
 
-  // Part B: Re-run Game Review after completion with new engine evaluations -> isolates prior snapshot cleanly
   const firstPassSnapshot = restartedRes.reviewedMoves.map((m) => ({
     ply: m.ply,
     evalAfter: m.evalAfter,
@@ -891,7 +872,6 @@ test('Game Review restart recovers immediately after cancellation and replaces c
   assert.equal(rerunRes.completed, true);
   assert.equal(rerunRes.error, null);
   assert.deepEqual(rerunRes.reviewedMoves[0].evalAfter, { type: 'cp', value: 150 });
-  // Previous completed array MUST remain untouched (no cross-pass mutation)
   assert.deepEqual(
     restartedRes.reviewedMoves.map((m) => ({
       ply: m.ply,
@@ -905,8 +885,6 @@ test('Game Review restart recovers immediately after cancellation and replaces c
 });
 
 test('executeMatchReviewPass separates evaluations with different 50-move halfmove clocks while deduplicating identical 5-field keys within a single pass', async () => {
-  // Part A: 1. Nf3 Nf6 2. Ng1 Ng8 returns to the starting piece placement, but halfmove clock
-  // advanced from 0 to 4 -> MUST NOT reuse the stale halfmove=0 cache entry.
   const repetitionMoves = buildSampleMoves([
     ['g1', 'f3'],
     ['g8', 'f6'],
@@ -929,12 +907,9 @@ test('executeMatchReviewPass separates evaluations with different 50-move halfmo
   });
 
   assert.equal(diffHalfmovePass.completed, true);
-  // All 5 positions have distinct halfmove clocks (0, 1, 2, 3, 4) -> 5 distinct evaluations
   assert.equal(diffHalfmoveCalls, 5);
   assert.deepEqual(diffHalfmovePass.reviewedMoves[3].evalAfter, { type: 'cp', value: 10 });
 
-  // Part B: Regression — same piece placement at halfmove=0 (+500cp) vs halfmove=96 (+15cp)
-  // MUST NOT reuse the halfmove=0 cached evaluation for halfmove=96.
   const endgameStart = '4k3/8/8/8/8/8/4R3/4K3 w - - 0 40';
   const endgameMid = '4k3/8/8/8/8/8/3R4/4K3 b - - 1 40';
   const endgameNear50 = '4k3/8/8/8/8/8/4R3/4K3 w - - 96 88';
@@ -983,8 +958,6 @@ test('executeMatchReviewPass separates evaluations with different 50-move halfmo
   assert.deepEqual(seenHalfmoves, [0, 1, 96]);
   assert.deepEqual(halfmovePass.reviewedMoves[1].evalAfter, { type: 'cp', value: 15 });
 
-  // Part C: Identical 5-field key (same halfmove clock = 0, different fullmove number)
-  // deduplicates within a single pass and never leaks across separate passes.
   const sameHalfmoveRepeatFen = '4k3/8/8/8/8/8/4R3/4K3 w - - 0 52';
   const sameHalfmoveMoves: MoveRecord[] = [
     halfmoveRegressionMoves[0],
@@ -1007,7 +980,7 @@ test('executeMatchReviewPass separates evaluations with different 50-move halfmo
     isCancelled: () => false,
   });
   assert.equal(pass1.completed, true);
-  assert.equal(pass1Calls, 2); // initialFen + ply 1; ply 2 shares exact 5-field key (halfmove=0)
+  assert.equal(pass1Calls, 2);
 
   let pass2Calls = 0;
   const pass2 = await executeMatchReviewPass({
@@ -1027,8 +1000,6 @@ test('executeMatchReviewPass separates evaluations with different 50-move halfmo
 });
 
 test('executeMatchReviewPass maintains Chess history and detects threefold repetition before evaluating position', async () => {
-  // Winning position for White (extra Queen), where players repeat 3 times:
-  // Start (occ #1) -> 1. Qa2 Kh8 2. Qa1 Kg8 (occ #2) -> 3. Qa2 Kh8 4. Qa1 Kg8 (occ #3 = threefold!)
   const winningStartFen = '6k1/5ppp/8/8/8/8/5PPP/Q5K1 w - - 0 1';
   const { Chess } = await import('chess.js');
   const game = new Chess(winningStartFen);
@@ -1036,11 +1007,11 @@ test('executeMatchReviewPass maintains Chess history and detects threefold repet
     ['a1', 'a2'],
     ['g8', 'h8'],
     ['a2', 'a1'],
-    ['h8', 'g8'], // ply 4 -> 2nd occurrence (NOT yet threefold)
+    ['h8', 'g8'],
     ['a1', 'a2'],
     ['g8', 'h8'],
     ['a2', 'a1'],
-    ['h8', 'g8'], // ply 8 -> 3rd occurrence (THREEFOLD REPETITION DRAW!)
+    ['h8', 'g8'],
   ];
 
   const moves: MoveRecord[] = [];
@@ -1063,7 +1034,6 @@ test('executeMatchReviewPass maintains Chess history and detects threefold repet
     });
   }
 
-  // Verify chess.js confirms threefold on the full history at ply 8
   assert.equal(game.isThreefoldRepetition(), true);
 
   const evaluatedFens: string[] = [];
@@ -1074,7 +1044,6 @@ test('executeMatchReviewPass maintains Chess history and detects threefold repet
     depth: 10,
     evaluatePosition: async (fen) => {
       evaluatedFens.push(fen);
-      // Single-FEN Stockfish would see White up a full queen (+900cp) if repetition were ignored!
       return okEval(900, 'a1a8');
     },
     isCancelled: () => false,
@@ -1082,15 +1051,11 @@ test('executeMatchReviewPass maintains Chess history and detects threefold repet
 
   assert.equal(res.completed, true);
   assert.equal(res.error, null);
-  // Ply 4 (2nd occurrence) is NOT threefold -> evaluated by engine (+900cp)
   assert.deepEqual(res.reviewedMoves[3].evalAfter, { type: 'cp', value: 900 });
-  // Ply 8 (3rd occurrence) MUST be detected as threefold repetition draw (0cp) BEFORE calling Stockfish!
   assert.deepEqual(res.reviewedMoves[7].evalAfter, { type: 'cp', value: 0 });
   assert.equal(evaluatedFens.includes(moves[7].fenAfter), false);
-  assert.equal(evaluatedFens.length, 8); // initial + plies 1..7 only; ply 8 skipped engine!
+  assert.equal(evaluatedFens.length, 8);
 
-  // Part B: If an imported PGN continues past an unclaimed threefold repetition (ply 9: h3),
-  // ply 9 is a brand new position and MUST still be evaluated by Stockfish (not stuck as draw).
   const fenBeforePly9 = game.fen();
   const ply9 = game.move({ from: 'h2', to: 'h3' });
   assert.ok(ply9);
@@ -1132,8 +1097,6 @@ test('executeMatchReviewPass maintains Chess history and detects threefold repet
 
 test('Chess960 Game Review detects threefold repetition after non-standard Chess960 castling via Shredder-FEN history', async () => {
   const { applyChess960Move, createChess960Position, toShredderFen } = await import('./chess960');
-  // Position #518 has standard back-rank, pick a non-standard Chess960 setup with clear castling or construct one:
-  // White: Kg1, Rh1, Qa1, Pa2; Black: Kb8, Ra8, Ph7 — White castles g1->h1 (Kg1, Rf1), then repeats moves 3x.
   const pos = createChess960Position(0);
   assert.ok(pos);
   const startFen = 'rk5q/pppppppp/8/8/8/8/PPPPPPPP/6KR w - - 0 1';
@@ -1145,18 +1108,17 @@ test('Chess960 Game Review detects threefold repetition after non-standard Chess
   };
   const startEngineFen = toShredderFen(startFen, startRights);
 
-  // Move 1: White Chess960 O-O (g1h1), then White/Black repeat Rf1/Re1 + Kc8/Kb8 3 times
   const seq: Array<[string, string]> = [
-    ['g1', 'h1'], // ply 1: Chess960 castling (breaks standard chess.js replay, falls back to Shredder-FEN repetition tracking)
-    ['b8', 'c8'], // ply 2 (occ #1 of post-castle position)
-    ['f1', 'e1'], // ply 3
-    ['c8', 'b8'], // ply 4
-    ['e1', 'f1'], // ply 5
-    ['b8', 'c8'], // ply 6 (occ #2)
-    ['f1', 'e1'], // ply 7
-    ['c8', 'b8'], // ply 8
-    ['e1', 'f1'], // ply 9
-    ['b8', 'c8'], // ply 10 (occ #3 -> threefold repetition!)
+    ['g1', 'h1'],
+    ['b8', 'c8'],
+    ['f1', 'e1'],
+    ['c8', 'b8'],
+    ['e1', 'f1'],
+    ['b8', 'c8'],
+    ['f1', 'e1'],
+    ['c8', 'b8'],
+    ['e1', 'f1'],
+    ['b8', 'c8'],
   ];
 
   let curFen = startFen;
@@ -1200,8 +1162,8 @@ test('Chess960 Game Review detects threefold repetition after non-standard Chess
   });
 
   assert.equal(res.completed, true);
-  assert.deepEqual(res.reviewedMoves[5].evalAfter, { type: 'cp', value: -400 }); // 2nd occurrence
-  assert.deepEqual(res.reviewedMoves[9].evalAfter, { type: 'cp', value: 0 }); // 3rd occurrence -> draw!
+  assert.deepEqual(res.reviewedMoves[5].evalAfter, { type: 'cp', value: -400 });
+  assert.deepEqual(res.reviewedMoves[9].evalAfter, { type: 'cp', value: 0 });
   assert.equal(evaluatedEngineFens.includes(moves[9].engineFenAfter!), false);
 });
 
@@ -1209,16 +1171,12 @@ test('Chess960 Game Review does not treat false stalemate as terminal when Chess
   const { Chess } = await import('chess.js');
   const { applyChess960Move, canCastleChess960, toShredderFen } = await import('./chess960');
 
-  // Position where White has Kg1, Rh1, Ph2; Black has Ka8, Rf8, Ra2, Ph3.
-  // White is NOT in check and has 0 regular moves (chess.js reports isStalemate() === true),
-  // but Chess960 O-O (Kg1 + Rh1 -> Kg1, Rf1) IS strictly legal!
   const rightsWithWK = { wK: 7, wQ: null, bK: null, bQ: null };
   const beforeBlackMoveFen = 'k4r2/8/8/8/8/7p/1r5P/6KR b - - 0 1';
   const beforeBlackEngineFen = toShredderFen(beforeBlackMoveFen, rightsWithWK);
 
   const ply1 = applyChess960Move(beforeBlackMoveFen, rightsWithWK, 'b2', 'a2');
   assert.ok(ply1);
-  // Sanity-check: chess.js alone believes ply1.fenAfter is stalemate, while Chess960 O-O is legal
   assert.equal(new Chess(ply1.fenAfter).isStalemate(), true);
   assert.equal(canCastleChess960(ply1.fenAfter, ply1.castlingRightsAfter, 'k').legal, true);
   assert.equal(ply1.isDraw, false);
@@ -1259,7 +1217,6 @@ test('Chess960 Game Review does not treat false stalemate as terminal when Chess
     },
   ];
 
-  // Part A: False stalemate at ply1.fenAfter must STILL be evaluated by Stockfish, NOT short-circuited to 0cp
   const evaluatedEngineFensA: string[] = [];
   const resA = await executeMatchReviewPass({
     initialFen: beforeBlackMoveFen,
@@ -1282,12 +1239,10 @@ test('Chess960 Game Review does not treat false stalemate as terminal when Chess
   assert.equal(resA.error, null);
   assert.equal(evaluatedEngineFensA.length, 3);
   assert.ok(evaluatedEngineFensA.includes(ply1.shredderFenAfter));
-  // Real Stockfish eval (-180cp) preserved instead of fake stalemate 0cp, and O-O gets bestMoveBefore = g1h1
   assert.deepEqual(resA.reviewedMoves[0].evalAfter, { type: 'cp', value: -180 });
   assert.equal(resA.reviewedMoves[1].bestMoveBefore, 'g1h1');
   assert.equal(resA.reviewedMoves[1].classification, 'best');
 
-  // Part B: False stalemate directly at initialFen must ALSO be sent to evaluatePosition
   const evaluatedEngineFensB: string[] = [];
   const resB = await executeMatchReviewPass({
     initialFen: ply1.fenAfter,
@@ -1313,7 +1268,6 @@ test('Chess960 Game Review does not treat false stalemate as terminal when Chess
 test('Chess960 Game Review detects true stalemate when neither regular moves nor Chess960 castling exist, and supports custom hasLegalChess960Move callback', async () => {
   const { applyChess960Move } = await import('./chess960');
 
-  // Same geometry, but White has NO castling rights -> 1... Ra2 creates a genuine stalemate
   const noRights = { wK: null, wQ: null, bK: null, bQ: null };
   const beforeBlackMoveFen = 'k4r2/8/8/8/8/7p/1r5P/6KR b - - 0 1';
   const ply1 = applyChess960Move(beforeBlackMoveFen, noRights, 'b2', 'a2');
@@ -1337,7 +1291,6 @@ test('Chess960 Game Review detects true stalemate when neither regular moves nor
     },
   ];
 
-  // Part A: True stalemate -> skips evaluatePosition on ply1.fenAfter and records 0cp directly
   let evalCallsTrueStalemate = 0;
   const trueStalemateRes = await executeMatchReviewPass({
     initialFen: beforeBlackMoveFen,
@@ -1354,10 +1307,9 @@ test('Chess960 Game Review detects true stalemate when neither regular moves nor
   });
 
   assert.equal(trueStalemateRes.completed, true);
-  assert.equal(evalCallsTrueStalemate, 1); // Only initialFen evaluated; terminal stalemate resolved directly
+  assert.equal(evalCallsTrueStalemate, 1);
   assert.deepEqual(trueStalemateRes.reviewedMoves[0].evalAfter, { type: 'cp', value: 0 });
 
-  // Part B: Custom hasLegalChess960Move callback can override stalemate check explicitly
   let callbackInvocations = 0;
   let evalCallsWithCallback = 0;
   const callbackRes = await executeMatchReviewPass({
@@ -1381,8 +1333,4 @@ test('Chess960 Game Review detects true stalemate when neither regular moves nor
   assert.equal(evalCallsWithCallback, 2);
   assert.deepEqual(callbackRes.reviewedMoves[0].evalAfter, { type: 'cp', value: -210 });
 });
-
-
-
-
 

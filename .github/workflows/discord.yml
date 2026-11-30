@@ -1,7 +1,6 @@
 name: Crawn Discord Monitor
 
 on:
-  # Commit monitoring across branches and tags.
   push:
     branches:
       - "**"
@@ -10,8 +9,6 @@ on:
   create:
   delete:
 
-  # pull_request_target is used so fork PRs can be announced. The notifier
-  # checks out trusted base-branch code only; it never checks out PR code.
   pull_request_target:
     types:
       - opened
@@ -79,7 +76,6 @@ on:
   discussion_comment:
     types: [created, edited, deleted]
 
-  # A successful Build & Release run gets Crawn's dedicated release card.
   workflow_run:
     workflows:
       - "Build & Release"
@@ -103,7 +99,6 @@ permissions:
   contents: read
 
 jobs:
-  # Keep Crawn's existing main-branch validation pipeline intact.
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-latest
@@ -139,8 +134,6 @@ jobs:
   notify:
     name: Send Discord Notification
     needs: [build]
-    # Main-branch push notifications are sent only after every validation/build
-    # step succeeds. Other repository events remain independent of this job.
     if: >-
       always() &&
       !github.event.deleted &&
@@ -191,7 +184,6 @@ jobs:
           CRAWN_BUILD_RESULT: ${{ needs.build.result }}
         run: python .github/scripts/discord_notify.py
 
-  # Build & Release notifications stay separate from the generic workflow card.
   notify-release:
     if: >-
       github.event_name == 'workflow_run' &&
@@ -224,8 +216,6 @@ jobs:
           RELEASE_FILE="release.json"
           RELEASE_FOUND="false"
 
-          # Accept the hinted tag only when it resolves to this workflow run's
-          # commit. This avoids announcing an unrelated release with the same name.
           if [[ "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$ ]] && [[ "$TAG" != *".."* ]] && \
             gh release view "$TAG" \
               --json tagName,name,url,body,isDraft,isPrerelease,publishedAt,targetCommitish \
@@ -236,8 +226,6 @@ jobs:
             fi
           fi
 
-          # Some workflow_run payloads contain a branch name rather than a tag.
-          # Match published release tags by the exact commit SHA as a fallback.
           if [ "$RELEASE_FOUND" != "true" ]; then
             TAG=""
             CANDIDATES="$(gh release list --limit 100 --json tagName,isDraft \

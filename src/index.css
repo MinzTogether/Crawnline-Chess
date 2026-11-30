@@ -839,7 +839,6 @@ body {
   }
 }
 
-/* 1. Classic Glide: velvety straight glide with subtle elevation & weighted settle */
 @keyframes piece-glide {
   0% {
     transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1);
@@ -860,7 +859,6 @@ body {
   }
 }
 
-/* 2. Parabolic Arc: physically grounded lift arc, banking tilt, & soft cushioned touch-down */
 @keyframes piece-arc {
   0% {
     transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(0.96) rotate(0deg);
@@ -896,7 +894,6 @@ body {
   }
 }
 
-/* 3. Magnetic Snap: fast blitz-ready acceleration into crisp magnetic lock-in */
 @keyframes piece-snap {
   0% {
     transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1.02, 0.98);
@@ -921,7 +918,6 @@ body {
   }
 }
 
-/* 4. Tactile Slam: deliberate elevated carry followed by satisfying wood-on-wood strike squash */
 @keyframes piece-slam {
   0% {
     transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(0.94, 1.04) rotate(0deg);
@@ -961,7 +957,6 @@ body {
   }
 }
 
-/* 5. Elastic Hop: buoyant takeoff squash, high playful arc, and elastic bounce settle */
 @keyframes piece-hop {
   0% {
     transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1.08, 0.9);
@@ -1001,7 +996,6 @@ body {
   }
 }
 
-/* 6. Ethereal Warp: sleek luminous phase-shift teleport with crisp arrival focus */
 @keyframes piece-warp {
   0% {
     opacity: 0.95;
@@ -1030,7 +1024,6 @@ body {
   }
 }
 
-/* Secondary Rook Castling Sync Glide */
 @keyframes rook-slide {
   0% {
     transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0) scale(1);
@@ -1051,7 +1044,6 @@ body {
   }
 }
 
-/* Move Path Trail Fade */
 @keyframes move-trail-fade {
   0% {
     opacity: 0;
@@ -1064,7 +1056,6 @@ body {
   }
 }
 
-/* Landing Settle Ripple */
 @keyframes landing-ripple {
   0% {
     opacity: 0;
@@ -1080,7 +1071,6 @@ body {
   }
 }
 
-/* Capture Effect 1: Impact Ring (Ghost shrink + expanding shockwave ring) */
 @keyframes capture-ghost-ring {
   0% {
     opacity: 0.92;
@@ -1114,7 +1104,6 @@ body {
   }
 }
 
-/* Capture Effect 2: Radial Shatter Burst (Ghost implosion + 6 radiating shards) */
 @keyframes capture-ghost-shatter {
   0% {
     opacity: 0.95;
@@ -1160,7 +1149,6 @@ body {
   }
 }
 
-/* Capture Effect 3: Directional Knockback */
 @keyframes capture-ghost-knockback {
   0% {
     opacity: 0.95;
@@ -1185,7 +1173,6 @@ body {
   }
 }
 
-/* Capture Effect 4: Spectral Vaporize */
 @keyframes capture-ghost-vaporize {
   0% {
     opacity: 0.92;
@@ -1204,7 +1191,6 @@ body {
   }
 }
 
-/* Promotion Crown Burst */
 @keyframes promo-ring-burst {
   0% {
     opacity: 0;
@@ -1278,11 +1264,6 @@ body {
   }
 }
 
-/* ============================================================================
-   CHECKMATE & DEAD (DEFEATED) KING ANIMATIONS
-   ============================================================================ */
-
-/* Subtle tactile board micro-shake on checkmate strike */
 @keyframes board-checkmate-shake {
   0% {
     transform: translate3d(0, 0, 0);
@@ -1304,7 +1285,6 @@ body {
   }
 }
 
-/* Defeated King Checkmate Topple: sharp hit recoil -> accelerating gravity fall -> wooden bounce -> rests neatly inside its own square */
 @keyframes king-topple {
   0% {
     transform: translate3d(0%, 0%, 0) rotate(0deg) scale(1);
@@ -1348,7 +1328,6 @@ body {
   }
 }
 
-/* Dignified King Surrender Tip-Over (Resignation / Timeout) */
 @keyframes king-surrender {
   0% {
     transform: translate3d(0%, 0%, 0) rotate(0deg) scale(1);
@@ -1541,7 +1520,6 @@ body {
   animation: tooltip-enter calc(150ms * var(--anim-mult)) var(--anim-ease) both;
 }
 
-/* Primary Piece Movement — dynamically bound to active PieceAnimationTypeId */
 .anim-piece-slide {
   will-change: transform, opacity;
   animation: piece-arc var(--anim-piece-ms, 185ms) var(--anim-piece-ease) both;
@@ -1705,7 +1683,6 @@ body {
   transition-timing-function: var(--anim-ease);
 }
 
-/* Capture effect channel visibility rules */
 :root[data-capture-effect="none"] .anim-capture-ghost,
 :root[data-capture-effect="none"] .anim-capture-ring,
 :root[data-capture-effect="none"] .anim-capture-shard,
@@ -1716,7 +1693,6 @@ body {
   display: none !important;
 }
 
-/* Independent channel toggles & off preset */
 :root[data-animation-level="off"] .anim-view-enter,
 :root[data-animation-level="off"] .anim-card-stagger,
 :root[data-animation-level="off"] .anim-backdrop-enter,
@@ -1844,11 +1820,6 @@ body {
   }
 }
 
-/* ============================================================================
-   TABLET & LANDSCAPE RESPONSIVE LAYOUT ARCHITECTURE
-   ============================================================================ */
-
-/* Tablet Portrait (768px - 1023px): spacious board + clean centered panel dock */
 @media (min-width: 768px) and (max-width: 1023px) and (orientation: portrait) {
   .hub-rail {
     width: 196px !important;
@@ -1866,7 +1837,6 @@ body {
   }
 }
 
-/* Tablet Landscape & Compact Desktop (>= 840px landscape with comfortable height >= 561px) */
 @media (min-width: 840px) and (min-height: 561px) and (orientation: landscape) {
   .arena-main {
     flex-direction: row !important;
@@ -1908,14 +1878,12 @@ body {
   }
 }
 
-/* Hide MainHub top brand bar strictly in Phone Portrait mode (kept on Phone Landscape, iPad, and PC) */
 @media (max-width: 767px) and (orientation: portrait) {
   .hub-topbar {
     display: none !important;
   }
 }
 
-/* Phone & Compact Landscape (orientation: landscape & max-height: 560px) */
 @media (orientation: landscape) and (max-height: 560px) {
   .hub-topbar {
     height: 44px !important;
@@ -1923,7 +1891,6 @@ body {
     padding-right: 0.75rem !important;
   }
 
-  /* Main Hub switches from vertical bottom nav to sleek left rail so 100% height is usable */
   .hub-shell {
     flex-direction: row !important;
   }
@@ -1958,7 +1925,6 @@ body {
     gap: 1rem !important;
   }
 
-  /* Chess Arena switches to single-viewport side-by-side split without vertical clipping */
   .arena-shell {
     height: 100dvh;
     max-height: 100dvh;
@@ -2078,7 +2044,6 @@ body {
   }
 }
 
-/* Narrow phone landscape (< 720px wide, e.g. 667x375): ultra-slim icon rail in MainHub */
 @media (orientation: landscape) and (max-height: 560px) and (max-width: 719px) {
   .hub-rail {
     width: 68px !important;

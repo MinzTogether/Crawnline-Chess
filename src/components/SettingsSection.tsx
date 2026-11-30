@@ -126,9 +126,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           <p className="text-sm text-[var(--app-text-muted)] mt-1">{t('settingsSubtitle')}</p>
         </div>
 
-        {/* Categorized Drill-Down Setting Sections */}
         <div className="flex flex-col gap-3">
-          {/* 1. App Theme */}
           <button
             type="button"
             data-testid="settings-row-app-theme"
@@ -159,7 +157,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </button>
 
-          {/* 2. App Icon */}
           <button
             type="button"
             data-testid="settings-row-app-icon"
@@ -188,7 +185,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </button>
 
-          {/* 3. Board Theme */}
           <button
             type="button"
             onClick={() => onChangeSubPage('board-theme')}
@@ -217,7 +213,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </button>
 
-          {/* 4. Piece Style */}
           <button
             type="button"
             onClick={() => onChangeSubPage('piece-style')}
@@ -248,7 +243,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </button>
 
-          {/* 5. Animations & Motion */}
           <button
             type="button"
             data-testid="settings-row-animations"
@@ -280,7 +274,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </button>
 
-          {/* 6. Language (VN / EN / TW / JP) */}
           <button
             type="button"
             data-testid="settings-row-language"
@@ -311,7 +304,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </button>
 
-          {/* 7. Gameplay & Stockfish */}
           <button
             type="button"
             onClick={() => onChangeSubPage('gameplay')}
@@ -343,7 +335,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       className="hub-content-pad max-w-[960px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6 anim-view-enter"
       data-testid={`settings-subpage-${subPage}`}
     >
-      {/* Sub-page Back Header */}
       <div className="flex flex-col gap-2">
         <button
           type="button"
@@ -378,7 +369,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         </div>
       </div>
 
-      {/* SUB-PAGE 1: APP THEME */}
       {subPage === 'app-theme' && (
         <div className="flex flex-col gap-5">
           <div
@@ -526,10 +516,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         </div>
       )}
 
-      {/* SUB-PAGE 2: FROSTED TRANSLUCENT WHITE & BLACK JADE APP ICONS */}
       {subPage === 'app-icon' && (
         <div className="flex flex-col gap-5">
-          {/* Active Emblem Preview Card */}
           <div className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
               <AppLogoIcon iconId={preferences.appIcon} className="w-16 h-16 shrink-0" />
@@ -545,7 +533,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               </div>
             </div>
 
-            {/* Dual-Backdrop Preview (Dark & Light surface test) */}
             <div className="flex items-center gap-2.5 shrink-0">
               <div
                 aria-hidden="true"
@@ -568,7 +555,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </div>
 
-          {/* Interactive Tone Filter Segmented Control */}
           <div
             role="group"
             aria-label="Filter app icons by frosted marble tone"
@@ -598,7 +584,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             ))}
           </div>
 
-          {/* Set 1: Frosted Translucent White Jade (6 pieces) */}
           {(iconToneFilter === 'all' || iconToneFilter === 'white') && (
             <section className="flex flex-col gap-3" data-testid="icon-set-white">
               <div className="flex items-center justify-between gap-2">
@@ -652,7 +637,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </section>
           )}
 
-          {/* Set 2: Frosted Translucent Black Jade (6 pieces) */}
           {(iconToneFilter === 'all' || iconToneFilter === 'black') && (
             <section className="flex flex-col gap-3" data-testid="icon-set-black">
               <div className="flex items-center justify-between gap-2">
@@ -708,7 +692,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         </div>
       )}
 
-      {/* SUB-PAGE 3: BOARD THEME */}
       {subPage === 'board-theme' && (
         <div className="flex flex-col gap-5">
           <div className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-4 flex flex-col gap-3">
@@ -813,7 +796,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         </div>
       )}
 
-      {/* SUB-PAGE 4: PIECE STYLE */}
       {subPage === 'piece-style' && (
         <div className="flex flex-col gap-5">
           <div className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-4 flex flex-col gap-3">
@@ -880,7 +862,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         </div>
       )}
 
-      {/* SUB-PAGE 5: ADVANCED ANIMATIONS & MOTION */}
       {subPage === 'animations' && (
         <AnimationSettingsPanel
           preferences={preferences}
@@ -889,7 +870,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         />
       )}
 
-      {/* SUB-PAGE 6: LANGUAGE (VN / EN / TW / JP) */}
       {subPage === 'language' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5" data-testid="language-selector-grid">
           {LANGUAGE_OPTIONS.map((option, idx) => {
@@ -934,7 +914,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         </div>
       )}
 
-      {/* SUB-PAGE 7: GAMEPLAY & STOCKFISH DEFAULTS */}
       {subPage === 'gameplay' && (
         <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

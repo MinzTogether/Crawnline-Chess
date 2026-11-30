@@ -12,10 +12,6 @@ export interface ErrorBoundaryState {
   errorMessage: string;
 }
 
-/**
- * Top-level React error boundary so unexpected render exceptions present
- * a clean recovery screen rather than a blank viewport.
- */
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);

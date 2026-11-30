@@ -84,7 +84,6 @@ function getAutostartFlag(): boolean {
   return new URLSearchParams(window.location.search).get('autostart') === '1';
 }
 
-
 function resolveMoveSoundKind(flags: {
   gameEnded: boolean;
   isCheckmate?: boolean;
@@ -105,7 +104,6 @@ function resolveMoveSoundKind(flags: {
 export default function App() {
   const autostartFlag = useMemo(() => getAutostartFlag(), []);
 
-  // Persisted Preferences, Profile, Saved Matches & Native App Icon sync
   const {
     preferences,
     profile,
@@ -131,11 +129,8 @@ export default function App() {
   const [gameOverModalReady, setGameOverModalReady] = useState(false);
   const [showNewMatchModal, setShowNewMatchModal] = useState(false);
 
-  // Active match runtime state
   const [initialFen, setInitialFen] = useState<string>(INITIAL_FEN);
   const [moves, setMoves] = useState<MoveRecord[]>([]);
-  // Incremented only when move history topology changes (new match, move, takeback, import),
-  // decoupling expensive chess history/termination/opening/material/PGN memos from evalAfter ticks.
   const [historyVersion, setHistoryVersion] = useState<number>(0);
   const [viewPly, setViewPly] = useState<number>(0);
   const [isDocumentHidden, setIsDocumentHidden] = useState<boolean>(
@@ -153,17 +148,14 @@ export default function App() {
     autostartFlag ? `match-${Date.now()}` : null
   );
 
-  // Termination flags
   const [resignedBy, setResignedBy] = useState<Color | null>(null);
   const [timeoutLoser, setTimeoutLoser] = useState<Color | null>(null);
   const [agreedDraw, setAgreedDraw] = useState<boolean>(false);
 
-  // Arena UI State
   const [rightTab, setRightTab] = useState<RightPanelTab>('moves');
   const [showBestArrow, setShowBestArrow] = useState(false);
   const [hintArrow, setHintArrow] = useState<BoardArrow | null>(null);
 
-  // Shared Stockfish worker & session refs
   const analyzerRef = useRef<StockfishAnalyzer | null>(null);
   const opponentRef = useRef<StockfishOpponent | null>(null);
   const archivedMatchRef = useRef<string | null>(null);
@@ -195,7 +187,6 @@ export default function App() {
     [matchSettings.stockfishLevelId]
   );
 
-  // Derived board positions & rules
   const allowCastling = activeVariant === 'standard';
   const isChess960 = activeVariant === 'chess960';
   const latestFen = moves.length > 0 ? moves[moves.length - 1].fenAfter : initialFen;
@@ -243,7 +234,6 @@ export default function App() {
     );
   }, [isChess960, historyVersion, initialEngineFen, latestChess960Rights, latestFen]);
 
-  // Primitive turn/FEN signals decouple bot-turn, clock, and analyzer effects from evalAfter updates.
   const latestTurn = useMemo<Color>(() => (latestFen.split(' ')[1] === 'b' ? 'b' : 'w'), [latestFen]);
   const viewedTurn = useMemo<Color>(() => (viewedFen.split(' ')[1] === 'b' ? 'b' : 'w'), [viewedFen]);
 
@@ -324,7 +314,6 @@ export default function App() {
     [moves]
   );
 
-  // Player display names
   const playerDisplayName = profile.displayName.trim() || 'Player';
   const whiteName =
     activeMode === 'stockfish'
@@ -381,7 +370,6 @@ export default function App() {
 
   const viewedLastMove = viewPly > 0 ? moves[viewPly - 1] : null;
 
-  // Extracted Match Review, Realtime Analysis, Exit Guard, and Timestamp Clock controllers
   const {
     isReviewing,
     reviewProgress,
@@ -494,7 +482,6 @@ export default function App() {
     };
   }, [flushPendingPreferencesSave, invalidateReviewOnUnmount]);
 
-  // Start / Restart a match
   const startMatch = useCallback(
     (customSettings?: MatchSettings) => {
       const cfg = customSettings ?? matchSettings;
@@ -536,8 +523,6 @@ export default function App() {
         }
       }
 
-      // Random and Custom modes strip castling rights; Standard uses standard FEN rights;
-      // Chess960 tracks full Shredder-FEN castling rights via initialChess960Rights.
       if (variant === 'random' || variant === 'custom') {
         resolvedFen = stripCastlingRights(resolvedFen, 'both');
       }
@@ -581,7 +566,7 @@ export default function App() {
       setShowNewMatchModal(false);
       cancelPendingExit();
 
-      const initialTurn = new Chess(resolvedFen).turn();
+      const initialTurn: Color = resolvedFen.split(' ')[1] === 'b' ? 'b' : 'w';
       initMatchClock(tc.initialSeconds, tc.incrementSeconds, initialTurn, cfg.mode === 'analysis');
 
       setShowBestArrow(cfg.mode === 'analysis');
@@ -602,8 +587,6 @@ export default function App() {
     ]
   );
 
-  // Keep mutable move context in a ref so applyMove keeps a stable identity across evalAfter ticks,
-  // preserving React.memo(ChessBoard) and preventing bot-turn effect teardowns mid-search.
   const moveContextRef = useRef({
     appState,
     activeMode,
@@ -635,7 +618,6 @@ export default function App() {
     isReviewing,
   };
 
-  // Core move application
   const applyMove = useCallback(
     (from: Square, to: Square, promotion?: PieceSymbol): boolean => {
       const ctx = moveContextRef.current;
@@ -647,7 +629,6 @@ export default function App() {
       const movingColor: Color = baseFen.split(' ')[1] === 'b' ? 'b' : 'w';
       const moveNowMs = Date.now();
 
-      // Check clock BEFORE applying or committing the move so flagged players cannot play after timeout
       if (!checkPreMoveClock(movingColor, moveNowMs, ctx.activeMode === 'analysis')) {
         return false;
       }
@@ -743,7 +724,6 @@ export default function App() {
         });
       }
 
-      // Compute & verify final clock commit BEFORE mutating moves state
       const nextTurn: Color = movedColor === 'w' ? 'b' : 'w';
       const clockCommit = prepareCommitClock(
         movedColor,
@@ -786,7 +766,6 @@ export default function App() {
     ]
   );
 
-  // Stockfish Opponent Bot Turn Controller (handles cancel / null / runtime error + bounded retry)
   const {
     isBotThinking,
     botRetrying,
@@ -809,7 +788,6 @@ export default function App() {
     applyMove,
   });
 
-  // Trigger game-over state and archive completed match to Profile history
   useEffect(() => {
     if (appState === 'playing' && termination.isOver && activeMode !== 'analysis') {
       setAppState('gameover');
@@ -856,7 +834,6 @@ export default function App() {
     setSavedMatches,
   ]);
 
-  // Brief unobstructed beat so players watch Checkmate & Dead King topple before GameOverModal enters
   useEffect(() => {
     if (appState !== 'gameover') {
       setGameOverModalReady(false);
@@ -889,11 +866,12 @@ export default function App() {
     preferences.checkmateAnimation,
   ]);
 
-
-
   const handleRequestHint = useCallback(() => {
     const latestAnalysis = latestAnalysisRef.current;
-    const bestUci = latestAnalysis?.bestMoveUci ?? latestAnalysis?.lines[0]?.pvUci[0];
+    const isFreshForViewedBoard = Boolean(latestAnalysis && latestAnalysis.fen === viewedFen);
+    const bestUci = isFreshForViewedBoard
+      ? latestAnalysis?.bestMoveUci ?? latestAnalysis?.lines[0]?.pvUci[0]
+      : undefined;
     if (bestUci && bestUci.length >= 4) {
       setHintArrow({
         from: bestUci.slice(0, 2) as Square,
@@ -905,7 +883,7 @@ export default function App() {
       setEngineEnabled(true);
       setShowBestArrow(true);
     }
-  }, []);
+  }, [viewedFen, latestAnalysisRef, setEngineEnabled]);
 
   const handleTakeback = useCallback(() => {
     if (moves.length === 0) return;
@@ -926,6 +904,8 @@ export default function App() {
     const nextTurn: Color = nextFen.split(' ')[1] === 'b' ? 'b' : 'w';
     resumeClockAfterTakeback(nextTurn, activeMode === 'analysis');
     if (appState === 'gameover') {
+      archivedMatchRef.current = null;
+      setGameOverDismissed(false);
       setAppState('playing');
       setGameOverModalReady(false);
     }
@@ -988,7 +968,6 @@ export default function App() {
       setRightTab(autoRate ? 'rating' : 'moves');
 
       if (autoRate && parsed.moves.length > 0) {
-        // Start Review synchronously in the same render batch so realtime analysis never races ahead
         void runMatchRatingPass(
           parsed.initialFen,
           parsed.moves,
@@ -1003,7 +982,6 @@ export default function App() {
     [runMatchRatingPass, cancelOngoingReview, terminateBot, clearMatchClock, resetDisplayedEval]
   );
 
-  // Open dedicated Match Rating Analysis Mode from MainHub Home or Profile
   const handleOpenMatchRating = useCallback(
     (pgn?: string, title?: string) => {
       if (pgn) {
@@ -1037,7 +1015,6 @@ export default function App() {
     [applyMove]
   );
 
-  // Global keyboard shortcuts during playing / paused states
   useEffect(() => {
     if (appState === 'title') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1101,7 +1078,6 @@ export default function App() {
     mutedRef,
   ]);
 
-  // Compute live Stockfish arrows for the board
   const engineArrows = useMemo<BoardArrow[]>(() => {
     const arrows: BoardArrow[] = [];
     if (hintArrow) {
@@ -1198,15 +1174,17 @@ export default function App() {
   }, []);
 
   const handleOfferDraw = useCallback(() => {
+    if (termination.isOver || appState !== 'playing') return;
     setAgreedDraw(true);
     playChessSound('gameover', preferences.muted);
-  }, [preferences.muted]);
+  }, [termination.isOver, appState, preferences.muted]);
 
   const handleResign = useCallback(() => {
+    if (termination.isOver || appState !== 'playing') return;
     const resigner: Color = activeMode === 'stockfish' ? humanColor : latestTurn;
     setResignedBy(resigner);
     playChessSound('gameover', preferences.muted);
-  }, [activeMode, humanColor, latestTurn, preferences.muted]);
+  }, [termination.isOver, appState, activeMode, humanColor, latestTurn, preferences.muted]);
 
   const handleOpenNewMatchModal = useCallback(() => {
     setShowNewMatchModal(true);
@@ -1238,7 +1216,6 @@ export default function App() {
   );
   returnToHubRef.current = returnToHub;
 
-  // Main Chess.com-style Hub (Home, Settings, Profile) before choosing a play mode
   if (appState === 'title') {
     return (
       <LanguageProvider lang={preferences.language}>
@@ -1291,7 +1268,6 @@ export default function App() {
   return (
     <LanguageProvider lang={preferences.language}>
       <div className="arena-shell min-h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col anim-view-enter">
-        {/* Compact Arena Utility Strip */}
         <div className="arena-topbar w-full max-w-[1320px] mx-auto px-4 sm:px-6 pt-3 pb-1 flex items-center justify-between gap-4 shrink-0">
           <button
             type="button"
@@ -1323,7 +1299,6 @@ export default function App() {
             </span>
           </button>
 
-          {/* Compact Utility Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -1451,10 +1426,8 @@ export default function App() {
         </div>
       </div>
 
-      {/* Main Arena: Centered Chessboard + Right Dock */}
       <main className="arena-main flex-1 w-full max-w-[1320px] mx-auto px-3 sm:px-6 py-2 sm:py-3 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-4 lg:gap-6">
         <section aria-label="Chessboard arena" className="arena-board-col w-full max-w-[660px] flex flex-col">
-          {/* Mobile & Tablet Horizontal Move History Ribbon — stays in view with the board */}
           <MobileMoveBar
             moves={moves}
             viewPly={viewPly}

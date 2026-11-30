@@ -1,5 +1,3 @@
-"""Dependency-free regression tests for Crawn's Discord notifier."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -16,7 +14,6 @@ SPEC = importlib.util.spec_from_file_location("crawn_discord_notify", SCRIPT)
 notifier = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
 SPEC.loader.exec_module(notifier)
-
 
 class RedactionTests(unittest.TestCase):
     def test_common_tokens_are_redacted(self):
@@ -200,7 +197,6 @@ class PayloadTests(unittest.TestCase):
         event = {"created": True, "ref": "refs/heads/feature"}
         self.assertIsNotNone(notifier.skip_reason("push", event, self.env))
 
-
 class DeliveryTests(unittest.TestCase):
     def test_webhook_validation(self):
         self.assertRegex(
@@ -230,7 +226,6 @@ class DeliveryTests(unittest.TestCase):
             )
         self.assertEqual(status, 204)
         sleep.assert_called_once()
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

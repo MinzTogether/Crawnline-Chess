@@ -114,7 +114,6 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
 
     assert.equal(result.iconCount, 12);
 
-    // Verify all 12 icon assets (including white-knight!) exist in drawable-nodpi, mipmap-xxxhdpi, mipmap-anydpi-v26
     for (const entry of manifestMod.APP_ICON_MANIFEST) {
       const artPath = path.join(appMainDir, 'res', 'drawable-nodpi', `${entry.androidResourceName}_art.png`);
       const legacyPath = path.join(appMainDir, 'res', 'mipmap-xxxhdpi', `${entry.androidResourceName}.png`);
@@ -125,16 +124,12 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
       assert.ok(fs.statSync(artPath).size > 1024);
     }
 
-    // Verify default launcher icon replaced stock Capacitor icon
     const defaultAdaptive = fs.readFileSync(
       path.join(appMainDir, 'res', 'mipmap-anydpi-v26', 'ic_launcher.xml'),
       'utf8'
     );
     assert.match(defaultAdaptive, /@drawable\/ic_launcher_white_king_art/);
 
-    // Verify AndroidManifest.xml structure:
-    // - MainActivity has NO LAUNCHER intent-filter
-    // - Exactly 12 <activity-alias> entries: 1 enabled="true" (white-king) and 11 enabled="false"
     const manifestXml = fs.readFileSync(path.join(appMainDir, 'AndroidManifest.xml'), 'utf8');
     const mainActivityMatch = manifestXml.match(/<activity\b[^>]*android:name="\.MainActivity"[^>]*>([\s\S]*?)<\/activity>/);
     assert.ok(mainActivityMatch, 'MainActivity should remain declared');
@@ -152,11 +147,9 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
     assert.equal(disabledAliases.length, 11);
     assert.ok(enabledAliases[0][0].includes('android:name=".MainActivityWhiteKing"'));
 
-    // Re-running transformAndroidManifest must remain idempotent (still exactly 12 aliases)
     const reTransformed = androidMod.transformAndroidManifest(manifestXml);
     assert.equal([...reTransformed.matchAll(/<activity-alias\b/g)].length, 12);
 
-    // Verify generated Java bridge and AppIconManager idempotency + safe switch ordering
     const javaDir = path.join(appMainDir, 'java', 'com', 'minztogether', 'crownlinechess');
     const managerJava = fs.readFileSync(path.join(javaDir, 'AppIconManager.java'), 'utf8');
     const mainJava = fs.readFileSync(path.join(javaDir, 'MainActivity.java'), 'utf8');
@@ -194,7 +187,6 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
 
     assert.equal(result.iconCount, 12);
 
-    // Verify Electron package.json and hardened security settings
     const pkg = JSON.parse(fs.readFileSync(path.join(shellDir, 'package.json'), 'utf8'));
     assert.ok(pkg.build.files.includes('preload.cjs'));
     assert.ok(pkg.build.files.includes('icon-manager.cjs'));
@@ -211,13 +203,10 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
     assert.match(preloadCjs, /contextBridge\.exposeInMainWorld/);
     assert.match(preloadCjs, /crownlineElectron/);
 
-    // Load the generated icon-manager.cjs and exercise real filesystem persistence + path confinement
     const iconManager = require(path.join(shellDir, 'icon-manager.cjs'));
 
-    // Default when userData/app-icon.txt does not exist yet
     assert.equal(iconManager.readPersistedAppIcon(userDataDir), 'white-king');
 
-    // Persisting valid icons writes userData/app-icon.txt and keeps it across restarts
     const write1 = iconManager.persistAppIcon(userDataDir, 'black-queen');
     assert.deepEqual(write1, { ok: true, iconId: 'black-queen', changed: true });
     assert.equal(
@@ -226,24 +215,20 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
     );
     assert.equal(iconManager.readPersistedAppIcon(userDataDir), 'black-queen');
 
-    // Idempotent second write reports changed: false
     const write2 = iconManager.persistAppIcon(userDataDir, 'black-queen');
     assert.deepEqual(write2, { ok: true, iconId: 'black-queen', changed: false });
 
-    // Rejects invalid / path-traversal icon IDs strictly
     assert.deepEqual(iconManager.persistAppIcon(userDataDir, '../evil'), {
       ok: false,
       error: 'invalid_icon',
     });
     assert.equal(iconManager.resolveIconAssetPath(path.join(shellDir, 'dist'), '../main.cjs'), null);
 
-    // Resolves all 12 icons (including white-knight) strictly inside shell/dist
     for (const icon of APP_ICONS) {
       const resolved = iconManager.resolveIconAssetPath(path.join(shellDir, 'dist'), icon.id);
       assert.ok(resolved && fs.existsSync(resolved), `missing Windows icon asset for ${icon.id}`);
     }
 
-    // Corrupt app-icon.txt safely falls back to white-king
     fs.writeFileSync(path.join(userDataDir, 'app-icon.txt'), '../../etc/passwd\n', 'utf8');
     assert.equal(iconManager.readPersistedAppIcon(userDataDir), 'white-king');
   } finally {

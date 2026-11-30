@@ -11,13 +11,6 @@ interface EvalBarProps {
   isStabilizing?: boolean;
 }
 
-/**
- * Upgraded, high-stability vertical Stockfish Evaluation Bar.
- *
- * Uses GPU-composited `scaleY` transforms (zero layout reflow), subtle architectural
- * metallic/stone surfaces, advantage graduation ticks, forced-mate highlights,
- * and an on-hover precision telemetry readout.
- */
 export const EvalBar: React.FC<EvalBarProps> = React.memo(({
   score,
   orientation,
@@ -39,7 +32,6 @@ export const EvalBar: React.FC<EvalBarProps> = React.memo(({
   const showTopLabel = (!whiteAhead && orientation === 'w') || (whiteAhead && orientation === 'b');
   const showBottomLabel = (whiteAhead && orientation === 'w') || (!whiteAhead && orientation === 'b');
 
-  // Split boundary position in percentage from the top of the bar
   const splitTopPct = orientation === 'w' ? 100 - whiteBarPct : whiteBarPct;
 
   const advantageSummary = isMate
@@ -63,9 +55,7 @@ export const EvalBar: React.FC<EvalBarProps> = React.memo(({
       onBlur={() => setHovered(false)}
       tabIndex={0}
     >
-      {/* Inner clipped bar track */}
       <div className="relative w-full h-full rounded-[6px] overflow-hidden border border-white/15 shadow-[inset_0_1px_2px_rgba(0,0,0,0.45),0_8px_22px_rgba(0,0,0,0.3)] flex flex-col justify-between bg-gradient-to-b from-[#2F2E2B] via-[#242320] to-[#1A1917]">
-        {/* White advantage fill — GPU-composited scaleY with smooth stabilized easing */}
         <div
           className="absolute inset-0 will-change-transform anim-eval-fill motion-reduce:transition-none"
           style={{
@@ -78,10 +68,8 @@ export const EvalBar: React.FC<EvalBarProps> = React.memo(({
           }}
         />
 
-        {/* Subtle vertical specular rim on left edge for tactile architectural depth */}
         <div className="absolute inset-y-0 left-0 w-[2px] bg-white/15 pointer-events-none z-10" />
 
-        {/* Dynamic boundary seam line at exact White/Black split */}
         {whiteBarPct > 2 && whiteBarPct < 98 && (
           <div
             className={`absolute inset-x-0 h-[1.5px] z-10 pointer-events-none anim-eval-seam ${
@@ -95,20 +83,17 @@ export const EvalBar: React.FC<EvalBarProps> = React.memo(({
           />
         )}
 
-        {/* Precision Graduation Ticks (25%, 50% center equality notch, 75%) */}
         <div className="absolute inset-y-0 right-0 w-2 pointer-events-none z-10" aria-hidden="true">
           <span className="absolute top-[25%] right-0 w-1.5 h-[1px] bg-[#7D7C78]/60" />
           <span className="absolute top-1/2 -translate-y-1/2 right-0 w-full h-[2px] bg-[var(--app-accent)]/90 rounded-l-full shadow-xs" />
           <span className="absolute top-[75%] right-0 w-1.5 h-[1px] bg-[#7D7C78]/60" />
         </div>
 
-        {/* Center subtle hairline across full width */}
         <div
           className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1px] bg-[var(--app-accent)]/35 z-10 pointer-events-none"
           aria-hidden="true"
         />
 
-        {/* Top Score Readout */}
         <div className="relative z-20 pt-1.5 px-0.5 flex flex-col items-center">
           {showTopLabel && (
             <span
@@ -128,7 +113,6 @@ export const EvalBar: React.FC<EvalBarProps> = React.memo(({
           )}
         </div>
 
-        {/* Bottom Score Readout */}
         <div className="relative z-20 pb-1.5 px-0.5 flex flex-col items-center">
           {showBottomLabel && (
             <span
@@ -149,7 +133,6 @@ export const EvalBar: React.FC<EvalBarProps> = React.memo(({
         </div>
       </div>
 
-      {/* Hover / Focus Precision Tooltip */}
       {hovered && (
         <div
           role="tooltip"

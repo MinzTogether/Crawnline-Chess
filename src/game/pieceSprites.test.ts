@@ -20,6 +20,5 @@ test('default classic piece style references all 12 transparent PNG sprites on d
     }
   }
 
-  // Alternate vector Staunton Neo style remains available without spriteBasePath
   assert.equal(PIECE_STYLES['staunton-neo'].spriteBasePath, undefined);
 });

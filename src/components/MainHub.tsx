@@ -132,7 +132,6 @@ export const MainHub: React.FC<MainHubProps> = ({
   const activeLevel =
     STOCKFISH_LEVELS.find((l) => l.id === matchSettings.stockfishLevelId) ?? STOCKFISH_LEVELS[2];
 
-  // Profile aggregate metrics computed live from savedMatches
   const profileStats = useMemo(() => {
     let wins = 0;
     let draws = 0;
@@ -194,7 +193,6 @@ export const MainHub: React.FC<MainHubProps> = ({
 
   return (
     <div className="min-h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col">
-      {/* Top Brand & Profile Bar — visible on Phone Landscape, iPad, and PC; hidden strictly on Phone Portrait */}
       <header
         data-testid="hub-topbar"
         className="hub-topbar sticky top-0 z-30 flex items-center justify-between gap-3 px-4 md:px-5 h-14 shrink-0 bg-[var(--app-rail)] border-b border-[var(--app-border)]"
@@ -247,12 +245,10 @@ export const MainHub: React.FC<MainHubProps> = ({
       </header>
 
       <div className="hub-shell flex-1 w-full flex flex-col md:flex-row min-h-0">
-        {/* Left Vertical Chess.com-style Sidebar Rail (Tablet/Desktop/Landscape) — Strictly Home, Settings, Profile */}
         <aside
           aria-label="Main navigation"
           className="hub-rail hidden md:flex md:flex-col md:w-[208px] lg:w-[244px] shrink-0 bg-[var(--app-rail)] border-r border-[var(--app-border)] p-4 justify-between sticky top-14 h-[calc(100vh-3.5rem)]"
         >
-          {/* Navigation Links: Strictly Home, Settings, Profile */}
           <nav className="flex flex-col gap-1" aria-label="Primary sections">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -283,16 +279,13 @@ export const MainHub: React.FC<MainHubProps> = ({
           </nav>
         </aside>
 
-        {/* Main Content Area */}
         <main className="hub-main flex-1 min-w-0 pb-20 md:pb-8">
-        {/* ================= HOME VIEW (CHESS.COM-STYLE MODE LAUNCHER, NO BOARD) ================= */}
         {section === 'home' && (
           <div
             key="hub-home"
             className="hub-content-pad max-w-[1120px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6 anim-view-enter"
             data-testid="home-mode-hub"
           >
-            {/* Compact Player Header Row (Chess.com Home style) */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[var(--app-border)]">
               <div className="flex items-center gap-3.5 min-w-0">
                 <button
@@ -348,14 +341,12 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             </div>
 
-            {/* ================= HOME ROOT: SELECT MODE + HISTORY ONLY ================= */}
             {homeStep === 'root' && (
               <div
                 key="home-step-root"
                 className="hub-home-grid grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start anim-view-enter"
                 data-testid="home-root-view"
               >
-                {/* Left Column: Select Mode */}
                 <section
                   aria-label={t('selectMode')}
                   className="hub-home-left lg:col-span-7 flex flex-col gap-3"
@@ -520,7 +511,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                   </div>
                 </section>
 
-                {/* Right Column: Match History */}
                 <section
                   aria-label={t('recentMatches')}
                   style={{ '--stagger': 3 } as React.CSSProperties}
@@ -578,7 +568,6 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             )}
 
-            {/* ================= STEP: CHALLENGE STOCKFISH BOT -> ENGINE MATCH SETUP ================= */}
             {homeStep === 'stockfish-setup' && (
               <div
                 key="home-step-stockfish"
@@ -612,7 +601,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Stockfish Engine Strength */}
                   <StockfishStrengthSelector
                     levelId={matchSettings.stockfishLevelId}
                     testId="stockfish-strength-section"
@@ -625,7 +613,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }
                   />
 
-                  {/* Time Control */}
                   <TimeControlSelector
                     timeControlId={matchSettings.timeControlId}
                     onChange={(timeControlId) =>
@@ -633,7 +620,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }
                   />
 
-                  {/* Play As */}
                   <PlaySideSelector
                     playerSide={matchSettings.playerSide}
                     onChange={(playerSide) =>
@@ -662,7 +648,6 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             )}
 
-            {/* ================= STEP: PLAY WITH PERSON -> OFFLINE vs ONLINE (LOCKED) ================= */}
             {homeStep === 'person-select' && (
               <div
                 key="home-step-person-select"
@@ -689,7 +674,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Offline Mode (Unlocked) */}
                   <button
                     type="button"
                     data-testid="person-mode-offline"
@@ -723,7 +707,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   </button>
 
-                  {/* Online Mode (Locked) */}
                   <button
                     type="button"
                     disabled
@@ -759,7 +742,6 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             )}
 
-            {/* ================= STEP: PLAY WITH PERSON (OFFLINE) -> MATCH SETUP (NO STOCKFISH STRENGTH) ================= */}
             {homeStep === 'person-offline-setup' && (
               <div
                 key="home-step-person-offline-setup"
@@ -793,7 +775,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Time Control */}
                   <TimeControlSelector
                     timeControlId={matchSettings.timeControlId}
                     onChange={(timeControlId) =>
@@ -801,7 +782,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }
                   />
 
-                  {/* Play As */}
                   <PlaySideSelector
                     playerSide={matchSettings.playerSide}
                     onChange={(playerSide) =>
@@ -830,7 +810,6 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             )}
 
-            {/* ================= STEP: ANALYSIS & MATCH RATING SETUP ================= */}
             {homeStep === 'analysis-setup' && (
               <div
                 key="home-step-analysis"
@@ -904,7 +883,6 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             )}
 
-            {/* ================= STEP: CUSTOM POSITION SETUP (INTERACTIVE BOARD EDITOR) ================= */}
             {homeStep === 'custom-setup' && (
               <div
                 key="home-step-custom"
@@ -923,7 +901,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  {/* Left: Interactive Custom Board Position Editor */}
                   <div className="lg:col-span-7 bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-4 sm:p-5 shadow-sm">
                     <CustomBoardEditor
                       board={customBoard}
@@ -936,7 +913,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     />
                   </div>
 
-                  {/* Right: Match Settings for Custom Position */}
                   <div className="lg:col-span-5 bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-5 shadow-sm">
                     <div className="pb-4 border-b border-[var(--app-border)] flex items-center gap-3.5">
                       <div
@@ -953,7 +929,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                       </div>
                     </div>
 
-                    {/* Opponent Selector */}
                     <OpponentSelector
                       value={variantOpponent}
                       onChange={setVariantOpponent}
@@ -961,7 +936,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                       compact
                     />
 
-                    {/* Stockfish Strength (only when playing vs Stockfish Bot) */}
                     {variantOpponent === 'stockfish' && (
                       <StockfishStrengthSelector
                         levelId={matchSettings.stockfishLevelId}
@@ -972,7 +946,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                       />
                     )}
 
-                    {/* Time Control */}
                     <TimeControlSelector
                       timeControlId={matchSettings.timeControlId}
                       onChange={(timeControlId) =>
@@ -980,7 +953,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                       }
                     />
 
-                    {/* Play As */}
                     <PlaySideSelector
                       playerSide={matchSettings.playerSide}
                       onChange={(playerSide) =>
@@ -1013,7 +985,6 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             )}
 
-            {/* ================= STEP: RANDOM CHESS SETUP (CHAOS SHUFFLE) ================= */}
             {homeStep === 'random-setup' && (
               <div
                 key="home-step-random"
@@ -1047,7 +1018,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Random Chess Sub-Mode Selector: Random All vs Standard Random */}
                   <div>
                     <span className="block text-xs font-semibold text-[var(--app-text-muted)] mb-2">
                       {t('randomStyleHeading')}
@@ -1100,7 +1070,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Active Random Style Summary */}
                   <div className="p-3.5 rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border)]">
                     <div className="text-xs font-bold text-[var(--app-text)]">
                       {randomStyle === 'all' ? t('randomModeInfoTitle') : t('randomStandardInfoTitle')}
@@ -1110,14 +1079,12 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </p>
                   </div>
 
-                  {/* Opponent Selector */}
                   <OpponentSelector
                     value={variantOpponent}
                     onChange={setVariantOpponent}
                     testIdPrefix="random"
                   />
 
-                  {/* Stockfish Strength (when opponent is Stockfish Bot) */}
                   {variantOpponent === 'stockfish' && (
                     <StockfishStrengthSelector
                       levelId={matchSettings.stockfishLevelId}
@@ -1127,7 +1094,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     />
                   )}
 
-                  {/* Time Control */}
                   <TimeControlSelector
                     timeControlId={matchSettings.timeControlId}
                     onChange={(timeControlId) =>
@@ -1135,7 +1101,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }
                   />
 
-                  {/* Play As */}
                   <PlaySideSelector
                     playerSide={matchSettings.playerSide}
                     onChange={(playerSide) =>
@@ -1165,7 +1130,6 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             )}
 
-            {/* ================= STEP: CHESS960 (FISCHER RANDOM — CHESS.COM RULES) ================= */}
             {homeStep === 'chess960-setup' && (
               <div
                 key="home-step-chess960"
@@ -1199,7 +1163,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Chess.com Chess960 Rules Summary */}
                   <div className="p-3.5 rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border)]">
                     <div className="text-xs font-bold text-[var(--app-text)]">{t('chess960RulesTitle')}</div>
                     <p className="text-xs text-[var(--app-text-muted)] mt-1 leading-relaxed">
@@ -1210,7 +1173,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </p>
                   </div>
 
-                  {/* Chess960 Starting Position Mode + Live Back-Rank Preview */}
                   <div className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--app-text-muted)]">
@@ -1244,7 +1206,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                       </div>
                     </div>
 
-                    {/* Visual Back-Rank Preview Strip */}
                     <div className="p-3 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex flex-col gap-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1311,14 +1272,12 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Opponent Selector */}
                   <OpponentSelector
                     value={variantOpponent}
                     onChange={setVariantOpponent}
                     testIdPrefix="chess960"
                   />
 
-                  {/* Stockfish Strength */}
                   {variantOpponent === 'stockfish' && (
                     <StockfishStrengthSelector
                       levelId={matchSettings.stockfishLevelId}
@@ -1328,7 +1287,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     />
                   )}
 
-                  {/* Time Control */}
                   <TimeControlSelector
                     timeControlId={matchSettings.timeControlId}
                     onChange={(timeControlId) =>
@@ -1336,7 +1294,6 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }
                   />
 
-                  {/* Play As */}
                   <PlaySideSelector
                     playerSide={matchSettings.playerSide}
                     onChange={(playerSide) =>
@@ -1368,7 +1325,6 @@ export const MainHub: React.FC<MainHubProps> = ({
           </div>
         )}
 
-        {/* ================= SETTINGS VIEW (CATEGORIZED SUB-PAGES) ================= */}
         {section === 'settings' && (
           <SettingsSection
             subPage={settingsSubPage}
@@ -1378,7 +1334,6 @@ export const MainHub: React.FC<MainHubProps> = ({
           />
         )}
 
-        {/* ================= PROFILE VIEW ================= */}
         {section === 'profile' && (
           <ProfileSection
             profile={profile}
@@ -1393,7 +1348,6 @@ export const MainHub: React.FC<MainHubProps> = ({
         </main>
       </div>
 
-      {/* Mobile Portrait Bottom Navigation Bar — Strictly Home, Settings, Profile (<= 10% height) */}
       <nav
         aria-label="Mobile navigation"
         className="hub-mobile-bottomnav md:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--app-rail)] border-t border-[var(--app-border)] grid grid-cols-3 h-14"

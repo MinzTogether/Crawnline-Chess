@@ -29,14 +29,8 @@ declare global {
 }
 
 export interface ApplyAppIconOptions {
-  /**
-   * Runs synchronously BEFORE any native Android/Windows icon bridge is invoked
-   * so localStorage is guaranteed flushed prior to Android <activity-alias> toggles.
-   */
   persistBeforeNative?: () => void;
-  /** Optional browser favicon synchronizer. */
   syncFavicon?: (iconId: AppIconId) => void;
-  /** Explicit window-like target (used for deterministic unit testing). */
   win?: NativeAppIconWindowLike | null;
 }
 
@@ -51,32 +45,20 @@ function getDefaultWindow(): NativeAppIconWindowLike | null {
   return window;
 }
 
-/**
- * Synchronizes the chosen App Icon across Web favicon, Android APK (<activity-alias>),
- * and Windows Electron EXE (win.setIcon + userData/app-icon.txt).
- *
- * Guarantees:
- * 1. Validates/normalizes iconId via resolveAppIconId before touching native bridges.
- * 2. Executes `persistBeforeNative` synchronously BEFORE invoking Android's native bridge.
- * 3. Safely swallows bridge exceptions or rejected Promises so web/non-native runs never crash.
- */
 export function applyNativeAppIcon(
   rawIconId: unknown,
   options: ApplyAppIconOptions = {}
 ): AppIconSyncResult {
   const iconId = resolveAppIconId(rawIconId);
 
-  // Step 1: Flush localStorage synchronously BEFORE toggling Android <activity-alias>
   if (options.persistBeforeNative) {
     options.persistBeforeNative();
   }
 
-  // Step 2: Update web browser favicon immediately
   if (options.syncFavicon) {
     try {
       options.syncFavicon(iconId);
     } catch {
-      // Never block native icon update if favicon DOM mutation fails
     }
   }
 
@@ -84,18 +66,15 @@ export function applyNativeAppIcon(
   let androidInvoked = false;
   let electronInvoked = false;
 
-  // Step 3: Android APK bridge (native AppIconManager is idempotent on startup)
   const androidBridge = targetWindow?.CrownlineAndroidIcon;
   if (androidBridge && typeof androidBridge.setAppIcon === 'function') {
     try {
       androidBridge.setAppIcon(iconId);
       androidInvoked = true;
     } catch {
-      // Ignore native bridge faults cleanly
     }
   }
 
-  // Step 4: Windows Electron bridge (win.setIcon + userData/app-icon.txt)
   const electronBridge = targetWindow?.crownlineElectron;
   if (electronBridge && typeof electronBridge.setAppIcon === 'function') {
     try {
@@ -103,11 +82,9 @@ export function applyNativeAppIcon(
       electronInvoked = true;
       if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
         (maybePromise as Promise<unknown>).catch(() => {
-          // Swallow IPC rejection safely
         });
       }
     } catch {
-      // Ignore Electron bridge faults cleanly
     }
   }
 
@@ -118,10 +95,6 @@ export function applyNativeAppIcon(
   };
 }
 
-/**
- * Reads the currently persisted/active native app icon (Windows userData/app-icon.txt
- * or Android active <activity-alias>) when available. Returns null in regular browsers.
- */
 export async function readNativePersistedAppIcon(
   win?: NativeAppIconWindowLike | null
 ): Promise<AppIconId | null> {
@@ -136,7 +109,6 @@ export async function readNativePersistedAppIcon(
         return resolveAppIconId(raw.trim());
       }
     } catch {
-      // Ignore bridge error and fall through
     }
   }
 
@@ -148,7 +120,6 @@ export async function readNativePersistedAppIcon(
         return resolveAppIconId(raw.trim());
       }
     } catch {
-      // Ignore bridge error
     }
   }
 

@@ -20,10 +20,6 @@ export function getPieceSpriteUrl(
   return resolvePublicAssetUrl(`${palette.spriteBasePath}/${color}${type}.png`);
 }
 
-/**
- * High-contrast chess piece renderer: uses custom transparent PNG sprites for the default
- * classic piece set, and selectable vector Staunton SVG palettes for alternate piece styles.
- */
 export const ChessPiece: React.FC<ChessPieceProps> = React.memo(
   ({ type, color, pieceStyle = 'classic', className = 'w-full h-full' }) => {
     const palette = PIECE_STYLES[pieceStyle] ?? PIECE_STYLES.classic;

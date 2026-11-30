@@ -69,11 +69,6 @@ export function buildActivityAliasesXml(manifest = APP_ICON_MANIFEST) {
     .join('\n\n');
 }
 
-/**
- * Removes the MAIN/LAUNCHER intent-filter from .MainActivity and injects
- * the 12 <activity-alias> launcher entries right after </activity>.
- * Idempotent: strips any previously injected Crownline alias block first.
- */
 export function transformAndroidManifest(manifestXml, manifest = APP_ICON_MANIFEST) {
   const START_MARKER = '<!-- CROWNLINE_APP_ICON_ALIASES_START -->';
   const END_MARKER = '<!-- CROWNLINE_APP_ICON_ALIASES_END -->';
@@ -83,7 +78,6 @@ export function transformAndroidManifest(manifestXml, manifest = APP_ICON_MANIFE
     '\n'
   );
 
-  // Locate the MainActivity block and strip ONLY its MAIN+LAUNCHER intent-filter
   const mainActivityRe = /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>)([\s\S]*?)(<\/activity>)/;
   const match = updated.match(mainActivityRe);
   if (!match) {
@@ -108,12 +102,6 @@ export function transformAndroidManifest(manifestXml, manifest = APP_ICON_MANIFE
   return updated;
 }
 
-/**
- * Generates AppIconManager.java with:
- * - Strict 12-icon allowlist (unknown IDs safely rejected)
- * - Accurate idempotency check (handles COMPONENT_ENABLED_STATE_DEFAULT vs ENABLED/DISABLED)
- * - Safe transition order: enable target alias first (DONT_KILL_APP), then disable remaining aliases
- */
 export function generateAppIconManagerJava(appId, manifest = APP_ICON_MANIFEST) {
   if (!VALID_APP_ID_RE.test(appId)) {
     throw new Error(`Invalid Android applicationId: ${appId}`);
@@ -132,17 +120,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Manages Crownline Chess dynamic Android launcher icons via <activity-alias>.
- *
- * Guarantees:
- * 1. Strict allowlist of the 12 supported icon IDs.
- * 2. Idempotent on app startup: if the target alias is already effectively enabled
- *    and all other aliases are effectively disabled, PackageManager is not mutated
- *    (preventing launcher flicker or process/activity restarts).
- * 3. Safe switch order: enables the target alias FIRST with DONT_KILL_APP, then
- *    disables all other effectively-enabled aliases with DONT_KILL_APP.
- */
 public final class AppIconManager {
 
     public static final String DEFAULT_ICON_ID = "${DEFAULT_APP_ICON_ID}";
@@ -204,7 +181,6 @@ ${putLines}
         ComponentName targetComponent = new ComponentName(packageName, packageName + targetSuffix);
         boolean isDefaultTarget = DEFAULT_ICON_ID.equals(iconId);
 
-        // Idempotency check: skip PackageManager writes if state already matches.
         boolean alreadyMatches = isEffectivelyEnabled(pm, targetComponent, isDefaultTarget);
         if (alreadyMatches) {
             for (Map.Entry<String, String> entry : ALIAS_BY_ICON_ID.entrySet()) {
@@ -224,14 +200,12 @@ ${putLines}
             return true;
         }
 
-        // Step 1: Enable the desired alias FIRST so the launcher never sees zero active entries.
         pm.setComponentEnabledSetting(
             targetComponent,
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
             PackageManager.DONT_KILL_APP
         );
 
-        // Step 2: Disable all remaining aliases that are currently effectively enabled.
         for (Map.Entry<String, String> entry : ALIAS_BY_ICON_ID.entrySet()) {
             String otherId = entry.getKey();
             if (otherId.equals(iconId)) {
@@ -302,10 +276,6 @@ public class MainActivity extends BridgeActivity {
 `;
 }
 
-/**
- * Configures a generated Capacitor Android project with all 12 Crownline Chess
- * launcher icons, <activity-alias> declarations, and native JS bridge.
- */
 export function configureAndroidIcons({ androidDir, distDir, appId }) {
   if (!VALID_APP_ID_RE.test(appId)) {
     throw new Error(`Invalid Android applicationId: ${appId}`);
@@ -320,7 +290,6 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
   const mipmapAnydpiDir = resolveConfined(resDir, 'mipmap-anydpi-v26');
   const valuesDir = resolveConfined(resDir, 'values');
 
-  // 1. Clean Capacitor's stock ic_launcher* files so no placeholder blue icons remain
   for (const dirName of STOCK_MIPMAP_DIRS) {
     const dirPath = resolveConfined(resDir, dirName);
     if (!fs.existsSync(dirPath)) continue;
@@ -336,14 +305,12 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
   fs.mkdirSync(mipmapAnydpiDir, { recursive: true });
   fs.mkdirSync(valuesDir, { recursive: true });
 
-  // 2. Write shared adaptive icon background colors
   fs.writeFileSync(
     resolveConfined(valuesDir, 'crownline_icon_colors.xml'),
     buildIconColorsXml(),
     'utf8'
   );
 
-  // 3. Copy all 12 icon assets and create adaptive icon XMLs
   for (const entry of APP_ICON_MANIFEST) {
     const sourcePng = resolveConfined(resolvedDistDir, entry.imagePath);
     if (!fs.existsSync(sourcePng)) {
@@ -375,7 +342,6 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
     }
   }
 
-  // 4. Patch AndroidManifest.xml with 12 <activity-alias> entries
   const manifestPath = resolveConfined(appMainDir, 'AndroidManifest.xml');
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`AndroidManifest.xml not found at ${manifestPath}`);
@@ -384,7 +350,6 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
   const patchedManifest = transformAndroidManifest(originalManifest, APP_ICON_MANIFEST);
   fs.writeFileSync(manifestPath, patchedManifest, 'utf8');
 
-  // 5. Write AppIconManager.java and MainActivity.java
   const javaPackagePath = path.join('java', ...appId.split('.'));
   const javaDir = resolveConfined(appMainDir, javaPackagePath);
   fs.mkdirSync(javaDir, { recursive: true });
@@ -400,7 +365,6 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
     'utf8'
   );
 
-  // 6. Keep @JavascriptInterface methods safe if R8/ProGuard minification is ever enabled
   const proguardPath = resolveConfined(resolvedAndroidDir, path.join('app', 'proguard-rules.pro'));
   const keepRule = [
     '',

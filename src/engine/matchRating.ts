@@ -12,20 +12,16 @@ export type MatchResultString = '1-0' | '0-1' | '1/2-1/2' | '*';
 export type PlayerMatchOutcome = 'win' | 'loss' | 'draw';
 
 export interface EstimateGameEloOptions {
-  /** Number of analyzed moves played by this side (prevents absurd GM ratings on 1-2 move samples). */
   moveCount?: number;
-  /** Match outcome for this side to keep Estimated Game Elo consistent with decisive results. */
   outcome?: PlayerMatchOutcome | null;
 }
 
 export interface MatchRatingOptions {
-  /** Optional game result string ('1-0', '0-1', '1/2-1/2', '*') for outcome-consistent rating & summary. */
   result?: MatchResultString;
 }
 
 export interface PlayerMatchStats {
   accuracy: number | null;
-  /** Single-game Estimated Game Elo (NOT an official FIDE/platform rating). Range: 400..2900. */
   estimatedElo: number | null;
   grade: 'S' | 'A' | 'B' | 'C' | 'D' | '—';
   counts: Record<MoveClassification, number>;
@@ -42,7 +38,7 @@ export interface KeyMoment {
   san: string;
   classification: MoveClassification;
   bestMoveUci?: string;
-  swing: number; // win-probability swing magnitude
+  swing: number;
   headline: string;
 }
 
@@ -104,11 +100,6 @@ function resolveSideOutcome(result: MatchResultString, color: Color): PlayerMatc
   return null;
 }
 
-/**
- * Estimates a Chess.com-style single-game Performance Rating (Estimated Game Elo, NOT an official rating)
- * from CAPS accuracy, move classification counts, sample size, and optional game outcome.
- * Range: 400 to 2900 Elo.
- */
 export function estimateGameElo(
   accuracy: number | null,
   counts: Partial<Record<MoveClassification, number>> | null | undefined,
@@ -131,8 +122,6 @@ export function estimateGameElo(
 
   const clampedAccuracy = Math.max(0, Math.min(100, accuracy));
 
-  // Base curve mapped closely to Chess.com Game Review Elo expectations
-  // 50% -> ~750, 70% -> ~1300, 80% -> ~1700, 88% -> ~2050, 95% -> ~2480, 99% -> ~2800
   let elo: number;
   if (clampedAccuracy >= 95) {
     elo = 2450 + (clampedAccuracy - 95) * 90;
@@ -144,7 +133,6 @@ export function estimateGameElo(
     elo = 400 + Math.max(0, clampedAccuracy - 25) * 19.5;
   }
 
-  // Slight adjustment for blunders vs great/brilliant moves, bounded so extreme/long counts stay consistent with accuracy
   const rawAdjustment =
     (safeCounts.great + safeCounts.brilliant) * 40 -
     safeCounts.blunder * 75 -
@@ -152,8 +140,6 @@ export function estimateGameElo(
   const boundedAdjustment = Math.max(-300, Math.min(200, rawAdjustment));
   elo += boundedAdjustment;
 
-  // Sample-size confidence moderation: full strength at >= 8 moves; shrinks tiny 1-7 move samples
-  // or book-only openings gently toward neutral baseline so 1-2 book moves cannot claim 2900 GM Elo.
   let confidence = 1;
   if (sampleMoves > 0) {
     confidence = Math.min(1, sampleMoves / MIN_FULL_CONFIDENCE_MOVES);
@@ -166,7 +152,6 @@ export function estimateGameElo(
     }
   }
 
-  // Keep Estimated Game Elo gently consistent with decisive outcomes without overriding strong accuracy gaps
   const outcome = options?.outcome ?? null;
   if (outcome === 'win') {
     elo += 50 * confidence;
@@ -239,9 +224,6 @@ function buildPlayerStats(
   };
 }
 
-/**
- * Generates a full Chess.com-style Match Rating report from analyzed moves.
- */
 export function buildMatchRatingReport(
   moves: MoveRecord[],
   options?: MatchRatingOptions
@@ -255,7 +237,6 @@ export function buildMatchRatingReport(
   const white = buildPlayerStats(safeMoves, 'w', resolveSideOutcome(resolvedResult, 'w'));
   const black = buildPlayerStats(safeMoves, 'b', resolveSideOutcome(resolvedResult, 'b'));
 
-  // Identify up to 5 Key Turning Points (blunders, mistakes, great/brilliant moves)
   const keyMoments: KeyMoment[] = [];
   for (let i = 0; i < safeMoves.length; i++) {
     const m = safeMoves[i];
@@ -299,7 +280,6 @@ export function buildMatchRatingReport(
     }
   }
 
-  // Sort by biggest swing first and keep top 5
   keyMoments.sort((a, b) => b.swing - a.swing);
   const topMoments = keyMoments.slice(0, 5);
 

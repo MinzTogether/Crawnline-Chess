@@ -76,7 +76,7 @@ interface ChessBoardProps {
 
 function squareToBoardCoords(sq: Square, orientation: Color): { x: number; y: number } {
   const fileIdx = FILES.indexOf(sq[0] as (typeof FILES)[number]);
-  const rankNum = parseInt(sq[1], 10); // 1..8
+  const rankNum = parseInt(sq[1], 10);
   const col = orientation === 'w' ? fileIdx : 7 - fileIdx;
   const row = orientation === 'w' ? 8 - rankNum : rankNum - 1;
   return { x: col * 100 + 50, y: row * 100 + 50 };
@@ -108,7 +108,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
   const fenPlacement = useMemo(() => fen.split(' ')[0], [fen]);
 
-  // Compute rich move animation geometry: primary glide, motion trail, castling rook sync, capture ghost & knockback
   const moveAnim = useMemo(
     () =>
       computeMoveAnimation({
@@ -124,12 +123,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   const [draggingFrom, setDraggingFrom] = useState<Square | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square; color: Color } | null>(null);
 
-  // Refs for zero-rerender, GPU-composited piece dragging
   const dragGhostRef = useRef<HTMLDivElement>(null);
   const boardRectRef = useRef<DOMRect | null>(null);
   const dragCoordsRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // User right-click annotations (like Chess.com!)
   const [userArrows, setUserArrows] = useState<BoardArrow[]>([]);
   const [markedSquares, setMarkedSquares] = useState<Set<Square>>(new Set());
   const rightDragStartRef = useRef<Square | null>(null);
@@ -140,7 +137,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     [fen, allowCastling]
   );
 
-  // Reset transient selection, drag, promotion, and annotation state whenever the board position changes
   useEffect(() => {
     setSelectedSquare(null);
     setDraggingFrom(null);
@@ -152,7 +148,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     suppressNextClickRef.current = false;
   }, [effectiveFen]);
 
-  // Clear active drag, selection, or promotion modal if the board becomes non-interactive (pause/timeout/gameover)
   useEffect(() => {
     if (!interactive) {
       setSelectedSquare(null);
@@ -172,7 +167,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   const turn = chess.turn();
   const inCheck = chess.inCheck();
 
-  // Single-pass piece lookup table per position (avoids 64x chess.get() calls per render)
   const boardPieceMap = useMemo(() => {
     const map = new Map<Square, { type: PieceSymbol; color: Color }>();
     const board = chess.board();
@@ -187,7 +181,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     return map;
   }, [chess]);
 
-  // Locate king square if in check
   const checkedKingSquare = useMemo<Square | null>(() => {
     if (!inCheck) return null;
     for (const [sq, piece] of boardPieceMap) {
@@ -198,7 +191,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     return null;
   }, [boardPieceMap, inCheck, turn]);
 
-  // Resolve Checkmate & Dead/Defeated King animation state (works across live games, Chess960, & review/history)
   const outcomeAnim = useMemo(
     () =>
       resolveBoardOutcomeAnimation({
@@ -211,7 +203,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     [chess, effectiveFen, orientation, lastMove, boardOutcome]
   );
 
-  // Compute legal destinations for the selected or dragged piece
   const activeSource = draggingFrom ?? selectedSquare;
   const legalTargets = useMemo(() => {
     const map = new Map<Square, { isCapture: boolean; isPromotion: boolean; isCastle?: boolean }>();
@@ -303,7 +294,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     }
     if (pendingPromotion) return;
 
-    // Clear right-click highlights on normal left click
     if (userArrows.length > 0 || markedSquares.size > 0) {
       setUserArrows([]);
       setMarkedSquares(new Set());
@@ -329,8 +319,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     }
     if (e.button !== 0 || pendingPromotion) return;
 
-    // When the King is already selected and the user clicks their own Rook to castle in Chess960,
-    // let handleSquareClick execute castling without initiating a rook drag.
     if (selectedSquare && legalTargets.get(sq)?.isCastle) {
       return;
     }
@@ -405,7 +393,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
   return (
     <div className="flex items-stretch gap-2.5 w-full select-none">
-      {/* Upgraded & Stabilized Vertical Stockfish Evaluation Bar */}
       {showEvalBar && (
         <EvalBar
           score={evalScore}
@@ -415,7 +402,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
         />
       )}
 
-      {/* Main 8x8 Chessboard Container */}
       <div
         ref={boardRef}
         data-testid="chess-board"
@@ -483,7 +469,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                   className="relative w-full h-full p-0 border-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80 flex items-center justify-center cursor-pointer"
                   style={{ backgroundColor: bg }}
                 >
-                  {/* Right-click tactical square highlight */}
                   {isMarked && (
                     <span
                       className="absolute inset-0 pointer-events-none"
@@ -491,7 +476,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* King in check radial glow (superseded by KO spotlight when checkmated) */}
                   {isCheckedKing && !isDefeatedKing && (
                     <span
                       className="absolute inset-0 pointer-events-none anim-check-pulse"
@@ -502,7 +486,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* Defeated / Dead King crimson KO radial spotlight */}
                   {isDefeatedKing && outcomeAnim && (
                     <span
                       key={`ko-glow-${outcomeAnim.key}`}
@@ -517,7 +500,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* Victorious King subtle golden crown aura */}
                   {isWinnerKing && outcomeAnim && (
                     <span
                       key={`win-glow-${outcomeAnim.key}`}
@@ -530,7 +512,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* Rank coordinate (left edge) */}
                   {showCoordinates && colIdx === 0 && (
                     <span
                       className="absolute top-[3px] left-[4px] text-[10px] sm:text-[11px] font-bold leading-none pointer-events-none font-mono"
@@ -540,7 +521,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     </span>
                   )}
 
-                  {/* File coordinate (bottom edge) */}
                   {showCoordinates && rowIdx === 7 && (
                     <span
                       className="absolute bottom-[3px] right-[4px] text-[10px] sm:text-[11px] font-bold leading-none pointer-events-none font-mono"
@@ -550,7 +530,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     </span>
                   )}
 
-                  {/* Legal move dot, capture ring, or Chess960 castling ring */}
                   {showLegalMoves && targetMeta && (
                     <span
                       data-castle-target={targetMeta.isCastle ? 'true' : undefined}
@@ -564,7 +543,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* Landing settle pulse on destination square */}
                   {isLastTo && moveAnim && (
                     <span
                       key={`ripple-${moveAnim.key}`}
@@ -579,7 +557,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* Promotion crown burst halo */}
                   {isLastTo && moveAnim?.isPromotion && (
                     <span
                       key={`promo-ring-${moveAnim.key}`}
@@ -588,7 +565,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* Capture VFX: Ghost piece + Shockwave ring + Shatter shards (all CSS-channel controlled) */}
                   {moveAnim?.capturedGhost && moveAnim.capturedGhost.square === sq && (
                     <React.Fragment key={`capture-vfx-${moveAnim.key}`}>
                       <div
@@ -629,7 +605,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     </React.Fragment>
                   )}
 
-                  {/* Checkmate Shockwave Rings & Radiating Sparks on the Defeated King's square */}
                   {isDefeatedKing && outcomeAnim?.kind === 'checkmate' && (
                     <React.Fragment key={`mate-vfx-${outcomeAnim.key}`}>
                       <span
@@ -661,7 +636,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     </React.Fragment>
                   )}
 
-                  {/* Chess Piece SVG with upgraded movement styles, castling sync, and Dead King topple */}
                   {piece && draggingFrom !== sq && (() => {
                     const isPrimaryAnimated = Boolean(isLastTo && moveAnim);
                     const isRookAnimated = Boolean(
@@ -717,7 +691,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     );
                   })()}
 
-                  {/* Defeated King '#' / Surrender Marker Badge */}
                   {isDefeatedKing && outcomeAnim && (
                     <span
                       key={`dead-badge-${outcomeAnim.key}`}
@@ -729,7 +702,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     </span>
                   )}
 
-                  {/* Victorious King Golden Crown Badge */}
                   {isWinnerKing && outcomeAnim && (
                     <span
                       key={`win-badge-${outcomeAnim.key}`}
@@ -743,7 +715,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     </span>
                   )}
 
-                  {/* Chess.com-style move evaluation badge on destination square */}
                   {moveClassification && (
                     <MoveBadge
                       key={`badge-${sq}-${moveClassification}-${fenPlacement}`}
@@ -758,7 +729,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           )}
         </div>
 
-        {/* SVG Move Path Trail Overlay (tapered luminous motion streak behind gliding piece) */}
         {moveAnim && moveAnim.trail.length > 0 && (
           <svg
             key={`trail-${moveAnim.key}`}
@@ -810,7 +780,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           </svg>
         )}
 
-        {/* SVG Arrow Overlay (Stockfish Best Move + Threat + User Right-Click Arrows) */}
         {allArrows.length > 0 && (
           <svg
             viewBox="0 0 800 800"
@@ -827,7 +796,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
               const ux = dx / len;
               const uy = dy / len;
-              // Shorten shaft slightly so arrowhead lands cleanly at target center
               const headLen = 30;
               const headWidth = 22;
               const shaftStartOffset = 18;
@@ -836,7 +804,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
               const ex = end.x - ux * headLen;
               const ey = end.y - uy * headLen;
 
-              // Perpendicular unit vector
               const px = -uy;
               const py = ux;
 
@@ -865,7 +832,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           </svg>
         )}
 
-        {/* Dragged Piece Ghost (GPU-composited direct transform for 0 React re-renders during drag) */}
         {draggedPiece && (
           <div
             ref={dragGhostRef}
@@ -878,7 +844,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           </div>
         )}
 
-        {/* Sleek On-Board Checkmate Callout Ribbon (brief dramatic sweep, pointer-events-none) */}
         {outcomeAnim?.kind === 'checkmate' && (
           <div
             key={`mate-banner-${outcomeAnim.key}`}
@@ -896,7 +861,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           </div>
         )}
 
-        {/* Pawn Promotion Dialog */}
         {pendingPromotion && (
           <div className="absolute inset-0 z-40 bg-black/55 flex items-center justify-center p-4 anim-backdrop-enter">
             <div

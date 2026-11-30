@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Send GitHub repository events to a Discord webhook.
-
-Standard library only (Python 3.8+). Designed to run inside GitHub Actions.
-"""
 
 from __future__ import annotations
 
@@ -23,10 +19,8 @@ BOT_NAME = "Crawnline Chess Notifier"
 OWN_WORKFLOW_NAME = "Crawn Discord Monitor"
 RELEASES_URL = "https://github.com/MinzTogether/Crawnline-Chess/releases"
 
-# Discord embed limits are: title 256, description 4096, field name 256,
-# field value 1024, 25 fields and 6000 characters in total. We stay below them.
 EMBED_TOTAL_LIMIT = 5800
-MAX_FIELDS = 24  # Reserve the 25th Discord field for the Releases link.
+MAX_FIELDS = 24
 FIELD_NAME_LIMIT = 250
 FIELD_VALUE_LIMIT = 1000
 DESCRIPTION_LIMIT = 1800
@@ -81,12 +75,7 @@ EVENT_COLORS = {
     "deployment_status": BLUE,
 }
 
-# --------------------------------------------------------------------------
-# Redaction (best effort - never a substitute for keeping secrets out of git)
-# --------------------------------------------------------------------------
-
 _SECRET_RULES = [
-    # PEM private keys: remove the whole block, even if the END line was cut off.
     (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?"
                 r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)", re.S),
      "[REDACTED PRIVATE KEY]"),
@@ -108,7 +97,6 @@ _SECRET_RULES = [
     (re.compile(r"\bnpm_[A-Za-z0-9]{36}\b"), "[REDACTED]"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), "[REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "[REDACTED JWT]"),
-    # key: value, key=value, "key": "value" (values may be quoted).
     (re.compile(
         r"(?i)\b([\w.-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|"
         r"access[_-]?key|private[_-]?key)[\w.-]*)([\"']?\s*[:=]\s*)"
@@ -119,20 +107,13 @@ _SECRET_RULES = [
 
 def redact(value):
     value = str(value)
-    # Strip terminal control sequences and non-printing controls before embedding.
     value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
     value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", value)
     for pattern, replacement in _SECRET_RULES:
         value = pattern.sub(replacement, value)
     return value
 
-
-# --------------------------------------------------------------------------
-# Small helpers
-# --------------------------------------------------------------------------
-
 def dig(data, *keys, default=None):
-    """Safe nested lookup that tolerates missing keys and JSON nulls."""
     for key in keys:
         if not isinstance(data, dict):
             return default
@@ -141,45 +122,35 @@ def dig(data, *keys, default=None):
             return default
     return data
 
-
 def clip(value, limit, suffix="…"):
     text = "" if value is None else str(value)
     if len(text) <= limit:
         return text
     return text[: max(limit - len(suffix), 0)] + suffix
 
-
 def safe_text(value, limit):
-    """Redact first, then clip, so a secret is never cut in half and leaked."""
     return clip(redact(value), limit)
-
 
 def escape_md(value):
     return re.sub(r"([\\`*_~|>\[\]()])", r"\\\1", str(value))
-
 
 def fence(text, lang=""):
     text = str(text).replace("```", "`\u200b``")
     return f"```{lang}\n{text}\n```"
 
-
 def first_line(value):
     return (str(value or "").strip().splitlines() or [""])[0]
-
 
 def short_sha(sha):
     return (sha or "")[:7]
 
-
 def is_zero_sha(sha):
     return not sha or set(sha) == {"0"}
-
 
 def safe_url(url, fallback=None):
     if isinstance(url, str) and len(url) <= 2000 and re.match(r"^https?://\S+$", url):
         return url
     return fallback
-
 
 def describe_ref(ref):
     ref = ref or ""
@@ -188,7 +159,6 @@ def describe_ref(ref):
     if ref.startswith("refs/tags/"):
         return ref[len("refs/tags/"):], "tag"
     return ref, "ref"
-
 
 def conclusion_color(value):
     value = (value or "").lower()
@@ -202,24 +172,15 @@ def conclusion_color(value):
         return YELLOW
     return None
 
-
 def names(items, key="name"):
     return ", ".join(str(i.get(key)) for i in (items or []) if isinstance(i, dict) and i.get(key))
-
-
-# --------------------------------------------------------------------------
-# Git helpers (push events)
-# --------------------------------------------------------------------------
 
 class GitError(RuntimeError):
     pass
 
-
 Change = collections.namedtuple("Change", "kind path old_path")
 
-
 def git(*args):
-    # core.quotepath=false keeps non-ASCII file names readable and usable as pathspecs.
     proc = subprocess.run(
         ["git", "-c", "core.quotepath=false", *args],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
@@ -228,7 +189,6 @@ def git(*args):
         raise GitError(proc.stderr.strip() or f"git {args[0]} failed")
     return proc.stdout
 
-
 def commit_exists(sha):
     try:
         git("cat-file", "-e", f"{sha}^{{commit}}")
@@ -236,13 +196,7 @@ def commit_exists(sha):
     except GitError:
         return False
 
-
 def resolve_range(event):
-    """Return (mode, base, after).
-
-    mode "range": compare base..after; "root": show the tip commit on its own;
-    "none": the ref points at an already-known commit (nothing new).
-    """
     before = event.get("before") or ""
     after = event.get("after") or os.getenv("GITHUB_SHA", "")
     after = git("rev-parse", f"{after}^{{commit}}").strip()
@@ -252,7 +206,6 @@ def resolve_range(event):
             raise GitError("previous commit is no longer available (force push?)")
         return "range", before, after
 
-    # New branch or tag: compare against the default branch, not just the tip commit.
     default_branch = dig(event, "repository", "default_branch")
     if default_branch and event.get("ref") != f"refs/heads/{default_branch}":
         try:
@@ -262,7 +215,6 @@ def resolve_range(event):
         if base:
             return ("none", base, after) if base == after else ("range", base, after)
     return "root", "", after
-
 
 def parse_name_status(output):
     tokens = output.split("\0")
@@ -285,7 +237,6 @@ def parse_name_status(output):
             i += 1
     return changes
 
-
 def list_changes(mode, base, after):
     if mode == "none":
         return []
@@ -297,9 +248,7 @@ def list_changes(mode, base, after):
                   "--name-status", "-z", "-r", "-M", after)
     return parse_name_status(out)
 
-
 def file_change_groups(changes):
-    """Group Git name-status changes into the three labels used in Discord."""
     groups = {"ADDED": [], "MODIFIED": [], "DELETED": []}
     for change in changes:
         kind = (change.kind or "").upper()[:1]
@@ -313,22 +262,17 @@ def file_change_groups(changes):
             label = "MODIFIED"
             path = f"{change.old_path} → {change.path}" if change.old_path else change.path
         else:
-            # Modified, type-changed, unmerged and other non-add/delete states
-            # are presented in the simpler user-facing MODIFIED category.
             label = "MODIFIED"
             path = change.path
         if path:
             groups[label].append(path)
     return groups
 
-
 def format_file_list(paths):
-    """Format file names only and report overflow without showing source code."""
     lines = []
     for path in paths:
         cleaned = safe_text(path, MAX_FILE_PATH_LENGTH)
         cleaned = cleaned.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
-        # Keep each path readable even if the filename itself contains a backtick.
         cleaned = cleaned.replace("`", "`\u200b")
         line = f"• `{cleaned}`"
         candidate = "\n".join(lines + [line])
@@ -340,11 +284,6 @@ def format_file_list(paths):
     if omitted:
         lines.append(f"… and {omitted} more file(s); open the comparison link above.")
     return "\n".join(lines) or "—"
-
-
-# --------------------------------------------------------------------------
-# Notification model
-# --------------------------------------------------------------------------
 
 class Notification:
     def __init__(self, event_name, event, env):
@@ -378,9 +317,7 @@ class Notification:
             "inline": bool(inline),
         })
 
-
 HANDLERS = {}
-
 
 def handles(*event_names):
     def decorator(func):
@@ -389,11 +326,6 @@ def handles(*event_names):
         return func
     return decorator
 
-
-# --------------------------------------------------------------------------
-# Event handlers
-# --------------------------------------------------------------------------
-
 @handles("push")
 def handle_push(n, event):
     ref_name, ref_kind = describe_ref(event.get("ref"))
@@ -401,7 +333,6 @@ def handle_push(n, event):
     n.line("Branch / Tag", f"`{ref_name}` ({ref_kind})")
 
     if event.get("created"):
-        # GitHub also fires a dedicated create event for a newly created ref.
         n.link = safe_url(dig(event, "head_commit", "url"), n.repo_url)
         n.add("File Changes", "No file list for a newly created reference.")
         return
@@ -411,8 +342,6 @@ def handle_push(n, event):
         return
 
     if event.get("ref") == "refs/heads/main":
-        # skip_reason() permits this event only when the complete build job
-        # result is success, so do not construct failure/cancelled cards here.
         build_result = (n.env.get("CRAWN_BUILD_RESULT") or "").lower()
         if build_result == "success":
             n.color = GREEN
@@ -449,7 +378,6 @@ def handle_push(n, event):
     if not any_changes:
         n.add("File Changes", "No file changes detected.")
 
-
 @handles("create", "delete")
 def handle_create_delete(n, event):
     ref, kind = event.get("ref"), event.get("ref_type")
@@ -459,7 +387,6 @@ def handle_create_delete(n, event):
     if n.event_name == "create" and ref:
         quoted = urllib.parse.quote(ref, safe="/")
         n.link = f"{n.repo_url}/releases/tag/{quoted}" if kind == "tag" else f"{n.repo_url}/tree/{quoted}"
-
 
 @handles("pull_request")
 def handle_pull_request(n, event):
@@ -493,7 +420,6 @@ def handle_pull_request(n, event):
     n.color = {"merged": PURPLE, "draft": GREY}.get(state) or (
         GREEN if state == "open" else RED if state == "closed" else BLURPLE)
 
-
 @handles("pull_request_review")
 def handle_pull_request_review(n, event):
     review = event.get("review") or {}
@@ -508,7 +434,6 @@ def handle_pull_request_review(n, event):
     n.color = {"approved": GREEN, "changes_requested": RED, "dismissed": GREY,
                "commented": BLUE}.get(state, BLURPLE)
 
-
 @handles("pull_request_review_comment")
 def handle_pull_request_review_comment(n, event):
     comment = event.get("comment") or {}
@@ -520,7 +445,6 @@ def handle_pull_request_review_comment(n, event):
     n.add("Line", line, inline=True)
     n.add("Review Comment", comment.get("body"), limit=800)
     n.link = comment.get("html_url") or pr.get("html_url")
-
 
 @handles("issues")
 def handle_issues(n, event):
@@ -537,7 +461,6 @@ def handle_issues(n, event):
     n.link = issue.get("html_url")
     n.color = {"opened": GREEN, "reopened": GREEN, "closed": RED, "deleted": RED}.get(n.action, BLUE)
 
-
 @handles("issue_comment")
 def handle_issue_comment(n, event):
     issue, comment = event.get("issue") or {}, event.get("comment") or {}
@@ -546,7 +469,6 @@ def handle_issue_comment(n, event):
     n.add("Comment", comment.get("body"), limit=900)
     n.add("Comment Author", dig(comment, "user", "login"))
     n.link = comment.get("html_url") or issue.get("html_url")
-
 
 @handles("discussion")
 def handle_discussion(n, event):
@@ -560,7 +482,6 @@ def handle_discussion(n, event):
         n.add("Description", item.get("body"), limit=500)
     n.link = item.get("html_url")
 
-
 @handles("discussion_comment")
 def handle_discussion_comment(n, event):
     discussion, comment = event.get("discussion") or {}, event.get("comment") or {}
@@ -568,7 +489,6 @@ def handle_discussion_comment(n, event):
     n.add("Comment", comment.get("body"), limit=900)
     n.add("Comment Author", dig(comment, "user", "login"))
     n.link = comment.get("html_url") or discussion.get("html_url")
-
 
 @handles("release")
 def handle_release(n, event):
@@ -582,7 +502,6 @@ def handle_release(n, event):
     n.link = release.get("html_url")
     n.color = RED if n.action == "deleted" else GOLD
 
-
 @handles("fork")
 def handle_fork(n, event):
     forkee = event.get("forkee") or {}
@@ -590,11 +509,9 @@ def handle_fork(n, event):
     n.add("Total Forks", dig(event, "repository", "forks_count"), inline=True)
     n.link = forkee.get("html_url")
 
-
 @handles("watch")
 def handle_watch(n, event):
     n.add("Total Stars", dig(event, "repository", "stargazers_count"), inline=True)
-
 
 @handles("workflow_run")
 def handle_workflow_run(n, event):
@@ -608,7 +525,6 @@ def handle_workflow_run(n, event):
     n.link = run.get("html_url")
     n.color = conclusion_color(run.get("conclusion"))
 
-
 @handles("workflow_dispatch")
 def handle_workflow_dispatch(n, event):
     n.add("Branch", describe_ref(event.get("ref"))[0], inline=True)
@@ -616,7 +532,6 @@ def handle_workflow_dispatch(n, event):
     if inputs:
         n.add("Inputs", fence("\n".join(f"{k}: {v}" for k, v in inputs.items())))
     n.link = n.run_url
-
 
 @handles("repository_dispatch")
 def handle_repository_dispatch(n, event):
@@ -627,7 +542,6 @@ def handle_repository_dispatch(n, event):
         n.add("Client Payload", fence(clip(json.dumps(payload, indent=2, ensure_ascii=False), 600), "json"))
     n.link = n.run_url
 
-
 @handles("member")
 def handle_member(n, event):
     member = event.get("member") or {}
@@ -636,12 +550,10 @@ def handle_member(n, event):
     n.link = member.get("html_url")
     n.color = RED if n.action == "deleted" else GREEN if n.action == "added" else None
 
-
 @handles("public")
 def handle_public(n, event):
     n.add("Visibility", dig(event, "repository", "visibility") or "public", inline=True)
     n.color = GOLD
-
 
 @handles("milestone")
 def handle_milestone(n, event):
@@ -653,7 +565,6 @@ def handle_milestone(n, event):
     n.add("Description", item.get("description"), limit=400)
     n.link = item.get("html_url")
 
-
 @handles("label")
 def handle_label(n, event):
     label = event.get("label") or {}
@@ -661,7 +572,6 @@ def handle_label(n, event):
     n.add("Color", f"#{label.get('color')}" if label.get("color") else None, inline=True)
     n.add("Description", label.get("description"), limit=300)
     n.link = f"{n.repo_url}/labels"
-
 
 @handles("deployment")
 def handle_deployment(n, event):
@@ -673,7 +583,6 @@ def handle_deployment(n, event):
     n.add("Description", item.get("description"), limit=300)
     n.link = f"{n.repo_url}/deployments"
 
-
 @handles("deployment_status")
 def handle_deployment_status(n, event):
     status = event.get("deployment_status") or {}
@@ -682,7 +591,6 @@ def handle_deployment_status(n, event):
     n.add("Description", status.get("description"), limit=300)
     n.link = status.get("target_url") or status.get("log_url") or f"{n.repo_url}/deployments"
     n.color = conclusion_color(status.get("state"))
-
 
 @handles("status")
 def handle_status(n, event):
@@ -693,7 +601,6 @@ def handle_status(n, event):
     n.add("Description", event.get("description"), limit=300)
     n.link = event.get("target_url") or f"{n.repo_url}/commit/{event.get('sha', '')}"
     n.color = conclusion_color(event.get("state"))
-
 
 @handles("check_run")
 def handle_check_run(n, event):
@@ -706,7 +613,6 @@ def handle_check_run(n, event):
     n.link = run.get("html_url")
     n.color = conclusion_color(run.get("conclusion"))
 
-
 @handles("check_suite")
 def handle_check_suite(n, event):
     suite = event.get("check_suite") or {}
@@ -717,39 +623,27 @@ def handle_check_suite(n, event):
     n.link = f"{n.repo_url}/commit/{suite.get('head_sha')}/checks" if suite.get("head_sha") else None
     n.color = conclusion_color(suite.get("conclusion"))
 
-
 @handles("branch_protection_rule")
 def handle_branch_protection_rule(n, event):
     rule = event.get("rule") or {}
     n.add("Rule", rule.get("name") or "Branch protection rule")
     n.add("Enforcement", rule.get("enforcement"), inline=True)
-    # Keep the message focused; do not dump the full policy object.
     checks = (rule.get("required_status_checks") or {}).get("contexts") or []
     n.add("Required Status Checks", ", ".join(str(item) for item in checks if item))
     n.link = f"{n.repo_url}/settings/branches"
     n.color = RED if n.action == "deleted" else GREEN
-
 
 def handle_generic(n, event):
     for key in ("ref", "ref_type", "title", "number", "state", "conclusion"):
         if event.get(key) is not None:
             n.add(key.replace("_", " ").title(), event[key])
 
-
-# --------------------------------------------------------------------------
-# Payload assembly
-# --------------------------------------------------------------------------
-
 def skip_reason(event_name, event, env):
-    """Avoid duplicate notifications for refs and workflow completions."""
     if event_name == "push":
         if event.get("deleted"):
             return "Skipping push deletion: the delete event reports this ref change."
         if event.get("created"):
             return "Skipping initial ref push: the create event reports this ref change."
-        # Defense in depth: a main push must never notify unless the complete
-        # validation/build job has succeeded. The workflow condition enforces
-        # this too, so a failed/cancelled/skipped build never starts this job.
         if event.get("ref") == "refs/heads/main":
             build_result = (env.get("CRAWN_BUILD_RESULT") or "").lower()
             if build_result != "success":
@@ -762,8 +656,6 @@ def skip_reason(event_name, event, env):
         own = env.get("GITHUB_WORKFLOW") or OWN_WORKFLOW_NAME
         if run.get("name") in (own, OWN_WORKFLOW_NAME):
             return "Skipping this monitor's own workflow run."
-        # Build & Release is success-only: its dedicated card announces a release
-        # on success, while failure/cancellation is intentionally silent.
         if run.get("name") == "Build & Release":
             if run.get("conclusion") == "success":
                 return "Successful Build & Release is handled by the dedicated release notification."
@@ -779,7 +671,6 @@ def skip_reason(event_name, event, env):
             return "Skipping PR synchronize: the push event already reports these commits."
     return None
 
-
 def build_payload(event_name, event, env):
     event_name = EVENT_ALIASES.get(event_name, event_name)
     n = Notification(event_name, event, env)
@@ -789,7 +680,6 @@ def build_payload(event_name, event, env):
     n.line("Action", f"`{n.action}`" if n.action else None)
     HANDLERS.get(event_name, handle_generic)(n, event)
 
-    # Always keep the Releases link as the final field in every notification.
     fields = list(n.fields)
     fields.append({
         "name": "📦 Releases",
@@ -811,12 +701,10 @@ def build_payload(event_name, event, env):
     if avatar:
         embed["author"]["icon_url"] = avatar
 
-    # Stay under Discord's 6000-character total embed limit.
     def size():
         return (len(embed["title"]) + len(embed["description"]) + len(embed["footer"]["text"])
                 + len(embed["author"]["name"])
                 + sum(len(f["name"]) + len(f["value"]) for f in embed["fields"]))
-    # Drop the least essential event fields first, preserving the Releases link.
     while len(embed["fields"]) > 1 and size() > EMBED_TOTAL_LIMIT:
         embed["fields"].pop(-2)
 
@@ -824,9 +712,7 @@ def build_payload(event_name, event, env):
     validate_payload(payload)
     return payload
 
-
 def validate_payload(payload):
-    """Fail early with a useful error instead of sending an invalid Discord embed."""
     embeds = payload.get("embeds") or []
     if len(embeds) > 10:
         raise ValueError("Discord allows at most 10 embeds per message")
@@ -847,7 +733,6 @@ def validate_payload(payload):
             total += len(field.get("name", "")) + len(field.get("value", ""))
         if total > 6000:
             raise ValueError("Embed exceeds Discord's 6000-character aggregate limit")
-
 
 def fallback_payload(event_name, env, reason):
     repository = safe_text(env.get("GITHUB_REPOSITORY", "unknown/unknown"), 200)
@@ -872,18 +757,11 @@ def fallback_payload(event_name, env, reason):
     validate_payload(payload)
     return payload
 
-
-# --------------------------------------------------------------------------
-# Delivery
-# --------------------------------------------------------------------------
-
 class NotifyError(RuntimeError):
     pass
 
-
 def post_webhook(url, payload, env=None, attempts=4):
     env = env or os.environ
-    # Discord's CDN rejects urllib's default User-Agent with HTTP 403 (error 1010).
     headers = {
         "Content-Type": "application/json",
         "User-Agent": f"DiscordBot ({env.get('GITHUB_SERVER_URL', 'https://github.com')}/"
@@ -920,7 +798,6 @@ def post_webhook(url, payload, env=None, attempts=4):
             raise NotifyError(f"Could not reach Discord: {error}")
     raise NotifyError("Unreachable")
 
-
 def main():
     env = os.environ
     webhook = env.get("DISCORD_WEBHOOK", "").strip()
@@ -951,7 +828,7 @@ def main():
 
     try:
         payload = build_payload(event_name, event, env)
-    except Exception as error:  # a malformed payload must not lose the notification
+    except Exception as error:
         print(f"::warning::Could not build the detailed notification: {safe_text(error, 200)}")
         payload = fallback_payload(event_name, env, safe_text(error, 200))
 
@@ -962,7 +839,6 @@ def main():
         return 1
     print(f"Discord notification sent successfully (HTTP {status}).")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

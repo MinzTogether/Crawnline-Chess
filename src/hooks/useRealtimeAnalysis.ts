@@ -98,7 +98,6 @@ export function useRealtimeAnalysis({
       return;
     }
     if (isReviewing) {
-      // Game Review owns the analyzer worker; do not stop or terminate it here.
       setEngineAnalysis((prev) => (prev && prev.isSearching ? { ...prev, isSearching: false } : prev));
       return;
     }
@@ -108,7 +107,6 @@ export function useRealtimeAnalysis({
       return;
     }
     if (appState === 'paused' || isDocumentHidden) {
-      // Suspend realtime Stockfish CPU usage while paused or backgrounded; worker stays warm for instant resume.
       analyzerRef.current?.stop();
       setEngineAnalysis((prev) => (prev && prev.isSearching ? { ...prev, isSearching: false } : prev));
       return;
@@ -173,7 +171,6 @@ export function useRealtimeAnalysis({
             const score = snapshot.lines[0].score;
             setMoves((prev) => {
               if (isReviewingRef.current || matchSessionIdRef.current !== sessionId) return prev;
-              // Prefer the exact viewed ply so repeated positions update the right move
               let idx = viewPly - 1;
               if (idx < 0 || idx >= prev.length || prev[idx].fenAfter !== snapshot.fen) {
                 idx = -1;
@@ -203,7 +200,6 @@ export function useRealtimeAnalysis({
                 isBook,
                 isSacrifice: isTacticalPieceSacrifice(target),
               });
-              // Skip state update when eval and classification are unchanged
               if (
                 scoresEqual(target.evalAfter, score) &&
                 target.classification === classified.classification &&
@@ -224,7 +220,6 @@ export function useRealtimeAnalysis({
         },
         () => {
           if (cancelled || isReviewingRef.current || matchSessionIdRef.current !== sessionId) return;
-          // Engine fault: stop spinning indicator without injecting any fake 0.00 evaluation
           setEngineAnalysis((prev) => (prev ? { ...prev, isSearching: false } : prev));
         }
       )

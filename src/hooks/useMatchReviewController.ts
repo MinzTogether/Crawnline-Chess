@@ -93,7 +93,6 @@ export function useMatchReviewController({
           : targetInitialFen;
 
       const analyzer = ensureAnalyzer();
-      // Cancel any in-flight realtime search or prior review job before starting this review pass
       analyzer.stop();
 
       try {
@@ -126,7 +125,6 @@ export function useMatchReviewController({
           return;
         }
 
-        // Update saved match entry with exact Stockfish accuracy & Estimated Game Elo
         if (result.completed && matchIdToUpdate) {
           setSavedMatches((prev) =>
             prev.map((item) => {

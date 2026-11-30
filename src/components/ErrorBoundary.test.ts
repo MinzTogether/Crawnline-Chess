@@ -56,12 +56,10 @@ test('ErrorBoundary captures render errors with fallback copy and renders alert 
   });
   attachSynchronousSetState(boundary);
 
-  // Healthy state renders children directly
   const healthyHtml = renderToStaticMarkup(boundary.render() as React.ReactElement);
   assert.ok(healthyHtml.includes('Crownline Running'));
   assert.ok(!healthyHtml.includes('role="alert"'));
 
-  // Transition into error state -> renders recovery screen with diagnostic message
   boundary.state = derivedWithMsg;
   const fallbackHtml = renderToStaticMarkup(boundary.render() as React.ReactElement);
   assert.ok(fallbackHtml.includes('role="alert"'));
@@ -69,7 +67,6 @@ test('ErrorBoundary captures render errors with fallback copy and renders alert 
   assert.ok(fallbackHtml.includes('Reload App'));
   assert.ok(fallbackHtml.includes('Reset Preferences'));
 
-  // Calling resetError() clears error state and restores child rendering cleanly
   boundary.resetError();
   assert.deepEqual(boundary.state, { hasError: false, errorMessage: '' });
   const recoveredHtml = renderToStaticMarkup(boundary.render() as React.ReactElement);
@@ -114,7 +111,6 @@ test('ErrorBoundary handleResetAndReload clears only preferences while preservin
   assert.equal(reloadCount, 1);
   assert.equal(boundary.state.hasError, false);
   assert.equal(boundary.state.errorMessage, '');
-  // Only preferences were cleared; profile and match archive remain untouched
   assert.equal(map.has(PREFERENCES_STORAGE_KEY), false);
   assert.equal(map.get(PROFILE_STORAGE_KEY), savedProfileJson);
   assert.equal(map.get(MATCHES_STORAGE_KEY), savedMatchesJson);

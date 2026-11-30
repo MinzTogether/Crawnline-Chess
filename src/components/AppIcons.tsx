@@ -18,10 +18,6 @@ interface AppLogoIconProps {
   className?: string;
 }
 
-/**
- * Fallback sculpted Staunton silhouettes aligned above the isometric 3x3 marble plinth
- * in case an image asset fails to load offline.
- */
 function renderPieceFallbackPaths(
   piece: PieceSymbol,
   bodyFill: string,
@@ -282,19 +278,16 @@ const FrostedMarbleFallbackSvg: React.FC<{
 
       <rect width="64" height="64" rx="15" fill={`url(#${bgId})`} />
 
-      {/* Isometric frosted 3x3 chessboard plinth */}
       <g>
         <polygon points="10,49.5 32,42 54,49.5 32,57" fill={plinthLight} />
         <polygon points="10,49.5 32,57 32,60.2 10,52.8" fill={plinthDark} />
         <polygon points="54,49.5 32,57 32,60.2 54,52.8" fill={plinthEdge} />
-        {/* Alternating frosted tiles */}
         <polygon points="21,45.8 32,42 43,45.8 32,49.5" fill={plinthDark} fillOpacity="0.55" />
         <polygon points="17.5,52 24.8,49.5 32,52 24.8,54.5" fill={plinthDark} fillOpacity="0.65" />
         <polygon points="39.2,49.5 46.5,52 39.2,54.5 32,52" fill={plinthDark} fillOpacity="0.65" />
         <polygon points="10,49.5 32,42 54,49.5 32,57" fill="none" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="0.75" />
       </g>
 
-      {/* Rear arc of tilted luminous orbital ring */}
       <path
         d="M11 39.2C10.2 33.4 20.6 27.6 34.4 24.4C45.8 21.8 54.4 22.8 54.8 26.4"
         stroke="#FFFFFF"
@@ -304,10 +297,8 @@ const FrostedMarbleFallbackSvg: React.FC<{
         fill="none"
       />
 
-      {/* Sculpted frosted marble chess piece */}
       {renderPieceFallbackPaths(piece, `url(#${bodyId})`, rimStroke, veinStroke, sheenColor, sheenOpacity)}
 
-      {/* Front arc of tilted luminous orbital ring + crisp 4-point starlight flare */}
       <path
         d="M11 39.2C12.2 43.2 23.4 41.2 36.2 36.8C47.6 32.8 55.4 29.2 54.8 26.4"
         stroke={`url(#${orbitId})`}
@@ -323,11 +314,6 @@ const FrostedMarbleFallbackSvg: React.FC<{
   );
 };
 
-/**
- * 3D Frosted Translucent Alabaster & Smoked Obsidian Marble App Emblem
- * featuring all 6 Staunton chess pieces resting on an isometric 3x3 frosted
- * marble chessboard plinth encircled by a glowing tilted orbital light ring.
- */
 export const AppLogoIcon: React.FC<AppLogoIconProps> = ({ iconId, className = 'w-9 h-9' }) => {
   const meta = getAppIconMeta(iconId);
   const src = resolvePublicAssetUrl(meta.imagePath);
@@ -377,9 +363,6 @@ export const AppLogoIcon: React.FC<AppLogoIconProps> = ({ iconId, className = 'w
   );
 };
 
-/**
- * Dynamically updates the browser tab favicon to match the active Frosted Marble / Smoked Obsidian App Icon.
- */
 export function syncBrowserFavicon(iconId: AppIconId): void {
   if (typeof document === 'undefined') return;
   const meta = getAppIconMeta(iconId);

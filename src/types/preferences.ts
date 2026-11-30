@@ -58,7 +58,6 @@ export type AppThemeId =
   | 'chesscom-light'
   | 'chesscom-sky';
 
-
 export type PieceStyleId =
   | 'classic'
   | 'staunton-neo'
@@ -424,7 +423,6 @@ export interface PieceStyleMeta {
   blackDetail: string;
   pieceOpacity?: number;
   glowColor?: string;
-  /** Optional directory containing transparent {w|b}{k|q|r|b|n|p}.png piece icons */
   spriteBasePath?: string;
 }
 
@@ -745,20 +743,12 @@ function readNullableNumber(value: unknown, min: number, max: number): number | 
   return Math.min(max, Math.max(min, value));
 }
 
-/**
- * Validates that an avatar data URL is a safe raster image (PNG/JPEG/WebP/GIF)
- * within the LocalStorage-friendly size budget (blocking SVG XSS and multi-MB bloat).
- */
 export function isValidAvatarDataUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   if (value.length === 0 || value.length > MAX_AVATAR_DATA_URL_LENGTH) return false;
   return SAFE_AVATAR_DATA_URL_RE.test(value);
 }
 
-/**
- * Safely retrieves window.localStorage without throwing SecurityError in
- * sandboxed iframes, private browsing, or SSR contexts.
- */
 export function getSafeLocalStorage(): StorageLike | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -786,10 +776,6 @@ function resolveStorage(explicit?: StorageLike | null): StorageLike | null {
   return getSafeLocalStorage();
 }
 
-/**
- * Best-effort preservation of unreadable/corrupted raw JSON under `<key>_corrupt_backup`
- * before an explicit user save replaces the primary key. Never deletes or modifies other keys.
- */
 function preserveCorruptRawBeforeOverwrite(
   storage: StorageLike,
   key: string,
@@ -798,7 +784,6 @@ function preserveCorruptRawBeforeOverwrite(
   if (!existingRaw) return;
   try {
     JSON.parse(existingRaw);
-    // Existing payload is valid JSON — no backup needed.
     return;
   } catch {
     try {
@@ -807,7 +792,6 @@ function preserveCorruptRawBeforeOverwrite(
         storage.setItem(backupKey, existingRaw);
       }
     } catch {
-      // Ignore backup failures (e.g. storage full or restricted) — never block or destroy other keys.
     }
   }
 }
@@ -826,12 +810,10 @@ function safeWriteItem(storage: StorageLike | null, key: string, payload: unknow
   let existingRaw: string | null = null;
   try {
     existingRaw = storage.getItem(key);
-    // Skip redundant synchronous disk write when stored JSON is byte-identical
     if (existingRaw === serialized) {
       return { ok: true };
     }
   } catch {
-    // Proceed to write attempt if getItem throws (e.g. restricted storage)
   }
 
   preserveCorruptRawBeforeOverwrite(storage, key, existingRaw);
@@ -962,7 +944,6 @@ export function sanitizeProfile(raw: unknown): UserProfile {
   const { payload } = unwrapPayloadEnvelope(raw);
   if (!isRecord(payload)) return { ...DEFAULT_PROFILE };
 
-  // Backward-compatible fallback for legacy field aliases (`name` -> `displayName`, `avatar` -> `avatarImage`)
   const rawName = payload.displayName !== undefined ? payload.displayName : payload.name;
   const rawAvatar = payload.avatarImage !== undefined ? payload.avatarImage : payload.avatar;
 
@@ -1008,7 +989,6 @@ function extractValidSavedMatches(raw: unknown): SavedMatch[] | null {
     const pgn = readString(item.pgn, '', 20000).trim();
     if (!pgn) continue;
 
-    // Preserve legacy records with valid PGN even if id was absent, while deduplicating IDs
     const id = rawId || `legacy-match-${idx + 1}`;
     if (seenIds.has(id)) continue;
     seenIds.add(id);
@@ -1084,16 +1064,12 @@ export function savePreferences(prefs: AppPreferences, storage?: StorageLike | n
   return safeWriteItem(store, PREFS_KEY, sanitized);
 }
 
-/**
- * Resets ONLY stored app preferences while preserving user profile and saved match history.
- */
 export function resetStoredPreferences(storage?: Pick<Storage, 'removeItem'> | null): void {
   const store = storage !== undefined ? storage : getSafeLocalStorage();
   if (!store) return;
   try {
     store.removeItem(PREFERENCES_STORAGE_KEY);
   } catch {
-    // Ignore storage access failures
   }
 }
 
@@ -1154,11 +1130,6 @@ export function loadSavedMatches(storage?: StorageLike | null): SavedMatch[] {
   return loadSavedMatchesWithStatus(storage).data;
 }
 
-/**
- * Safely persists saved match history.
- * - Never overwrites valid existing stored match history with an empty array.
- * - Never deletes/prunes existing stored matches when quota is exceeded (atomic failure leaves prior history intact).
- */
 export function saveMatches(matches: SavedMatch[], storage?: StorageLike | null): StorageWriteResult {
   const store = resolveStorage(storage);
   if (!store) {

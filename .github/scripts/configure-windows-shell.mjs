@@ -173,7 +173,6 @@ function persistAppIcon(userDataDir, iconId) {
         return { ok: true, iconId: iconId, changed: false };
       }
     } catch (e) {
-      // File does not exist yet
     }
     const tmpPath = resolveConfinedPath(baseDir, PERSISTED_ICON_FILENAME + '.tmp');
     if (tmpPath) {
@@ -262,7 +261,6 @@ function loadWindowIcon(iconId) {
   if (!rawImage || rawImage.isEmpty()) {
     return null;
   }
-  // Resize to crisp 256x256 for Windows Titlebar, Alt-Tab, and Taskbar rendering
   const resized = rawImage.resize({ width: 256, height: 256, quality: 'best' });
   const finalImage = resized && !resized.isEmpty() ? resized : rawImage;
   ICON_CACHE.set(safeId, finalImage);
@@ -408,10 +406,6 @@ export function buildElectronPackageJson({ appSlug, appName, appId, version, own
   };
 }
 
-/**
- * Generates the Windows Electron shell directory with hardened preload IPC,
- * immediate win.setIcon support, and userData/app-icon.txt persistence.
- */
 export function configureWindowsShell({
   shellDir,
   distDir,
@@ -428,7 +422,6 @@ export function configureWindowsShell({
     throw new Error(`dist directory not found: ${resolvedDistDir}`);
   }
 
-  // Verify all 12 icons exist in distDir before packaging
   for (const entry of APP_ICON_MANIFEST) {
     const assetPath = resolveConfined(resolvedDistDir, entry.imagePath);
     if (!fs.existsSync(assetPath)) {

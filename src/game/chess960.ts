@@ -4,26 +4,17 @@ import type { MoveRecord } from '../types/chess';
 import { BOARD_FILES, fenToBoardMap, type BoardMap } from './customPosition';
 
 export interface Chess960CastlingRights {
-  /** White kingside rook file index (0..7), or null if lost */
   wK: number | null;
-  /** White queenside rook file index (0..7), or null if lost */
   wQ: number | null;
-  /** Black kingside rook file index (0..7), or null if lost */
   bK: number | null;
-  /** Black queenside rook file index (0..7), or null if lost */
   bQ: number | null;
 }
 
 export interface Chess960Position {
-  /** Official Scharnagl starting position ID (0..959). 518 is Standard Chess. */
   id: number;
-  /** Back rank pieces from file a (0) to file h (7) */
   backRank: PieceSymbol[];
-  /** chess.js-compatible FEN (castling field '-' when non-standard) */
   fen: string;
-  /** Stockfish UCI_Chess960 Shredder-FEN (e.g. "bbqnnrkr/... w HFhf - 0 1") */
   shredderFen: string;
-  /** Initial castling rook files */
   castlingRights: Chess960CastlingRights;
 }
 
@@ -48,13 +39,11 @@ export interface Chess960MoveResult {
 }
 
 export interface Chess960LegalTarget {
-  /** Square the user clicks or drags onto */
   targetSquare: Square;
   isCapture: boolean;
   isPromotion: boolean;
   isCastle: boolean;
   castleSide?: 'k' | 'q';
-  /** Canonical rook square when castling */
   castleRookSquare?: Square;
 }
 
@@ -71,26 +60,18 @@ const KNIGHT_COMBINATIONS: readonly [number, number][] = [
   [3, 4],
 ];
 
-/**
- * Official FIDE / Scharnagl Chess960 back-rank generator.
- * Maps every integer 0..959 deterministically to a unique valid Chess960 arrangement.
- * Index 518 produces standard chess: ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'].
- */
 export function getChess960BackRank(id: number): PieceSymbol[] {
   const normalized = ((Math.floor(id) % 960) + 960) % 960;
   const rank: (PieceSymbol | null)[] = Array(8).fill(null);
 
-  // 1. Light-squared bishop (files b=1, d=3, f=5, h=7 on rank 1)
   const b1 = normalized % 4;
   let n = Math.floor(normalized / 4);
   rank[b1 * 2 + 1] = 'b';
 
-  // 2. Dark-squared bishop (files a=0, c=2, e=4, g=6 on rank 1)
   const b2 = n % 4;
   n = Math.floor(n / 4);
   rank[b2 * 2] = 'b';
 
-  // 3. Queen on one of the 6 remaining empty squares
   const q = n % 6;
   n = Math.floor(n / 6);
   let emptyIdx = 0;
@@ -104,7 +85,6 @@ export function getChess960BackRank(id: number): PieceSymbol[] {
     }
   }
 
-  // 4. Two knights on 2 of the 5 remaining empty squares (0..9)
   const [n1, n2] = KNIGHT_COMBINATIONS[n % 10];
   emptyIdx = 0;
   for (let i = 0; i < 8; i++) {
@@ -116,7 +96,6 @@ export function getChess960BackRank(id: number): PieceSymbol[] {
     }
   }
 
-  // 5. Remaining 3 empty squares MUST be Rook - King - Rook (left to right)
   const rkr: PieceSymbol[] = ['r', 'k', 'r'];
   let rkrIdx = 0;
   for (let i = 0; i < 8; i++) {
@@ -133,9 +112,6 @@ export function isStandardBackRank(backRank: PieceSymbol[]): boolean {
   return backRank.length === 8 && backRank.every((p, i) => p === std[i]);
 }
 
-/**
- * Formats Chess960 castling rights into Shredder-FEN castling token (e.g. "HFhf" or "-").
- */
 export function formatShredderCastling(rights: Chess960CastlingRights): string {
   let out = '';
   if (rights.wK !== null) out += BOARD_FILES[rights.wK].toUpperCase();
@@ -145,10 +121,6 @@ export function formatShredderCastling(rights: Chess960CastlingRights): string {
   return out || '-';
 }
 
-/**
- * Replaces the castling field in a standard chess.js FEN with Chess960 Shredder-FEN rights
- * so Stockfish (with UCI_Chess960=true) evaluates and plays Chess960 castling accurately.
- */
 export function toShredderFen(fen: string, rights: Chess960CastlingRights): string {
   const parts = fen.trim().split(/\s+/);
   if (parts.length < 4) return fen;
@@ -156,15 +128,11 @@ export function toShredderFen(fen: string, rights: Chess960CastlingRights): stri
   return parts.join(' ');
 }
 
-/**
- * Builds a complete Chess960 starting position for a given Scharnagl ID (0..959).
- */
 export function createChess960Position(id?: number, rng: () => number = Math.random): Chess960Position {
   let resolvedId: number;
   if (typeof id === 'number' && Number.isFinite(id)) {
     resolvedId = ((Math.floor(id) % 960) + 960) % 960;
   } else {
-    // Pick any non-standard Chess960 position (avoiding #518 unless explicitly requested)
     let candidate = Math.floor(rng() * 960);
     if (candidate === 518) {
       candidate = (candidate + 1 + Math.floor(rng() * 958)) % 960;
@@ -178,7 +146,6 @@ export function createChess960Position(id?: number, rng: () => number = Math.ran
     if (p === 'r') rookFiles.push(idx);
   });
 
-  // Full Chess.com / FIDE Chess960 castling rights (queenside rook = left, kingside rook = right)
   const castlingRights: Chess960CastlingRights = {
     wQ: rookFiles[0] ?? null,
     wK: rookFiles[1] ?? null,
@@ -202,19 +169,12 @@ export function createChess960Position(id?: number, rng: () => number = Math.ran
 
 export interface ParsedShredderFen {
   ok: true;
-  /** chess.js-compatible FEN (castling field '-' so chess.js never rejects non-standard rook files) */
   fen: string;
-  /** Normalized Shredder-FEN with explicit rook file letters (e.g. "HFhf") */
   shredderFen: string;
   castlingRights: Chess960CastlingRights;
-  /** True when input uses Shredder-FEN letters (A-H/a-h) or non-standard X-FEN king/rook squares */
   isChess960Castling: boolean;
 }
 
-/**
- * Parses standard FEN, Chess960 Shredder-FEN (e.g. "HFhf"), and Chess960 X-FEN ("KQkq" on
- * non-standard king/rook squares) into a validated chess.js FEN plus explicit Chess960 castling rights.
- */
 export function parseShredderFen(input: string): ParsedShredderFen | { ok: false; error: string } {
   const trimmed = input.trim();
   const parts = trimmed.split(/\s+/);
@@ -358,10 +318,6 @@ function boardMapToPiecePlacement(board: BoardMap): string {
     .join('/');
 }
 
-/**
- * Checks whether Chess960 castling on side ('k' = kingside O-O, 'q' = queenside O-O-O) is strictly legal
- * under FIDE / Chess.com Chess960 rules.
- */
 export function canCastleChess960(
   fen: string,
   rights: Chess960CastlingRights,
@@ -392,16 +348,14 @@ export function canCastleChess960(
   }
 
   const kFromFile = fileIndex(kingFrom);
-  // Sanity: kingside rook must be to the right of king; queenside rook must be to the left
   if (side === 'k' && rookFile <= kFromFile) return { legal: false };
   if (side === 'q' && rookFile >= kFromFile) return { legal: false };
 
-  const kToFile = side === 'k' ? 6 : 2; // g or c
-  const rToFile = side === 'k' ? 5 : 3; // f or d
+  const kToFile = side === 'k' ? 6 : 2;
+  const rToFile = side === 'k' ? 5 : 3;
   const kingTo = makeSquare(kToFile, rank);
   const rookTo = makeSquare(rToFile, rank);
 
-  // 1. All squares on king path [kFrom..kTo] and rook path [rFrom..rTo] must be empty except kFrom and rFrom
   const minFile = Math.min(kFromFile, kToFile, rookFile, rToFile);
   const maxFile = Math.max(kFromFile, kToFile, rookFile, rToFile);
   for (let f = minFile; f <= maxFile; f++) {
@@ -412,7 +366,6 @@ export function canCastleChess960(
     }
   }
 
-  // 2. King cannot be in check and cannot pass through or land on an attacked square
   const kMin = Math.min(kFromFile, kToFile);
   const kMax = Math.max(kFromFile, kToFile);
   for (let f = kMin; f <= kMax; f++) {
@@ -422,7 +375,6 @@ export function canCastleChess960(
     }
   }
 
-  // 3. Build resulting FEN and verify king on kingTo is NOT in check (catches rare rank-1 rook-pin discovery)
   const parts = fen.trim().split(/\s+/);
   const board = fenToBoardMap(fen);
   delete board[kingFrom];
@@ -453,9 +405,6 @@ export function canCastleChess960(
   }
 }
 
-/**
- * Returns true if the side to move has at least one strictly legal Chess960 castling move.
- */
 export function hasLegalChess960Castling(
   fen: string,
   rights: Chess960CastlingRights | null | undefined
@@ -467,9 +416,6 @@ export function hasLegalChess960Castling(
   );
 }
 
-/**
- * Returns true if the side to move has at least one legal Chess960 move (either regular or castling).
- */
 export function hasLegalChess960Move(
   fen: string,
   rights: Chess960CastlingRights | null | undefined
@@ -483,9 +429,6 @@ export function hasLegalChess960Move(
   return hasLegalChess960Castling(fen, rights);
 }
 
-/**
- * Updates Chess960 castling rights after a regular or castling move.
- */
 export function updateChess960CastlingRights(
   rights: Chess960CastlingRights,
   moverColor: Color,
@@ -505,7 +448,6 @@ export function updateChess960CastlingRights(
     }
   }
 
-  // Moving from or capturing onto any home rook square revokes that rook's castling right
   const checkSquare = (sq: Square) => {
     if (sq[1] === '1') {
       const f = fileIndex(sq);
@@ -524,14 +466,6 @@ export function updateChess960CastlingRights(
   return next;
 }
 
-/**
- * Computes all legal targets for a selected square in Chess960, following exact Chess.com UX:
- * - Standard moves for any piece (excluding chess.js standard castling since FEN has '-').
- * - When the King is selected, legal Chess960 castling adds:
- *   1. The castling Rook's own square (king-onto-rook castling — ALWAYS works in Chess960).
- *   2. The king's destination square (g1/c1 or g8/c8) ONLY when it is not the king's own square,
- *      not the rook's square, and NOT already a legal 1-square king step (just like Chess.com!).
- */
 export function getChess960LegalTargets(
   fen: string,
   rights: Chess960CastlingRights,
@@ -544,7 +478,6 @@ export function getChess960LegalTargets(
 
   const stdMoves = chess.moves({ square: from, verbose: true });
   for (const m of stdMoves) {
-    // Ignore any standard chess.js castling flag (Chess960 handles castling below)
     if (m.flags.includes('k') || m.flags.includes('q')) continue;
     map.set(m.to, {
       targetSquare: m.to,
@@ -560,7 +493,6 @@ export function getChess960LegalTargets(
       if (!check.legal || !check.kingFrom || !check.rookFrom || !check.kingTo) continue;
       if (check.kingFrom !== from) continue;
 
-      // 1. Clicking/dragging King directly onto own Rook ALWAYS castles
       map.set(check.rookFrom, {
         targetSquare: check.rookFrom,
         isCapture: false,
@@ -570,7 +502,6 @@ export function getChess960LegalTargets(
         castleRookSquare: check.rookFrom,
       });
 
-      // 2. Clicking/dragging King to g1/c1 ALSO castles if g1/c1 is not already a 1-square king move and != from/rook
       if (check.kingTo !== from && check.kingTo !== check.rookFrom && !map.has(check.kingTo)) {
         map.set(check.kingTo, {
           targetSquare: check.kingTo,
@@ -587,10 +518,6 @@ export function getChess960LegalTargets(
   return map;
 }
 
-/**
- * Executes either a Chess960 castling move or a regular move, returning full MoveRecord fields,
- * updated chess.js FEN, updated Shredder-FEN, and updated Chess960 castling rights.
- */
 export function applyChess960Move(
   fen: string,
   rights: Chess960CastlingRights,
@@ -602,7 +529,6 @@ export function applyChess960Move(
   const piece = chess.get(from);
   if (!piece || piece.color !== chess.turn()) return null;
 
-  // Check if this (from, to) triggers a Chess960 castling move
   if (piece.type === 'k') {
     const targets = getChess960LegalTargets(fen, rights, from);
     const chosen = targets.get(to);
@@ -631,7 +557,6 @@ export function applyChess960Move(
         shredderFenAfter: toShredderFen(check.fenAfter, nextRights),
         castlingRightsAfter: nextRights,
         san,
-        // Canonical UCI_Chess960 notation is kingFrom + rookFrom (e.g. "e1h1", "g1h1")
         uci: `${check.kingFrom}${check.rookFrom}`,
         from: check.kingFrom,
         to: check.kingTo,
@@ -647,7 +572,6 @@ export function applyChess960Move(
     }
   }
 
-  // Otherwise execute as a standard move via chess.js
   let played;
   try {
     played = chess.move({ from, to, promotion: promotion ?? 'q' });
@@ -687,9 +611,6 @@ export function applyChess960Move(
   };
 }
 
-/**
- * Applies a single SAN token (including Chess960 O-O / O-O-O) to a Chess960 position.
- */
 export function applyChess960SanMove(
   fen: string,
   rights: Chess960CastlingRights,
@@ -750,13 +671,8 @@ export function applyChess960SanMove(
   };
 }
 
-/**
- * Strips nested PGN variations "(...)", brace comments "{...}", and semicolon comments ";..."
- * and returns the clean list of SAN move tokens.
- */
 function extractPgnSanTokens(movetext: string): string[] {
   let stripped = movetext.replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
-  // Remove nested parenthesized variations safely
   let prev = '';
   while (stripped !== prev) {
     prev = stripped;
@@ -770,7 +686,6 @@ function extractPgnSanTokens(movetext: string): string[] {
   const moves: string[] = [];
   for (const token of rawTokens) {
     if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token)) break;
-    // Strip leading move number prefixes like "1." or "12..."
     const withoutNum = token.replace(/^\d+\.+/g, '');
     if (!withoutNum || /^\.+$/.test(withoutNum)) continue;
     moves.push(withoutNum);
@@ -778,10 +693,6 @@ function extractPgnSanTokens(movetext: string): string[] {
   return moves;
 }
 
-/**
- * Parses a Chess960 PGN (supporting Shredder-FEN, X-FEN, and full Chess960 O-O / O-O-O moves)
- * into a chess.js-safe initial FEN, initial Shredder-FEN, castling rights, and full MoveRecord list.
- */
 export function parseChess960Pgn(input: string): {
   ok: true;
   initialFen: string;
@@ -864,10 +775,6 @@ export function parseChess960Pgn(input: string): {
   };
 }
 
-/**
- * Converts a Stockfish UCI principal variation (including UCI_Chess960 king-captures-rook castling moves)
- * into clean SAN tokens starting from a Chess960 position.
- */
 export function uciLineToSan960(
   fen: string,
   rights: Chess960CastlingRights,

@@ -223,10 +223,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
   const activePieceAnim =
     pieceAnimTypes.find((item) => item.id === preferences.pieceAnimationType) ?? pieceAnimTypes[1];
 
-  // Preview 4x2 mini-board geometry:
-  // Knight moves between (col 0, row 1) and (col 2, row 0).
-  // In 'capture' mode, a Black Pawn ghost gets captured at the Knight's landing square.
-  // In 'checkmate' mode, the Knight always strikes into (col 2, row 0) to deliver checkmate to the Black King on (col 3, row 0).
   const isCheckmatePreview = previewMode === 'checkmate' && previewStep > 0;
   const previewAtDest = isCheckmatePreview ? true : previewStep % 2 === 1;
   const knightOriginCol = previewAtDest ? 0 : 2;
@@ -248,7 +244,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
         ? 0.72
         : 0.46;
 
-  // SVG trail coordinates inside 400x200 viewBox for 4x2 board
   const trailX1 = knightOriginCol * 100 + 50;
   const trailY1 = knightOriginRow * 100 + 50;
   const trailX2 = knightDestCol * 100 + 50;
@@ -256,7 +251,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Interactive Live Motion Lab */}
       <div className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-col gap-2 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
@@ -315,7 +309,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
           </div>
         </div>
 
-        {/* Mini EvalBar + 4x2 Board Preview Stage */}
         <div className="flex items-stretch gap-2 w-full md:w-[292px] shrink-0">
           <div
             aria-hidden="true"
@@ -451,7 +444,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
                     </div>
                   )}
 
-                  {/* Landing Settle Ripple */}
                   {isKnightHere && previewStep > 0 && (
                     <span
                       key={`preview-ripple-${previewStep}`}
@@ -462,7 +454,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
                     />
                   )}
 
-                  {/* Capture VFX on Preview Capture */}
                   {isKnightHere && previewStep > 0 && previewMode === 'capture' && (
                     <React.Fragment key={`preview-capture-${previewStep}`}>
                       <div
@@ -532,7 +523,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
               );
             })}
 
-            {/* Live Move Path Trail Overlay inside Preview */}
             {previewStep > 0 && (
               <svg
                 key={`preview-trail-${previewStep}`}
@@ -579,7 +569,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
               </svg>
             )}
 
-            {/* Compact Checkmate Ribbon inside Motion Preview */}
             {isCheckmatePreview && (
               <div
                 key={`preview-mate-banner-${previewStep}`}
@@ -600,7 +589,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
         </div>
       </div>
 
-      {/* 1. Quick Intensity Presets */}
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
@@ -650,7 +638,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
         </div>
       </section>
 
-      {/* 2. Piece Animation Style (6 Distinct Movement Types) */}
       <section aria-label={t('animTypeHeading')} className="flex flex-col gap-3">
         <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
           {t('animTypeHeading')}
@@ -693,7 +680,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
         </div>
       </section>
 
-      {/* 3. Capture Effect Style (5 Capture VFX) */}
       <section aria-label={t('animCaptureHeading')} className="flex flex-col gap-3">
         <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
           {t('animCaptureHeading')}
@@ -732,7 +718,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
         </div>
       </section>
 
-      {/* 4. Advanced Motion Tuning: 4 Fine-Grained Custom Sliders & 6 Easing Curves */}
       <section
         aria-label={t('animAdvancedHeading')}
         className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-4 sm:p-5 flex flex-col gap-5"
@@ -742,7 +727,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Piece Move Duration Slider */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="anim-piece-speed" className="text-xs font-bold text-[var(--app-text)]">
@@ -776,7 +760,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
             </div>
           </div>
 
-          {/* UI Transition Speed Multiplier Slider */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="anim-ui-speed" className="text-xs font-bold text-[var(--app-text)]">
@@ -807,7 +790,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
             </div>
           </div>
 
-          {/* Arc & Lift Height Slider */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="anim-arc-height" className="text-xs font-bold text-[var(--app-text)]">
@@ -841,7 +823,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
             </div>
           </div>
 
-          {/* Impact & VFX Intensity Slider */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="anim-impact-intensity" className="text-xs font-bold text-[var(--app-text)]">
@@ -876,7 +857,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
           </div>
         </div>
 
-        {/* 6 Motion Easing Curves */}
         <div className="flex flex-col gap-2.5 pt-3 border-t border-[var(--app-border)]">
           <span className="text-xs font-bold text-[var(--app-text)]">{t('animEasingHeading')}</span>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
@@ -921,7 +901,6 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
         </div>
       </section>
 
-      {/* 5. 10 Granular Motion Channel Toggles */}
       <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-4 sm:p-5 flex flex-col gap-3">
         <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
           {t('animTogglesHeading')}

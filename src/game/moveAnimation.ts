@@ -77,7 +77,6 @@ function buildSlideVector(
   const moveRow = dest.row - origin.row;
   const distanceSquares = Math.hypot(moveCol, moveRow);
 
-  // Banking tilt leans subtly toward horizontal travel direction (or slight clockwise lift on pure vertical)
   const tiltSign = moveCol !== 0 ? Math.sign(moveCol) : moveRow <= 0 ? 0.45 : -0.45;
 
   return {
@@ -100,7 +99,6 @@ function findCastlingRookMove(
   const rank = lastMove.to[1];
   const rookTo = `${isQueenside ? 'd' : 'f'}${rank}` as Square;
 
-  // If fenBefore is available, detect exact rook origin (supports both Standard Chess and Chess960!)
   if (lastMove.fenBefore) {
     try {
       const beforeChess = new Chess(lastMove.fenBefore);
@@ -122,12 +120,10 @@ function findCastlingRookMove(
       if (vacatedRook && arrivedRook) {
         return { from: vacatedRook, to: arrivedRook };
       }
-      // Chess960 edge case: King moved onto Rook's original square and Rook moved onto King's original square or rookTo
       if (vacatedRook && rookTo !== vacatedRook) {
         return { from: vacatedRook, to: rookTo };
       }
     } catch {
-      // Fall back to standard castling rook coordinates below
     }
   }
 
@@ -136,7 +132,6 @@ function findCastlingRookMove(
 }
 
 function detectCapturedSquare(lastMove: BoardLastMoveInfo): Square {
-  // Handle en passant: pawn moves diagonally onto an empty square in fenBefore
   if (
     lastMove.captured === 'p' &&
     lastMove.piece === 'p' &&
@@ -149,7 +144,6 @@ function detectCapturedSquare(lastMove: BoardLastMoveInfo): Square {
         return `${lastMove.to[0]}${lastMove.from[1]}` as Square;
       }
     } catch {
-      // Fallback to destination square
     }
   }
   return lastMove.to;
@@ -227,16 +221,10 @@ export interface BoardOutcomeAnimation {
   defeatedKingSquare: Square;
   winnerKingColor: Color;
   winnerKingSquare: Square | null;
-  /** +1 tips king clockwise (right), -1 tips counter-clockwise (left) away from strike & edges */
   toppleDirection: 1 | -1;
   key: string;
 }
 
-/**
- * Resolves Checkmate and Defeated ("Dead") King animation state for any board position.
- * Works automatically from FEN checkmate state (Live Play, Chess960, Review/Analysis)
- * as well as explicit resign/timeout outcomes on the final ply.
- */
 export function resolveBoardOutcomeAnimation(params: {
   chess: Chess;
   fen: string;
@@ -279,7 +267,6 @@ export function resolveBoardOutcomeAnimation(params: {
   let toppleDirection: 1 | -1 = 1;
 
   if (kingGrid) {
-    // Keep toppled king inside the board frame when on extreme outer files
     if (kingGrid.col === 7) {
       toppleDirection = -1;
     } else if (kingGrid.col === 0) {
@@ -287,7 +274,6 @@ export function resolveBoardOutcomeAnimation(params: {
     } else if (kind === 'checkmate' && lastMove) {
       const attackerGrid = squareToGrid(lastMove.to, orientation);
       if (attackerGrid && attackerGrid.col !== kingGrid.col) {
-        // Fall away from the delivering checkmate piece
         toppleDirection = attackerGrid.col < kingGrid.col ? 1 : -1;
       } else {
         toppleDirection = kingGrid.col >= 4 ? -1 : 1;
@@ -309,10 +295,6 @@ export function resolveBoardOutcomeAnimation(params: {
   };
 }
 
-/**
- * Computes the dramatic reveal delay before GameOverModal appears so players can watch
- * the checkmate strike and defeated king topple cleanly on the board.
- */
 export function getGameOverModalDelayMs(params: {
   animationLevel: 'off' | 'subtle' | 'smooth' | 'expressive';
   checkmateAnimation: boolean;

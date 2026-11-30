@@ -8,8 +8,6 @@ const ROOT_DIR = import.meta.dirname;
 const REQUIRED_STOCKFISH_FILES = ['stockfish.wasm.js', 'stockfish.wasm', 'stockfish.js'] as const;
 
 export default defineConfig(({command}) => {
-  // Ensure `vite build` always bundles the optimized production React runtime
-  // even when the host environment exports NODE_ENV=development.
   if (command === 'build' && process.env.NODE_ENV !== 'production') {
     process.env.NODE_ENV = 'production';
   }
@@ -18,9 +16,6 @@ export default defineConfig(({command}) => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -36,8 +31,6 @@ export default defineConfig(({command}) => {
           }
         },
       },
-      // Guarantees Stockfish WASM/asm.js runtime files and default chess piece sprites
-      // are always present in dist/ after a production build.
       {
         name: 'verify-production-runtime-assets',
         apply: 'build',
@@ -105,10 +98,7 @@ export default defineConfig(({command}) => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

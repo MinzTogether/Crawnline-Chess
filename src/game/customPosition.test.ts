@@ -26,7 +26,6 @@ test('swapOrMoveSquare swaps two occupied squares and moves to empty squares cle
   const swapped = swapOrMoveSquare(start, 'd1', 'e2');
   assert.deepEqual(swapped.e2, { type: 'q', color: 'w' });
   assert.deepEqual(swapped.d1, { type: 'p', color: 'w' });
-  // Ensure original map was not mutated
   assert.deepEqual(start.d1, { type: 'q', color: 'w' });
 
   const moved = swapOrMoveSquare(start, 'g1', 'f3');
@@ -56,7 +55,6 @@ test('validateCustomPosition catches missing kings, edge-rank pawns, illegal che
   assert.equal(resPawn.valid, false);
   if (!resPawn.valid) assert.equal(resPawn.errorKey, 'customErrPawnEdge');
 
-  // Black king in check while it is White's turn to move -> illegal
   const oppInCheck = setSquarePiece(kingsOnly, 'e4', { type: 'r', color: 'w' });
   const resCheck = validateCustomPosition(oppInCheck, 'w');
   assert.equal(resCheck.valid, false);

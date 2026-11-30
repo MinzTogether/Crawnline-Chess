@@ -268,7 +268,6 @@ export function resolveAnimationTokens(settings: AnimationSettings): ResolvedAni
   const arcFactor = arcPct / 100;
   const impactFactor = impactPct / 100;
 
-  // Preserve exact 1.09 lift scale at default 100% arc height when lift is active
   const liftScale = liftActive ? Number((1 + 0.09 * arcFactor).toFixed(3)) : 1;
   const liftShadowBlur = Math.round(6 + 4 * arcFactor);
   const liftShadowY = Math.round(5 + 3 * arcFactor);

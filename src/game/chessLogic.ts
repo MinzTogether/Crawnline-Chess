@@ -36,31 +36,19 @@ export interface SidePieceInventory {
 }
 
 export interface MaterialSummaryOptions {
-  /** Move history up to the displayed position (primary source of truth for captures) */
   moves?: readonly MoveRecord[];
-  /** Explicit starting FEN (used only when moves is omitted) */
   initialFen?: string;
-  /** Explicit starting inventory (used only when moves is omitted) */
   initialInventory?: SidePieceInventory;
 }
 
 export interface MaterialSummary {
-  /** Pieces captured BY White (sorted q, r, b, n, p) */
   capturedByWhite: PieceSymbol[];
-  /** Pieces captured BY Black (sorted q, r, b, n, p) */
   capturedByBlack: PieceSymbol[];
-  /** Positive means White leads in material; negative means Black leads */
   advantage: number;
-  /** Total on-board material value for White */
   whiteMaterial: number;
-  /** Total on-board material value for Black */
   blackMaterial: number;
 }
 
-/**
- * Counts every piece currently on the board directly from a FEN placement string.
- * Supports arbitrary Custom Positions, multiple promoted pieces, and Shredder-FENs.
- */
 export function getPieceInventoryFromFen(fen: string): SidePieceInventory {
   const w: PieceInventory = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
   const b: PieceInventory = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
@@ -115,12 +103,6 @@ function inferCapturesFromInventory(
   return captured;
 }
 
-/**
- * Computes captured pieces and on-board material advantage without assuming standard 32-piece starts.
- * - On-board `advantage` always sums actual pieces currently on the board (including promotions & custom armies).
- * - Captured pieces come strictly from `options.moves` (primary source of truth) or explicit
- *   `options.initialInventory` / `options.initialFen`. Never infers captures against hardcoded default counts.
- */
 export function getMaterialSummary(
   fen: string,
   options?: MaterialSummaryOptions
@@ -158,9 +140,6 @@ export function getMaterialSummary(
   };
 }
 
-/**
- * Formats a player's numerical material advantage (e.g., '+2') when enabled and positive.
- */
 export function formatMaterialDifference(
   materialAdvantage: number,
   showMaterialDifference = true,
@@ -170,10 +149,6 @@ export function formatMaterialDifference(
   return `+${Math.round(materialAdvantage)}`;
 }
 
-/**
- * Checks whether a move leaves a non-pawn piece (N, B, R, Q) hanging for a net material sacrifice
- * of at least 2 points — used to award Brilliant (!!) classifications during analysis.
- */
 export function isTacticalPieceSacrifice(move: MoveRecord): boolean {
   if (move.piece === 'p' || move.piece === 'k') return false;
   const before = getMaterialSummary(move.fenBefore).advantage;
@@ -195,12 +170,13 @@ export function isTacticalPieceSacrifice(move: MoveRecord): boolean {
   }
 }
 
-/**
- * Converts a Stockfish UCI principal variation (e.g. ['e2e4', 'e7e5', 'g1f3'])
- * starting from `fen` into clean SAN tokens (e.g. ['e4', 'e5', 'Nf3']).
- */
 export function uciLineToSan(fen: string, uciMoves: string[], maxMoves = 10): string[] {
-  const chess = new Chess(fen);
+  let chess: Chess;
+  try {
+    chess = new Chess(fen);
+  } catch {
+    return [];
+  }
   const sanMoves: string[] = [];
 
   for (const uci of uciMoves.slice(0, maxMoves)) {
@@ -220,9 +196,6 @@ export function uciLineToSan(fen: string, uciMoves: string[], maxMoves = 10): st
   return sanMoves;
 }
 
-/**
- * Formats a SAN PV line starting at a given FEN with proper move numbers (e.g. "4... Nf6 5. O-O Be7").
- */
 export function formatPvSanWithNumbers(fen: string, sanMoves: string[]): string {
   if (sanMoves.length === 0) return '';
   const parts = fen.split(' ');
@@ -249,9 +222,6 @@ export function formatPvSanWithNumbers(fen: string, sanMoves: string[]): string 
   return formatted.join(' ');
 }
 
-/**
- * Strips castling rights from a FEN string for White, Black, or both sides.
- */
 export function stripCastlingRights(fen: string, colors: Color | 'both' = 'both'): string {
   const parts = fen.trim().split(/\s+/);
   if (parts.length < 4) return fen;
@@ -268,12 +238,6 @@ export function stripCastlingRights(fen: string, colors: Color | 'both' = 'both'
   return parts.join(' ');
 }
 
-/**
- * Enforces castling rules on a FEN:
- * - Outside Classic mode (`allowCastling = false`), all castling rights are stripped.
- * - In Classic mode, if a side's king has ever moved, that side's castling rights are permanently cut
- *   so returning the king to e1/e8 can never restore castling.
- */
 export function sanitizeFenForRules(
   fen: string,
   options: {
@@ -295,17 +259,21 @@ export function sanitizeFenForRules(
   return sanitized;
 }
 
-/**
- * Rebuilds a Chess instance from `initialFen` and replayed `moves` so full move history
- * (needed for threefold repetition and draw detection) is preserved.
- */
+function safeCreateChess(fen: string): Chess {
+  try {
+    return new Chess(fen);
+  } catch {
+    return new Chess();
+  }
+}
+
 export function buildChessWithHistory(
   initialFen: string,
   moves: MoveRecord[],
   allowCastling = true
 ): Chess {
   const startFen = allowCastling ? initialFen : stripCastlingRights(initialFen, 'both');
-  const chess = new Chess(startFen);
+  const chess = safeCreateChess(startFen);
 
   for (const m of moves) {
     try {
@@ -315,10 +283,10 @@ export function buildChessWithHistory(
         promotion: m.promotion,
       });
       if (!applied) {
-        return new Chess(moves[moves.length - 1]?.fenAfter ?? startFen);
+        return safeCreateChess(moves[moves.length - 1]?.fenAfter ?? startFen);
       }
     } catch {
-      return new Chess(moves[moves.length - 1]?.fenAfter ?? startFen);
+      return safeCreateChess(moves[moves.length - 1]?.fenAfter ?? startFen);
     }
   }
 
@@ -371,12 +339,6 @@ export interface AppliedRuleMove {
   isDraw: boolean;
 }
 
-/**
- * Applies a single legal move while enforcing:
- * - Full move history awareness for draw/threefold-repetition status
- * - Complete revocation of castling rights when a king moves (even if it later returns to e1/e8)
- * - No castling allowed outside Classic mode (`allowCastling = false`)
- */
 export function applyRuleMove(params: {
   initialFen: string;
   moves: MoveRecord[];
@@ -398,16 +360,16 @@ export function applyRuleMove(params: {
   const moveNumber =
     parseInt(sanitizedBaseFen.split(' ')[5] || '1', 10) || Math.floor(moves.length / 2) + 1;
 
-  const game = new Chess(sanitizedBaseFen);
+  let game: Chess;
   let played;
   try {
+    game = new Chess(sanitizedBaseFen);
     played = game.move({ from, to, promotion: promotion ?? 'q' });
   } catch {
     return null;
   }
   if (!played) return null;
 
-  // Reject castling if somehow attempted outside Classic mode
   const isCastle = played.flags.includes('k') || played.flags.includes('q');
   if (!allowCastling && isCastle) {
     return null;
@@ -468,10 +430,6 @@ export function applyRuleMove(params: {
   };
 }
 
-/**
- * Evaluates full game termination status including board rules, threefold repetition across full
- * move history, clock flag, resignation, and draw agreement.
- */
 export function evaluateGameTermination(params: {
   fen: string;
   initialFen?: string;
@@ -519,7 +477,7 @@ export function evaluateGameTermination(params: {
     params.chess ??
     (params.moves && params.moves.length > 0
       ? buildChessWithHistory(startFen, params.moves, allowCastling)
-      : new Chess(allowCastling ? params.fen : stripCastlingRights(params.fen, 'both')));
+      : safeCreateChess(allowCastling ? params.fen : stripCastlingRights(params.fen, 'both')));
 
   if (chess.isCheckmate()) {
     const winner: Color = chess.turn() === 'w' ? 'b' : 'w';
@@ -559,9 +517,6 @@ export function evaluateGameTermination(params: {
   return { isOver: false, winner: null, reason: '', resultString: '*' };
 }
 
-/**
- * Imports either a FEN position or a PGN game string into a clean initial FEN and MoveRecord list.
- */
 export function parsePgnOrFen(input: string): {
   ok: true;
   initialFen: string;
@@ -578,7 +533,6 @@ export function parsePgnOrFen(input: string): {
     return { ok: false, error: 'Please paste a valid FEN or PGN string.' };
   }
 
-  // Try FEN first if it looks like a single-line 4-6 field FEN string
   const fenParts = trimmed.split(/\s+/);
   if (fenParts.length >= 4 && fenParts.length <= 6 && fenParts[0].includes('/')) {
     const parsedShredder = parseShredderFen(trimmed);
@@ -600,7 +554,6 @@ export function parsePgnOrFen(input: string): {
     }
   }
 
-  // Detect Chess960 PGN via [Variant "Chess960"/"Fischerandom"] or Shredder/X-FEN header
   const variantMatch = trimmed.match(/^\s*\[Variant\s+"([^"]+)"\]\s*$/im);
   const fenHeaderMatch = trimmed.match(/^\s*\[FEN\s+"([^"]+)"\]\s*$/im);
   const normalizedVariantHeader = (variantMatch?.[1] ?? '').trim().toLowerCase();
@@ -613,13 +566,11 @@ export function parsePgnOrFen(input: string): {
     return parseChess960Pgn(trimmed);
   }
 
-  // Otherwise try loading as Standard PGN via chess.js
   try {
     const pgnChess = new Chess();
     pgnChess.loadPgn(trimmed);
     const verboseHistory = pgnChess.history({ verbose: true });
 
-    // Extract custom starting FEN header if present
     const headers = pgnChess.getHeaders();
     const startFen = headers['FEN'] || new Chess().fen();
     const replay = new Chess(startFen);
@@ -656,9 +607,6 @@ export function parsePgnOrFen(input: string): {
   }
 }
 
-/**
- * Generates clean standard PGN text from game move history and metadata.
- */
 export function buildPgn(params: {
   initialFen: string;
   moves: MoveRecord[];
@@ -710,9 +658,6 @@ export function buildPgn(params: {
   return lines.join('\n');
 }
 
-/**
- * Formats seconds into mm:ss or m:ss.d when under 10 seconds.
- */
 export function formatClock(seconds: number): string {
   const clamped = Math.max(0, seconds);
   if (clamped < 10 && clamped > 0) {

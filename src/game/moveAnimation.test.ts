@@ -36,7 +36,6 @@ test('computeMoveAnimation flips coordinates and banking tilt correctly for blac
   });
 
   assert.ok(result);
-  // From Black's perspective, g1 is col 1 row 0, f3 is col 2 row 2 => moving right (+1) and down (+2)
   assert.equal(result.primary.tiltSign, 1);
   assert.equal(result.trail.x1, 150);
   assert.equal(result.trail.y1, 50);
@@ -66,7 +65,6 @@ test('computeMoveAnimation computes captured piece ghost and directional knockba
   assert.ok(result.capturedGhost);
   assert.equal(result.capturedGhost.square, 'd5');
   assert.deepEqual(result.capturedGhost.piece, { type: 'p', color: 'b' });
-  // Moving up-left (-1, -1) -> negative knockX and negative rotation
   assert.ok(result.capturedGhost.knockX.startsWith('-'));
   assert.ok(result.capturedGhost.knockRot.startsWith('-'));
 });
@@ -90,7 +88,6 @@ test('computeMoveAnimation detects en passant captured pawn square accurately', 
 
   assert.ok(result);
   assert.ok(result.capturedGhost);
-  // En passant captures the pawn on f5, not destination f6!
   assert.equal(result.capturedGhost.square, 'f5');
   assert.deepEqual(result.capturedGhost.piece, { type: 'p', color: 'b' });
 });
@@ -108,9 +105,8 @@ test('computeMoveAnimation tracks synchronized rook glide for Standard and Chess
   assert.equal(stdCastle.isCastle, true);
   assert.ok(stdCastle.secondaryRook);
   assert.equal(stdCastle.secondaryRook.square, 'f1');
-  assert.equal(stdCastle.secondaryRook.distanceSquares, 2); // h1 -> f1
+  assert.equal(stdCastle.secondaryRook.distanceSquares, 2);
 
-  // Chess960 castling: King on b1, Rook on g1 -> King to g1, Rook to f1
   const c960Before = '4k3/8/8/8/8/8/8/1K4R1 w - - 0 1';
   const c960After = '4k3/8/8/8/8/8/8/5RK1 b - - 1 1';
   const c960Castle = computeMoveAnimation({
@@ -123,7 +119,7 @@ test('computeMoveAnimation tracks synchronized rook glide for Standard and Chess
   assert.equal(c960Castle.isCastle, true);
   assert.ok(c960Castle.secondaryRook);
   assert.equal(c960Castle.secondaryRook.square, 'f1');
-  assert.equal(c960Castle.secondaryRook.distanceSquares, 1); // g1 -> f1
+  assert.equal(c960Castle.secondaryRook.distanceSquares, 1);
 });
 
 test('computeMoveAnimation flags promotions cleanly', () => {
@@ -138,7 +134,6 @@ test('computeMoveAnimation flags promotions cleanly', () => {
 });
 
 test('resolveBoardOutcomeAnimation detects Fool Mate checkmate, locates both kings, and topples away from attacker', () => {
-  // Fool's Mate: 1. f3 e5 2. g4 Qh4#
   const foolsMateFen = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
   const chess = new Chess(foolsMateFen);
 
@@ -155,12 +150,10 @@ test('resolveBoardOutcomeAnimation detects Fool Mate checkmate, locates both kin
   assert.equal(outcome.defeatedKingSquare, 'e1');
   assert.equal(outcome.winnerKingColor, 'b');
   assert.equal(outcome.winnerKingSquare, 'e8');
-  // Delivering Queen is on h4 (col 7) to the right of White King e1 (col 4) -> topple left (-1)
   assert.equal(outcome.toppleDirection, -1);
 });
 
 test('resolveBoardOutcomeAnimation keeps fallen king inward on outer files and supports resign/timeout', () => {
-  // Back-rank checkmate with Black King on h8 (col 7 from White's view) -> must topple inward (-1)
   const h8MateFen = '4R2k/6pp/8/8/8/8/8/6K1 b - - 0 1';
   const mateOutcome = resolveBoardOutcomeAnimation({
     chess: new Chess(h8MateFen),
@@ -172,14 +165,12 @@ test('resolveBoardOutcomeAnimation keeps fallen king inward on outer files and s
   assert.equal(mateOutcome.defeatedKingSquare, 'h8');
   assert.equal(mateOutcome.toppleDirection, -1);
 
-  // Starting position with no outcome returns null
   const startChess = new Chess();
   assert.equal(
     resolveBoardOutcomeAnimation({ chess: startChess, fen: startChess.fen(), orientation: 'w' }),
     null
   );
 
-  // Explicit resignation tips the losing king over
   const resignOutcome = resolveBoardOutcomeAnimation({
     chess: startChess,
     fen: startChess.fen(),
@@ -192,7 +183,6 @@ test('resolveBoardOutcomeAnimation keeps fallen king inward on outer files and s
   assert.equal(resignOutcome.defeatedKingSquare, 'e1');
   assert.equal(resignOutcome.winnerKingSquare, 'e8');
 
-  // Explicit draw returns null (no fallen king)
   assert.equal(
     resolveBoardOutcomeAnimation({
       chess: startChess,

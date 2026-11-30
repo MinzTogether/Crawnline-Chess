@@ -72,7 +72,6 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
 
   return (
     <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4" data-testid="match-rating-panel">
-      {/* Header + Action */}
       <div className="flex items-start justify-between gap-2 pb-3 border-b border-[var(--app-border)]">
         <div>
           <div className="flex items-center gap-1.5">
@@ -92,7 +91,6 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         </button>
       </div>
 
-      {/* Live Progress Bar while Stockfish reviews all moves */}
       {isReviewing && (
         <div className="flex flex-col gap-1.5" data-testid="review-progress-bar">
           <div className="flex items-center justify-between gap-2 text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
@@ -121,7 +119,6 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* Clean recovery banner when Stockfish hits an error or timeout mid-review */}
       {!isReviewing && reviewError && (
         <div
           role="alert"
@@ -145,12 +142,10 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* Advantage Curve */}
       {moves.length > 0 && (
         <EvalGraph moves={moves} viewPly={viewPly} onSelectPly={onSelectPly} liveEval={liveEval} />
       )}
 
-      {/* White vs Black Accuracy & Estimated Game Elo */}
       <div className="flex flex-col gap-1.5">
         <div className="grid grid-cols-2 gap-2.5">
           <div className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1">
@@ -194,7 +189,6 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         </p>
       </div>
 
-      {/* Phase-by-Phase Ratings */}
       {report.analyzedPlies > 0 && (
         <div className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-2">
           <span className="text-xs font-bold text-[var(--app-text)]">{t('phaseAccuracy')}</span>
@@ -219,7 +213,6 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* Per-Player Move Classification Table */}
       {report.analyzedPlies > 0 && (
         <div className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1">
           <div className="grid grid-cols-[1fr_44px_44px] text-[11px] text-[var(--app-text-muted)] pb-1.5 border-b border-[var(--app-border)]">
@@ -249,7 +242,6 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* Key Moments Navigator */}
       {report.keyMoments.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <h3 className="text-xs font-bold text-[var(--app-text)]">{t('keyTurningPoints')}</h3>
@@ -289,7 +281,6 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* Rate Any PGN Match Inline Drawer */}
       <div className="pt-2 border-t border-[var(--app-border)]">
         {!showPgnBox ? (
           <button

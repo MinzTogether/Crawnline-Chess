@@ -12,7 +12,6 @@ import { useI18n } from '../i18n/LanguageContext';
 const AVATAR_COLORS = ['#81B64C', '#5C9CE6', '#D99B3C', '#26C2A3', '#D96666', '#9C7EE6'];
 const MAX_AVATAR_UPLOAD_BYTES = 10 * 1024 * 1024;
 
-/** Center-crops and compresses an uploaded image file to a 256x256 WebP/JPEG data URL safe for localStorage. */
 function processAvatarFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
@@ -145,7 +144,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         <p className="text-sm text-[var(--app-text-muted)] mt-1">{t('profileSubtitle')}</p>
       </div>
 
-      {/* Identity Editor Card */}
       <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col md:flex-row gap-6 items-start">
         <div className="flex flex-col items-center gap-3 shrink-0 w-full md:w-auto">
           <input
@@ -307,7 +305,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         </form>
       </section>
 
-      {/* Stats Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { label: t('matchesPlayed'), value: String(profileStats.total) },
@@ -337,7 +334,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         ))}
       </div>
 
-      {/* Full Saved Match Archive */}
       <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-[var(--app-text)]">{t('matchHistory')}</h2>

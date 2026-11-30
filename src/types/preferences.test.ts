@@ -251,12 +251,10 @@ test('corrupted JSON in LocalStorage returns safe fallbacks without deleting or 
   assert.equal(matchesRes.status, 'corrupted');
   assert.equal(matchesRes.data.length, SEEDED_MATCHES.length);
 
-  // Raw keys in storage MUST remain untouched after read errors!
   assert.equal(map.get(PREFERENCES_STORAGE_KEY), corruptPrefs);
   assert.equal(map.get(PROFILE_STORAGE_KEY), corruptProfile);
   assert.equal(map.get(MATCHES_STORAGE_KEY), corruptMatches);
 
-  // If user later explicitly saves new preferences, raw corrupt value is backed up and profile/matches stay untouched
   const writeRes = savePreferences({ ...DEFAULT_PREFERENCES, muted: true }, storage);
   assert.equal(writeRes.ok, true);
   assert.equal(map.get(`${PREFERENCES_STORAGE_KEY}_corrupt_backup`), corruptPrefs);
@@ -335,11 +333,9 @@ test('QuotaExceededError and unavailable LocalStorage fail gracefully without er
   assert.equal(matchesWrite.ok, false);
   assert.equal(matchesWrite.error, 'quota_exceeded');
 
-  // Existing valid user profile and match history remain 100% intact!
   assert.equal(map.get(MATCHES_STORAGE_KEY), existingMatches);
   assert.equal(map.get(PROFILE_STORAGE_KEY), existingProfile);
 
-  // Unavailable storage (null or throwing SecurityError) never crashes loads, saves, or reset
   assert.equal(loadPreferencesWithStatus(null).status, 'unavailable');
   assert.equal(loadProfileWithStatus(null).status, 'unavailable');
   assert.equal(loadSavedMatchesWithStatus(null).status, 'unavailable');
@@ -388,7 +384,6 @@ test('avatar validation blocks SVG XSS and oversized payloads while preserving v
 });
 
 test('backward-compatible migrations preserve legacy preferences, profiles, and match history safely', () => {
-  // Legacy language/animation/icon values + wrapped envelope
   const migratedPrefs = sanitizePreferences({
     schemaVersion: 1,
     data: {
@@ -403,7 +398,6 @@ test('backward-compatible migrations preserve legacy preferences, profiles, and 
   assert.equal(migratedPrefs.appIcon, 'white-knight');
   assert.equal(migratedPrefs.analysisDepth, 18);
 
-  // Legacy profile field aliases
   const migratedProfile = sanitizeProfile({
     name: 'Legacy Grandmaster',
     avatar: 'data:image/png;base64,iVBORw0KGgo=',
@@ -412,7 +406,6 @@ test('backward-compatible migrations preserve legacy preferences, profiles, and 
   assert.equal(migratedProfile.displayName, 'Legacy Grandmaster');
   assert.equal(migratedProfile.avatarImage, 'data:image/png;base64,iVBORw0KGgo=');
 
-  // Legacy match array wrapped in object, missing id, legacy whiteElo/blackElo, plus duplicate IDs
   const migratedMatches = sanitizeSavedMatches({
     version: 1,
     matches: [
@@ -486,7 +479,7 @@ test('LocalStorage recovery isolates corrupted preferences while keeping valid p
       pgn: '1. d4 d5 2. c4',
     },
     null,
-    { id: '', pgn: '' }, // invalid record
+    { id: '', pgn: '' },
     {
       id: 'valid-match-2',
       date: '2026-11-27',
@@ -506,7 +499,6 @@ test('LocalStorage recovery isolates corrupted preferences while keeping valid p
     [MATCHES_STORAGE_KEY]: mixedMatches,
   });
 
-  // Preferences reports corrupted + safe defaults, while valid profile and valid matches load cleanly
   const prefsLoad = loadPreferencesWithStatus(storage);
   assert.equal(prefsLoad.status, 'corrupted');
   assert.deepEqual(prefsLoad.data, DEFAULT_PREFERENCES);
@@ -524,7 +516,6 @@ test('LocalStorage recovery isolates corrupted preferences while keeping valid p
     ['valid-match-1', 'valid-match-2']
   );
 
-  // Explicit save recovers preferences cleanly, backs up corrupt payload, and never disturbs profile/matches
   const recoveredWrite = savePreferences({ ...DEFAULT_PREFERENCES, language: 'vi', analysisDepth: 16 }, storage);
   assert.equal(recoveredWrite.ok, true);
   assert.equal(map.get(`${PREFERENCES_STORAGE_KEY}_corrupt_backup`), corruptPrefs);
@@ -555,14 +546,10 @@ test('savePreferences skips redundant LocalStorage setItem calls when serialized
   assert.equal(savePreferences(prefs, spyStorage).ok, true);
   assert.equal(setItemCalls, 1);
 
-  // Saving the exact same preferences again must be a no-op on storage I/O
   assert.equal(savePreferences({ ...prefs }, spyStorage).ok, true);
   assert.equal(setItemCalls, 1);
 
-  // Saving a genuinely changed value performs the write
   assert.equal(savePreferences({ ...prefs, analysisDepth: 18 }, spyStorage).ok, true);
   assert.equal(setItemCalls, 2);
 });
-
-
 

@@ -1,7 +1,6 @@
 import type { ClassicStudy, OpeningInfo } from '../types/chess';
 
 export const ECO_OPENINGS: OpeningInfo[] = [
-  // King's Pawn Openings (e4)
   { eco: 'C65', name: 'Ruy Lopez: Berlin Defense', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'Nf6'] },
   { eco: 'C70', name: 'Ruy Lopez: Morphy Defense', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4'] },
   { eco: 'C68', name: 'Ruy Lopez: Exchange Variation', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Bxc6'] },
@@ -20,7 +19,6 @@ export const ECO_OPENINGS: OpeningInfo[] = [
   { eco: 'C23', name: "Bishop's Opening", moves: ['e4', 'e5', 'Bc4'] },
   { eco: 'C20', name: "King's Pawn Game", moves: ['e4', 'e5'] },
 
-  // Sicilian Defense
   { eco: 'B90', name: 'Sicilian Defense: Najdorf Variation', moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'] },
   { eco: 'B70', name: 'Sicilian Defense: Dragon Variation', moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'g6'] },
   { eco: 'B50', name: 'Sicilian Defense: Open', moves: ['e4', 'c5', 'Nf3', 'd6', 'd4'] },
@@ -30,7 +28,6 @@ export const ECO_OPENINGS: OpeningInfo[] = [
   { eco: 'B22', name: 'Sicilian Defense: Alapin', moves: ['e4', 'c5', 'c3'] },
   { eco: 'B20', name: 'Sicilian Defense', moves: ['e4', 'c5'] },
 
-  // French, Caro-Kann, Scandinavian, Pirc, Alekhine
   { eco: 'C02', name: 'French Defense: Advance Variation', moves: ['e4', 'e6', 'd4', 'd5', 'e5'] },
   { eco: 'C01', name: 'French Defense: Exchange Variation', moves: ['e4', 'e6', 'd4', 'd5', 'exd5'] },
   { eco: 'C10', name: 'French Defense: Rubinstein / Classical', moves: ['e4', 'e6', 'd4', 'd5', 'Nc3'] },
@@ -43,7 +40,6 @@ export const ECO_OPENINGS: OpeningInfo[] = [
   { eco: 'B02', name: "Alekhine's Defense", moves: ['e4', 'Nf6'] },
   { eco: 'B06', name: 'Modern Defense', moves: ['e4', 'g6'] },
 
-  // Queen's Pawn Openings (d4)
   { eco: 'D30', name: "Queen's Gambit Declined", moves: ['d4', 'd5', 'c4', 'e6'] },
   { eco: 'D20', name: "Queen's Gambit Accepted", moves: ['d4', 'd5', 'c4', 'dxc4'] },
   { eco: 'D10', name: 'Slav Defense', moves: ['d4', 'd5', 'c4', 'c6'] },
@@ -61,7 +57,6 @@ export const ECO_OPENINGS: OpeningInfo[] = [
   { eco: 'D00', name: "Queen's Pawn Game", moves: ['d4', 'd5'] },
   { eco: 'A45', name: 'Indian Defense', moves: ['d4', 'Nf6'] },
 
-  // Flank Openings
   { eco: 'A20', name: 'English Opening: Reversed Sicilian', moves: ['c4', 'e5'] },
   { eco: 'A30', name: 'English Opening: Symmetrical', moves: ['c4', 'c5'] },
   { eco: 'A10', name: 'English Opening', moves: ['c4'] },
@@ -72,9 +67,6 @@ export const ECO_OPENINGS: OpeningInfo[] = [
   { eco: 'A40', name: "Queen's Pawn Opening", moves: ['d4'] },
 ];
 
-/**
- * Matches the longest prefix in ECO_OPENINGS for a given SAN move list.
- */
 export function detectOpening(sanMoves: string[]): OpeningInfo | null {
   if (sanMoves.length === 0) return null;
   let bestMatch: OpeningInfo | null = null;

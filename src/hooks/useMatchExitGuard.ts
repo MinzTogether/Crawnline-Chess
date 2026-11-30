@@ -47,7 +47,6 @@ export function useMatchExitGuard({
     setPendingExitTarget(null);
   }, []);
 
-  // Intercept browser/device Back navigation while an unfinished match is active
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!isExitGuardActive) {
@@ -60,7 +59,6 @@ export function useMatchExitGuard({
         window.history.pushState({ crownlineMatchGuard: true }, '');
         hasHistoryGuardRef.current = true;
       } catch {
-        // Ignore restricted history APIs in sandboxed iframes
       }
     }
 
@@ -68,7 +66,6 @@ export function useMatchExitGuard({
       try {
         window.history.pushState({ crownlineMatchGuard: true }, '');
       } catch {
-        // Ignore restricted history APIs
       }
       setPendingExitTarget('home');
     };

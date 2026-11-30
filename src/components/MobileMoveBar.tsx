@@ -13,10 +13,6 @@ interface MobileMoveBarProps {
   onJumpToMoveList?: () => void;
 }
 
-/**
- * Compact, thumb-friendly horizontal move history ribbon for mobile & tablet screens (< lg).
- * Keeps move notation and quick < / > stepping directly alongside the board without scrolling.
- */
 export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
   moves,
   viewPly,
@@ -29,7 +25,6 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const activeChipRef = useRef<HTMLButtonElement | null>(null);
 
-  // Smoothly keep the active move centered in the horizontal strip
   useEffect(() => {
     const scroller = scrollerRef.current;
     const chip = activeChipRef.current;
@@ -52,7 +47,6 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
       aria-label="Mobile move history strip"
       className="arena-mobile-move-bar lg:hidden mb-1.5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] flex items-center h-11 overflow-hidden shadow-xs"
     >
-      {/* Scrollable Horizontal Move Ribbon */}
       <div
         ref={scrollerRef}
         className="flex-1 min-w-0 h-full overflow-x-auto no-scrollbar flex items-center gap-1 px-2.5 scroll-smooth"
@@ -108,7 +102,6 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
         )}
       </div>
 
-      {/* Pinned Thumb Stepper Controls (< > + Jump to full history) */}
       <div className="shrink-0 h-full flex items-center border-l border-[var(--app-border)] bg-[var(--app-surface-2)]">
         <button
           type="button"

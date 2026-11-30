@@ -1,10 +1,3 @@
-/**
- * Canonical 12-icon manifest shared by Android (Capacitor <activity-alias>)
- * and Windows (Electron BrowserWindow.setIcon + userData/app-icon.txt) packagers.
- *
- * Kept strictly in sync with `src/utils/appIconCatalog.ts` (enforced by unit tests).
- */
-
 export const DEFAULT_APP_ICON_ID = 'white-king';
 
 export const APP_ICON_MANIFEST = Object.freeze([

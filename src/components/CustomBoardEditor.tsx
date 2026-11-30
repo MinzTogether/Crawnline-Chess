@@ -78,7 +78,6 @@ export const CustomBoardEditor: React.FC<CustomBoardEditorProps> = ({
       return;
     }
 
-    // Default: Swap / Move mode
     if (!selectedSq) {
       if (board[sq]) {
         setSelectedSq(sq);
@@ -106,7 +105,6 @@ export const CustomBoardEditor: React.FC<CustomBoardEditorProps> = ({
 
   return (
     <div className="flex flex-col gap-3.5" data-testid="custom-board-editor">
-      {/* Compact Instruction + Validation Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-[var(--app-text-muted)]">{t('customEditorHint')}</span>
         {validation.valid ? (
@@ -128,7 +126,6 @@ export const CustomBoardEditor: React.FC<CustomBoardEditorProps> = ({
         )}
       </div>
 
-      {/* Interactive 8x8 Editor Board */}
       <div
         className="w-full max-w-[460px] mx-auto aspect-square rounded-xl overflow-hidden border border-[var(--app-border-strong)] shadow-md select-none grid grid-cols-8 grid-rows-8"
         role="grid"
@@ -219,7 +216,6 @@ export const CustomBoardEditor: React.FC<CustomBoardEditorProps> = ({
         )}
       </div>
 
-      {/* Tool Strip: Swap/Move, Erase, and Quick Board Actions */}
       <div className="w-full max-w-[460px] mx-auto flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border)]">
@@ -314,7 +310,6 @@ export const CustomBoardEditor: React.FC<CustomBoardEditorProps> = ({
           </div>
         </div>
 
-        {/* Piece Brush Palette (White & Black rows) + Side to Move */}
         <div className="p-2.5 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-[var(--app-text-muted)]">{t('customPlacePiecesLabel')}</span>

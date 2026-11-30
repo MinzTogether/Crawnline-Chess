@@ -1,13 +1,9 @@
 import type { Color } from 'chess.js';
 
 export interface ClockState {
-  /** Remaining seconds for White at the moment turnStartedAtMs was anchored */
   w: number;
-  /** Remaining seconds for Black at the moment turnStartedAtMs was anchored */
   b: number;
-  /** Side whose clock is currently running (when turnStartedAtMs !== null) */
   activeTurn: Color;
-  /** Wall-clock timestamp (ms) when the current active turn started ticking, or null if paused/stopped */
   turnStartedAtMs: number | null;
 }
 
@@ -17,9 +13,6 @@ export interface ClockDisplay {
   expiredColor: Color | null;
 }
 
-/**
- * Creates an initial clock snapshot. Pass a non-null `nowMs` to start ticking immediately.
- */
 export function createClockState(
   initialSeconds: number,
   activeTurn: Color,
@@ -34,10 +27,6 @@ export function createClockState(
   };
 }
 
-/**
- * Computes exact remaining seconds for both sides using elapsed wall-clock time
- * (`nowMs - turnStartedAtMs`) rather than fixed interval decrements.
- */
 export function getClockRemaining(state: ClockState, nowMs: number): ClockDisplay {
   if (state.turnStartedAtMs === null) {
     const w = Math.max(0, state.w);
@@ -63,9 +52,6 @@ export function getClockRemaining(state: ClockState, nowMs: number): ClockDispla
   return { w, b, expiredColor };
 }
 
-/**
- * Commits elapsed time up to `nowMs` and pauses the clock so resuming does not lose or gain time.
- */
 export function pauseClockState(state: ClockState, nowMs: number): ClockState {
   const remaining = getClockRemaining(state, nowMs);
   return {
@@ -76,9 +62,6 @@ export function pauseClockState(state: ClockState, nowMs: number): ClockState {
   };
 }
 
-/**
- * Anchors the active player's turn start timestamp at `nowMs` to resume ticking cleanly.
- */
 export function resumeClockState(state: ClockState, activeTurn: Color, nowMs: number): ClockState {
   const base = state.turnStartedAtMs !== null ? pauseClockState(state, nowMs) : state;
   return {
@@ -95,11 +78,6 @@ export interface PreMoveClockCheck {
   nextState: ClockState;
 }
 
-/**
- * Verifies BEFORE committing a move that the moving side still has time remaining.
- * If the mover's clock has already expired (e.g. between UI ticks or after tab throttling),
- * the move is rejected and the clock is paused at 0 for the flagged side without increment.
- */
 export function checkClockBeforeMove(
   state: ClockState,
   movingColor: Color,
@@ -128,10 +106,6 @@ export function checkClockBeforeMove(
   };
 }
 
-/**
- * Commits elapsed time on the mover's clock when a move is played, applies increment if not flagged,
- * and starts the opponent's turn timestamp immediately at `nowMs` (unless the game ended).
- */
 export function commitMoveClock(
   state: ClockState,
   movedColor: Color,
@@ -170,11 +144,6 @@ export function commitMoveClock(
   };
 }
 
-/**
- * Quantizes exact remaining seconds to the display resolution used by `formatClock`:
- * - 1-second steps when >= 10s (prevents 10Hz React re-renders while keeping ms precision in ClockState)
- * - 0.1-second steps when 0 < seconds < 10s for smooth final time-scramble countdown
- */
 export function quantizeClockDisplay(seconds: number): number {
   if (!Number.isFinite(seconds) || seconds <= 0) return 0;
   if (seconds < 10) {

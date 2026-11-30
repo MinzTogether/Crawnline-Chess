@@ -27,7 +27,6 @@ export interface AppIconMeta {
 }
 
 export const APP_ICONS: AppIconMeta[] = [
-  // Frosted Translucent White Alabaster Marble Set (6 pieces)
   {
     id: 'white-king',
     piece: 'k',
@@ -83,7 +82,6 @@ export const APP_ICONS: AppIconMeta[] = [
     imagePath: 'app-icons/white-pawn.png',
   },
 
-  // Frosted Translucent Smoked Obsidian Marble Set (6 pieces)
   {
     id: 'black-king',
     piece: 'k',
@@ -153,9 +151,6 @@ const LEGACY_ICON_MIGRATION: Record<string, AppIconId> = {
   orbit: 'black-knight',
 };
 
-/**
- * Safely resolves any persisted or legacy AppIconId into a valid frosted-marble icon ID.
- */
 export function resolveAppIconId(raw: unknown): AppIconId {
   if (typeof raw === 'string') {
     if (VALID_ICON_IDS.has(raw as AppIconId)) {

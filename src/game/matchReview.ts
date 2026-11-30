@@ -15,11 +15,8 @@ export type SinglePositionEvaluation = EvaluateOnceResult;
 
 export interface MatchReviewPassParams {
   initialFen: string;
-  /** Optional Shredder-FEN for Chess960 initial position evaluation */
   initialEngineFen?: string;
-  /** Optional Chess960 castling rights for initialFen (prevents false stalemate detection) */
   initialChess960Rights?: Chess960CastlingRights | null;
-  /** Optional callback to determine whether a Chess960 position still has any legal move */
   hasLegalChess960Move?: (
     fen: string,
     rights: Chess960CastlingRights | null,
@@ -87,8 +84,6 @@ function getTerminalScoreIfGameOver(
   }
 ): { score: EvalScore; bestMove: null } | null {
   try {
-    // Use the maintained history Chess instance directly when its 5-field state matches fen;
-    // otherwise inspect fen directly while preserving history-derived threefold repetition.
     const useHistoryInstance = Boolean(
       options?.historyChess &&
         positionKeyFromFen(options.historyChess.fen()) === positionKeyFromFen(fen)
@@ -146,12 +141,6 @@ function getTerminalScoreIfGameOver(
   }
 }
 
-/**
- * Runs a full Stockfish game review across a move list with cooperative cancellation checks
- * before and after every asynchronous evaluation call. Maintains full Chess move history so
- * threefold repetition draws are detected before consulting the cache or calling Stockfish,
- * and never records fake evaluations when the engine fails, times out, or is cancelled.
- */
 export async function executeMatchReviewPass({
   initialFen,
   initialEngineFen,
@@ -173,12 +162,8 @@ export async function executeMatchReviewPass({
     return { completed: false, cancelled: true, error: null, reviewedMoves: reviewed };
   }
 
-  // Per-pass cache deduplicates identical positions (including halfmove clock) within this pass
-  // without ever reusing stale evaluations across separate passes.
   const passEvalCache = new Map<string, { score: EvalScore; bestMove: string | null }>();
 
-  // Maintain full Chess move history across the review pass for native repetition detection,
-  // plus a 4-field Shredder-FEN repetition counter so Chess960 castling games also track repeats.
   let historyChess: Chess | null = null;
   let historySynced = false;
   try {
@@ -253,7 +238,6 @@ export async function executeMatchReviewPass({
       isStandardVariant
     );
 
-    // Advance maintained Chess history and 4-field repetition counter BEFORE checking cache/engine
     if (historySynced && historyChess) {
       try {
         const replayed = historyChess.move({

@@ -65,8 +65,6 @@ jobs:
       - name: Unit tests
         run: npx tsx --test "src/**/*.test.ts"
 
-      # Build the frontend bundle because the Android and Windows apps embed it.
-      # This does NOT publish a website or create a web-release artifact.
       - name: Build embedded app assets
         run: bun run build
 

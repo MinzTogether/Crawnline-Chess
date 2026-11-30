@@ -29,9 +29,6 @@ export type CustomPositionValidation =
   | { valid: true; fen: string }
   | { valid: false; errorKey: CustomPositionErrorKey };
 
-/**
- * Parses the piece-placement section of any FEN into a Square -> BoardPiece map.
- */
 export function fenToBoardMap(fen: string): BoardMap {
   const board: BoardMap = {};
   const placement = fen.trim().split(/\s+/)[0] ?? '';
@@ -63,10 +60,6 @@ export function fenToBoardMap(fen: string): BoardMap {
   return board;
 }
 
-/**
- * Serializes a BoardMap + side-to-move into a clean, engine-safe FEN string.
- * Castling flags are only granted when kings and rooks stand on standard home squares.
- */
 export function boardMapToFen(board: BoardMap, turn: Color = 'w', allowStandardCastling = false): string {
   const rankRows: string[] = [];
 
@@ -109,9 +102,6 @@ export function boardMapToFen(board: BoardMap, turn: Color = 'w', allowStandardC
   return `${rankRows.join('/')} ${turn} ${castling} - 0 1`;
 }
 
-/**
- * Moves a piece to an empty target square or swaps two pieces when both squares are occupied.
- */
 export function swapOrMoveSquare(board: BoardMap, from: Square, to: Square): BoardMap {
   if (from === to) return board;
   const sourcePiece = board[from];
@@ -129,9 +119,6 @@ export function swapOrMoveSquare(board: BoardMap, from: Square, to: Square): Boa
   return next;
 }
 
-/**
- * Places a piece onto a square, or removes the piece when `piece` is null.
- */
 export function setSquarePiece(board: BoardMap, square: Square, piece: BoardPiece | null): BoardMap {
   const next: BoardMap = { ...board };
   if (!piece) {
@@ -142,9 +129,6 @@ export function setSquarePiece(board: BoardMap, square: Square, piece: BoardPiec
   return next;
 }
 
-/**
- * Returns a minimal legal starting board with only the two kings placed.
- */
 export function createKingsOnlyBoard(): BoardMap {
   return {
     e1: { type: 'k', color: 'w' },
@@ -165,9 +149,6 @@ function areKingsAdjacent(sqA: Square, sqB: Square): boolean {
   return Math.abs(a.file - b.file) <= 1 && Math.abs(a.rank - b.rank) <= 1;
 }
 
-/**
- * Validates that a custom board can start a legal chess match in chess.js and Stockfish.
- */
 export function validateCustomPosition(board: BoardMap, turn: Color = 'w'): CustomPositionValidation {
   let whiteKings = 0;
   let blackKings = 0;
@@ -201,7 +182,6 @@ export function validateCustomPosition(board: BoardMap, turn: Color = 'w'): Cust
     return { valid: false, errorKey: 'customErrOpponentCheck' };
   }
 
-  // Castling is disabled outside Classic mode
   const fen = boardMapToFen(board, turn, false);
   try {
     const chess = new Chess(fen);
@@ -252,14 +232,7 @@ const STANDARD_PAWNS: BoardPiece[] = [
 
 const MIDDLE_RANK_SQUARES: Square[] = ALL_SQUARES.filter((sq) => sq[1] !== '1' && sq[1] !== '8');
 
-/**
- * Generates a rule-free chaotic Random Chess FEN where all 32 standard pieces
- * are randomly shuffled across the 8x8 board (no Chess960 symmetry constraints),
- * while still guaranteeing legal playability in chess.js and Stockfish.
- */
 export function generateRandomChessFen(rng: () => number = Math.random): string {
-  // Primary chaotic shuffle: scramble all 32 pieces freely across all 64 squares
-  // (pawns restricted to ranks 2-7 per chess engine legality; all other pieces anywhere on ranks 1-8)
   for (let attempt = 0; attempt < 120; attempt++) {
     const board: BoardMap = {};
     const shuffledMiddle = shuffleArray(MIDDLE_RANK_SQUARES, rng);
@@ -308,7 +281,6 @@ export function generateRandomChessFen(rng: () => number = Math.random): string 
             return chess.fen();
           }
         } catch {
-          // Try next king placement
         }
 
         delete board[wKingSq];
@@ -317,7 +289,6 @@ export function generateRandomChessFen(rng: () => number = Math.random): string 
     }
   }
 
-  // Deterministic safe fallback: independently shuffle White back rank & Black back rank
   return generateStandardRandomFen(rng);
 }
 
@@ -327,16 +298,10 @@ function isSameBackRank(a: PieceSymbol[], b: PieceSymbol[]): boolean {
   return a.length === b.length && a.every((p, idx) => p === b[idx]);
 }
 
-/**
- * Generates a Standard Random FEN where White and Black back-rank starting pieces
- * are randomly swapped on ranks 1 and 8 (no Chess960 bishop/king restrictions)
- * while pawns remain on ranks 2 and 7.
- */
 export function generateStandardRandomFen(rng: () => number = Math.random): string {
   let wBack = shuffleArray(STANDARD_BACK_RANK_ORDER, rng);
   let bBack = shuffleArray(STANDARD_BACK_RANK_ORDER, rng);
 
-  // Guarantee at least one side differs from standard chess starting arrangement
   for (let i = 0; i < 20; i++) {
     if (!isSameBackRank(wBack, STANDARD_BACK_RANK_ORDER) || !isSameBackRank(bBack, STANDARD_BACK_RANK_ORDER)) {
       break;
@@ -345,7 +310,6 @@ export function generateStandardRandomFen(rng: () => number = Math.random): stri
     bBack = shuffleArray(STANDARD_BACK_RANK_ORDER, rng);
   }
   if (isSameBackRank(wBack, STANDARD_BACK_RANK_ORDER) && isSameBackRank(bBack, STANDARD_BACK_RANK_ORDER)) {
-    // Deterministic swap of knight and rook if RNG produced identical ordering
     wBack = ['n', 'r', 'b', 'q', 'k', 'b', 'n', 'r'];
   }
 

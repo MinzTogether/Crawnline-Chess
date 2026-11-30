@@ -675,7 +675,7 @@ export interface TimeControl {
   id: string;
   label: string;
   category: 'Bullet' | 'Blitz' | 'Rapid' | 'Classical' | 'Unlimited';
-  initialSeconds: number; // 0 means unlimited
+  initialSeconds: number;
   incrementSeconds: number;
 }
 
@@ -693,7 +693,7 @@ export interface StockfishLevel {
   id: string;
   name: string;
   elo: number;
-  skillLevel: number; // UCI Skill Level 0..20
+  skillLevel: number;
   depthCap: number;
   moveTimeMs: number;
   description: string;
@@ -788,7 +788,6 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
 
 export interface EvalScore {
   type: 'cp' | 'mate';
-  /** Normalized to White's perspective: positive favors White, negative favors Black. */
   value: number;
 }
 
@@ -815,8 +814,8 @@ export interface EngineAnalysis {
 }
 
 export interface MoveRecord {
-  ply: number; // 1-based ply index
-  moveNumber: number; // 1, 1, 2, 2...
+  ply: number;
+  moveNumber: number;
   color: Color;
   san: string;
   uci: string;
@@ -827,9 +826,7 @@ export interface MoveRecord {
   promotion?: PieceSymbol;
   fenBefore: string;
   fenAfter: string;
-  /** Shredder-FEN for Stockfish UCI_Chess960 when playing Chess960 */
   engineFenAfter?: string;
-  /** Chess960 castling rook files remaining after this move */
   castlingRights960?: {
     wK: number | null;
     wQ: number | null;

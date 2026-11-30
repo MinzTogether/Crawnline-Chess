@@ -124,7 +124,6 @@ export const ExitMatchConfirmModal: React.FC<ExitMatchConfirmModalProps> = ({
   );
 };
 
-
 interface GameOverModalProps {
   termination: GameTermination;
   whiteName: string;
@@ -292,7 +291,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         data-testid="gameover-dialog"
         className="relative w-full max-w-[440px] max-h-[92vh] overflow-y-auto bg-[var(--app-surface)] border border-[var(--app-border-strong)] rounded-2xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4 anim-modal-enter"
       >
-        {/* Top-Right Close Button */}
         <button
           type="button"
           aria-label={t('close')}
@@ -302,7 +300,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <X className="w-4 h-4" />
         </button>
 
-        {/* Result Headline */}
         <div className="text-center pt-1 px-6">
           <h2 className="text-2xl font-extrabold tracking-tight text-[var(--app-text)] leading-tight">
             {headline}
@@ -310,9 +307,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <p className="text-xs sm:text-sm text-[var(--app-text-muted)] mt-1">{subOutcome}</p>
         </div>
 
-        {/* Chess.com-Style VS Player Cards */}
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl px-3.5 py-3.5">
-          {/* White Side */}
           <div className="flex flex-col items-center text-center min-w-0 gap-1.5">
             <div className="relative">
               {whiteAvatarImage ? (
@@ -340,14 +335,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             </div>
           </div>
 
-          {/* Center Score */}
           <div className="flex flex-col items-center justify-center px-1">
             <div className="text-lg sm:text-xl font-mono font-extrabold tabular-nums text-[var(--app-text)] whitespace-nowrap">
               {summary.scoreLabel}
             </div>
           </div>
 
-          {/* Black Side */}
           <div className="flex flex-col items-center text-center min-w-0 gap-1.5">
             <div className="relative">
               {blackAvatarImage ? (
@@ -376,7 +369,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
         </div>
 
-        {/* Dual-Side Match Statistics Comparison */}
         <div
           data-testid="gameover-stats"
           className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl divide-y divide-[var(--app-border)] overflow-hidden"
@@ -407,7 +399,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           ))}
         </div>
 
-        {/* Action Buttons: Analysis, New Match, Home */}
         <div className="flex flex-col gap-2.5 pt-0.5">
           <button
             type="button"

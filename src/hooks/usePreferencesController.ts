@@ -62,8 +62,6 @@ export function usePreferencesController() {
     }
   }, []);
 
-  // Apply App Theme, Advanced Animation tokens, Language attribute & Native/Browser App Icon
-  // whenever preferences change. Never overwrite localStorage on initial mount.
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.appTheme = preferences.appTheme;
@@ -88,17 +86,18 @@ export function usePreferencesController() {
     root.lang = preferences.language;
 
     if (lastSyncedAppIconRef.current === null) {
-      lastSyncedAppIconRef.current = preferences.appIcon;
+      const initialIcon = preferences.appIcon;
+      lastSyncedAppIconRef.current = initialIcon;
       const electronBridge = typeof window !== 'undefined' ? window.crownlineElectron : undefined;
       if (
         initialPrefsStatusRef.current === 'missing' &&
         electronBridge &&
         typeof electronBridge.getAppIcon === 'function'
       ) {
-        // Hydrate persisted Windows userData/app-icon.txt without overwriting it when storage is empty
-        syncBrowserFavicon(preferences.appIcon);
+        syncBrowserFavicon(initialIcon);
         Promise.resolve(electronBridge.getAppIcon())
           .then((persistedRaw) => {
+            if (lastSyncedAppIconRef.current !== initialIcon) return;
             const persistedId = resolveAppIconId(persistedRaw);
             if (persistedId !== preferencesRef.current.appIcon) {
               lastSyncedAppIconRef.current = persistedId;
@@ -108,12 +107,8 @@ export function usePreferencesController() {
               );
             }
           })
-          .catch(() => {
-            // Keep default icon cleanly if IPC read fails
-          });
+          .catch(() => {});
       } else {
-        // Idempotent startup sync: preserves untouched localStorage on mount while keeping
-        // Android <activity-alias> and Windows window icon aligned without flicker/restart.
         applyNativeAppIcon(preferences.appIcon, {
           syncFavicon: syncBrowserFavicon,
         });
@@ -129,7 +124,6 @@ export function usePreferencesController() {
     }
 
     if (prefsMountedRef.current) {
-      // Debounce synchronous LocalStorage writes while keeping DOM visual feedback immediate
       pendingPrefsSaveRef.current = preferences;
       if (prefsSaveTimerRef.current !== null) {
         window.clearTimeout(prefsSaveTimerRef.current);
@@ -164,7 +158,6 @@ export function usePreferencesController() {
         const iconChanged = lastSyncedAppIconRef.current !== nextPrefs.appIcon;
         lastSyncedAppIconRef.current = nextPrefs.appIcon;
         applyNativeAppIcon(nextPrefs.appIcon, {
-          // Persist localStorage synchronously BEFORE toggling Android <activity-alias>
           persistBeforeNative: () => flushImmediatePreferencesSave(nextPrefs),
           syncFavicon: syncBrowserFavicon,
           win: iconChanged && typeof window !== 'undefined' ? window : null,
@@ -179,8 +172,6 @@ export function usePreferencesController() {
   const updateProfile = useCallback((patch: Partial<UserProfile>): StorageWriteResult => {
     const nextProfile: UserProfile = { ...profileRef.current, ...patch };
     const writeResult = saveProfile(nextProfile);
-    // If an avatar upload specifically overflows browser storage quota, keep the previous valid avatar
-    // intact rather than leaving the user with an unsaved photo that vanishes on reload.
     if (!writeResult.ok && writeResult.error === 'quota_exceeded' && patch.avatarImage) {
       return writeResult;
     }

@@ -45,15 +45,6 @@ function defaultNow(): number {
     : Date.now();
 }
 
-/**
- * Orchestrates a Stockfish bot turn with distinct handling for:
- * 1. Intentional cancellations (`cancelled` / superseded / terminated) — exits immediately with no retry or error.
- * 2. Empty / null engine replies (`no_move`, e.g. `bestmove (none)`) — resets worker and retries up to `maxAutoRetries`.
- * 3. Runtime / timeout errors or illegal UCI replies — resets worker and retries up to `maxAutoRetries`.
- *
- * When bounded retries are exhausted, surfaces a typed `BotTurnError` so the UI can let the player
- * recover the match (Retry / Takeback / New Match) instead of stalling permanently on the bot's turn.
- */
 export async function executeBotTurn({
   fen,
   level,
@@ -86,7 +77,6 @@ export async function executeBotTurn({
       try {
         resetOpponent?.();
       } catch {
-        // Ignore worker termination faults during recovery reset
       }
       if (retryDelayMs > 0) {
         await sleep(retryDelayMs);
@@ -159,7 +149,20 @@ export async function executeBotTurn({
     const from = uciMove.slice(0, 2) as Square;
     const to = uciMove.slice(2, 4) as Square;
     const promotion = uciMove.length === 5 ? (uciMove[4] as PieceSymbol) : undefined;
-    const applied = applyUciMove(from, to, promotion);
+    let applied = false;
+    try {
+      applied = applyUciMove(from, to, promotion);
+    } catch (err) {
+      if (isCancelled()) {
+        return { status: 'cancelled', reason: 'cancelled' };
+      }
+      lastError = {
+        kind: 'runtime',
+        message: err instanceof Error ? err.message : 'Failed to apply Stockfish move.',
+        attempts: attempt,
+      };
+      continue;
+    }
     if (applied) {
       return { status: 'applied', move: uciMove, attempts: attempt };
     }

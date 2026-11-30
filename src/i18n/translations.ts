@@ -40,13 +40,11 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
 ];
 
 export const EN_TRANSLATIONS = {
-  // Navigation & Brand
   brandSubtitle: 'Chess & Stockfish',
   navHome: 'Home',
   navSettings: 'Settings',
   navProfile: 'Profile',
 
-  // Home Mode Hub
   homeSubtitleSuffix: 'Choose a mode to play or rate a match with Stockfish',
   matchesCount: 'Matches',
   avgAcc: 'Avg Acc',
@@ -99,7 +97,6 @@ export const EN_TRANSLATIONS = {
   viewAll: 'View All',
   rateMatch: 'Rate Match',
 
-  // Profile View
   profileTitle: 'Player Profile',
   profileSubtitle: 'Manage your chess identity, upload a profile photo, and inspect your Stockfish-rated match archive.',
   changePhoto: 'Change',
@@ -121,7 +118,6 @@ export const EN_TRANSLATIONS = {
   movesUnit: 'moves',
   estEloPrefix: 'Est.',
 
-  // Settings Root & Subpages
   settingsTitle: 'Settings',
   settingsSubtitle:
     'Select a category to customize themes, icons, boards, pieces, animations, language, and Stockfish defaults.',
@@ -217,7 +213,6 @@ export const EN_TRANSLATIONS = {
   piecesLabel: 'Pieces',
   boardLabel: 'Board',
 
-  // Animation Settings
   animIntensityHeading: 'Animation Preset',
   animOff: 'Off',
   animOffDesc: 'Instant transitions with zero motion for maximum speed.',
@@ -300,7 +295,6 @@ export const EN_TRANSLATIONS = {
   checkmateBanner: 'Checkmate',
   animResetPreset: 'Reset Preset',
 
-  // Gameplay Settings
   toggleEvalBar: 'Show Evaluation Bar',
   toggleMaterialDiff: 'Show Material Difference',
   toggleCoords: 'Board Coordinates',
@@ -313,7 +307,6 @@ export const EN_TRANSLATIONS = {
   audioMuted: 'Audio muted',
   audioOn: 'Audio on',
 
-  // Arena & Right Panel
   arenaVsStockfish: 'vs Stockfish',
   arenaNewBtn: 'New',
   tabMoves: 'Moves',
@@ -337,7 +330,6 @@ export const EN_TRANSLATIONS = {
   actionFlip: 'Flip',
   actionNewMatch: 'New Match',
 
-  // Match Rating Panel
   matchRatingTitle: 'Stockfish Match Rating',
   reRate: 'Re-Rate',
   evaluatingMoves: 'Stockfish evaluating move by move…',
@@ -356,7 +348,6 @@ export const EN_TRANSLATIONS = {
   cancel: 'Cancel',
   analyzeAndRate: 'Analyze & Rate',
 
-  // Move Classifications
   clsBook: 'Book',
   clsBrilliant: 'Brilliant',
   clsGreat: 'Great',
@@ -367,12 +358,10 @@ export const EN_TRANSLATIONS = {
   clsMistake: 'Mistake',
   clsBlunder: 'Blunder',
 
-  // EvalBar
   evalEqual: 'Equal position',
   evalCheckmate: 'Checkmate',
   evalMateIn: 'Mate in',
 
-  // Modals
   matchPaused: 'Match Paused',
   clocksFrozen: 'Clocks are frozen until you resume.',
   resumeMatch: 'Resume Match',
