@@ -1278,6 +1278,233 @@ body {
   }
 }
 
+/* ============================================================================
+   CHECKMATE & DEAD (DEFEATED) KING ANIMATIONS
+   ============================================================================ */
+
+/* Subtle tactile board micro-shake on checkmate strike */
+@keyframes board-checkmate-shake {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  18% {
+    transform: translate3d(calc(-3.5px * var(--anim-impact-scale, 1)), calc(1.5px * var(--anim-impact-scale, 1)), 0);
+  }
+  38% {
+    transform: translate3d(calc(3.5px * var(--anim-impact-scale, 1)), calc(-1.5px * var(--anim-impact-scale, 1)), 0);
+  }
+  60% {
+    transform: translate3d(calc(-2px * var(--anim-impact-scale, 1)), calc(1px * var(--anim-impact-scale, 1)), 0);
+  }
+  80% {
+    transform: translate3d(calc(1.2px * var(--anim-impact-scale, 1)), 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Defeated King Checkmate Topple: sharp hit recoil -> accelerating gravity fall -> wooden bounce -> rests neatly inside its own square */
+@keyframes king-topple {
+  0% {
+    transform: translate3d(0%, 0%, 0) rotate(0deg) scale(1);
+    filter: none;
+  }
+  14% {
+    transform: translate3d(calc(var(--topple-dir, 1) * -3%), -6%, 0)
+      rotate(calc(var(--topple-dir, 1) * -12deg))
+      scale(1.06, 0.96);
+    filter: brightness(1.38) drop-shadow(0 0 12px rgba(239, 68, 68, 0.72));
+  }
+  44% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 2%), 0%, 0)
+      rotate(calc(var(--topple-dir, 1) * 44deg))
+      scale(0.95);
+    filter: saturate(0.72) brightness(0.95);
+  }
+  68% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 4.5%), 10%, 0)
+      rotate(calc(var(--topple-dir, 1) * 93deg))
+      scale(0.86, 0.84);
+    filter: saturate(0.42) brightness(0.86) drop-shadow(0 5px 5px rgba(0, 0, 0, 0.5));
+  }
+  82% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 3%), 6%, 0)
+      rotate(calc(var(--topple-dir, 1) * 78deg))
+      scale(0.85);
+    filter: saturate(0.38) brightness(0.84) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.45));
+  }
+  92% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 4%), 8.5%, 0)
+      rotate(calc(var(--topple-dir, 1) * 88deg))
+      scale(0.84);
+    filter: saturate(0.35) brightness(0.84) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  }
+  100% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 3.5%), 8%, 0)
+      rotate(calc(var(--topple-dir, 1) * 86deg))
+      scale(0.84);
+    filter: saturate(0.35) brightness(0.84) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  }
+}
+
+/* Dignified King Surrender Tip-Over (Resignation / Timeout) */
+@keyframes king-surrender {
+  0% {
+    transform: translate3d(0%, 0%, 0) rotate(0deg) scale(1);
+    filter: none;
+  }
+  30% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 1.5%), 2%, 0)
+      rotate(calc(var(--topple-dir, 1) * 22deg))
+      scale(0.96);
+    filter: saturate(0.75) brightness(0.94);
+  }
+  74% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 4%), 9.5%, 0)
+      rotate(calc(var(--topple-dir, 1) * 89deg))
+      scale(0.85);
+    filter: saturate(0.42) brightness(0.85) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.45));
+  }
+  88% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 3%), 7%, 0)
+      rotate(calc(var(--topple-dir, 1) * 81deg))
+      scale(0.84);
+    filter: saturate(0.38) brightness(0.84) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  }
+  100% {
+    transform: translate3d(calc(var(--topple-dir, 1) * 3.5%), 8%, 0)
+      rotate(calc(var(--topple-dir, 1) * 85deg))
+      scale(0.84);
+    filter: saturate(0.38) brightness(0.84) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+  }
+}
+
+@keyframes checkmate-ring-1 {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  20% {
+    opacity: var(--anim-impact-opacity, 0.92);
+    transform: scale(calc(0.95 * var(--anim-impact-scale, 1)));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(calc(2.15 * var(--anim-impact-scale, 1)));
+  }
+}
+
+@keyframes checkmate-ring-2 {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  26% {
+    opacity: calc(var(--anim-impact-opacity, 0.9) * 0.85);
+    transform: scale(calc(1.12 * var(--anim-impact-scale, 1)));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(calc(2.55 * var(--anim-impact-scale, 1)));
+  }
+}
+
+@keyframes checkmate-spark-fly {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+  }
+  18% {
+    opacity: var(--anim-impact-opacity, 0.92);
+    transform: translate3d(
+        calc(var(--spark-x, 0px) * 0.32 * var(--anim-impact-scale, 1)),
+        calc(var(--spark-y, 0px) * 0.32 * var(--anim-impact-scale, 1)),
+        0
+      )
+      scale(1.15)
+      rotate(var(--spark-rot, 45deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(
+        calc(var(--spark-x, 0px) * 1.15 * var(--anim-impact-scale, 1)),
+        calc(var(--spark-y, 0px) * 1.15 * var(--anim-impact-scale, 1)),
+        0
+      )
+      scale(0.15)
+      rotate(calc(var(--spark-rot, 45deg) * 2));
+  }
+}
+
+@keyframes checkmate-ko-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+
+@keyframes victory-king-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+
+@keyframes dead-king-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(-18deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.16) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes checkmate-banner-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.02);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+
 .anim-view-enter {
   animation: view-enter calc(210ms * var(--anim-mult)) var(--anim-ease) both;
 }
@@ -1418,6 +1645,54 @@ body {
   animation: check-pulse 1.55s ease-in-out infinite;
 }
 
+.anim-board-checkmate-shake {
+  animation: board-checkmate-shake 270ms cubic-bezier(0.36, 0.07, 0.19, 0.97) 95ms both;
+}
+
+.anim-king-topple {
+  transform-origin: 50% 56%;
+  will-change: transform, filter;
+  animation: king-topple 760ms cubic-bezier(0.22, 0.82, 0.3, 1) 110ms both;
+}
+
+.anim-king-surrender {
+  transform-origin: 50% 56%;
+  will-change: transform, filter;
+  animation: king-surrender 620ms cubic-bezier(0.25, 0.72, 0.35, 1) 60ms both;
+}
+
+.anim-checkmate-ko-glow {
+  animation: checkmate-ko-glow 420ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.anim-checkmate-ring-1 {
+  will-change: transform, opacity;
+  animation: checkmate-ring-1 620ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+}
+
+.anim-checkmate-ring-2 {
+  will-change: transform, opacity;
+  animation: checkmate-ring-2 720ms cubic-bezier(0.16, 1, 0.3, 1) 185ms both;
+}
+
+.anim-checkmate-spark {
+  will-change: transform, opacity;
+  animation: checkmate-spark-fly 560ms cubic-bezier(0.16, 1, 0.3, 1) 115ms both;
+}
+
+.anim-victory-king-glow {
+  animation: victory-king-glow 680ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.anim-dead-king-badge {
+  animation: dead-king-badge-pop 340ms var(--anim-spring) 380ms both;
+}
+
+.anim-checkmate-banner {
+  will-change: transform, opacity;
+  animation: checkmate-banner-sweep 1140ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
 .anim-eval-fill {
   transition-property: transform;
   transition-duration: var(--anim-eval-ms, 440ms);
@@ -1460,6 +1735,18 @@ body {
 :root[data-animation-level="off"] .anim-badge-pop,
 :root[data-animation-level="off"] .anim-dot-pop,
 :root[data-animation-level="off"] .anim-check-pulse,
+:root[data-animation-level="off"] .anim-board-checkmate-shake,
+:root[data-animation-level="off"] .anim-king-topple,
+:root[data-animation-level="off"] .anim-king-surrender,
+:root[data-animation-level="off"] .anim-checkmate-ko-glow,
+:root[data-animation-level="off"] .anim-victory-king-glow,
+:root[data-animation-level="off"] .anim-dead-king-badge,
+:root[data-checkmate-anim="off"] .anim-board-checkmate-shake,
+:root[data-checkmate-anim="off"] .anim-king-topple,
+:root[data-checkmate-anim="off"] .anim-king-surrender,
+:root[data-checkmate-anim="off"] .anim-checkmate-ko-glow,
+:root[data-checkmate-anim="off"] .anim-victory-king-glow,
+:root[data-checkmate-anim="off"] .anim-dead-king-badge,
 :root[data-ui-transitions="off"] .anim-view-enter,
 :root[data-ui-transitions="off"] .anim-card-stagger,
 :root[data-ui-transitions="off"] .anim-backdrop-enter,
@@ -1481,6 +1768,14 @@ body {
 :root[data-animation-level="off"] .anim-capture-ring,
 :root[data-animation-level="off"] .anim-capture-shard,
 :root[data-animation-level="off"] .anim-promo-ring,
+:root[data-animation-level="off"] .anim-checkmate-ring-1,
+:root[data-animation-level="off"] .anim-checkmate-ring-2,
+:root[data-animation-level="off"] .anim-checkmate-spark,
+:root[data-animation-level="off"] .anim-checkmate-banner,
+:root[data-checkmate-anim="off"] .anim-checkmate-ring-1,
+:root[data-checkmate-anim="off"] .anim-checkmate-ring-2,
+:root[data-checkmate-anim="off"] .anim-checkmate-spark,
+:root[data-checkmate-anim="off"] .anim-checkmate-banner,
 :root[data-move-trail="off"] .anim-move-trail,
 :root[data-landing-ripple="off"] .anim-landing-ripple,
 :root[data-promotion-fx="off"] .anim-promo-ring {
@@ -1518,7 +1813,13 @@ body {
   .animate-piece-pop,
   .anim-badge-pop,
   .anim-dot-pop,
-  .anim-check-pulse {
+  .anim-check-pulse,
+  .anim-board-checkmate-shake,
+  .anim-king-topple,
+  .anim-king-surrender,
+  .anim-checkmate-ko-glow,
+  .anim-victory-king-glow,
+  .anim-dead-king-badge {
     animation: none !important;
   }
   .anim-move-trail,
@@ -1526,7 +1827,11 @@ body {
   .anim-capture-ghost,
   .anim-capture-ring,
   .anim-capture-shard,
-  .anim-promo-ring {
+  .anim-promo-ring,
+  .anim-checkmate-ring-1,
+  .anim-checkmate-ring-2,
+  .anim-checkmate-spark,
+  .anim-checkmate-banner {
     display: none !important;
   }
   .anim-eval-fill,

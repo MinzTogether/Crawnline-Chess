@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeMoveAnimation } from './moveAnimation';
+import { Chess } from 'chess.js';
+import {
+  computeMoveAnimation,
+  getGameOverModalDelayMs,
+  resolveBoardOutcomeAnimation,
+} from './moveAnimation';
 
 test('computeMoveAnimation computes accurate slide vector and SVG trail for standard move', () => {
   const result = computeMoveAnimation({
@@ -131,3 +136,119 @@ test('computeMoveAnimation flags promotions cleanly', () => {
   assert.ok(result);
   assert.equal(result.isPromotion, true);
 });
+
+test('resolveBoardOutcomeAnimation detects Fool Mate checkmate, locates both kings, and topples away from attacker', () => {
+  // Fool's Mate: 1. f3 e5 2. g4 Qh4#
+  const foolsMateFen = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+  const chess = new Chess(foolsMateFen);
+
+  const outcome = resolveBoardOutcomeAnimation({
+    chess,
+    fen: foolsMateFen,
+    orientation: 'w',
+    lastMove: { from: 'd8', to: 'h4', piece: 'q', color: 'b', san: 'Qh4#' },
+  });
+
+  assert.ok(outcome);
+  assert.equal(outcome.kind, 'checkmate');
+  assert.equal(outcome.defeatedKingColor, 'w');
+  assert.equal(outcome.defeatedKingSquare, 'e1');
+  assert.equal(outcome.winnerKingColor, 'b');
+  assert.equal(outcome.winnerKingSquare, 'e8');
+  // Delivering Queen is on h4 (col 7) to the right of White King e1 (col 4) -> topple left (-1)
+  assert.equal(outcome.toppleDirection, -1);
+});
+
+test('resolveBoardOutcomeAnimation keeps fallen king inward on outer files and supports resign/timeout', () => {
+  // Back-rank checkmate with Black King on h8 (col 7 from White's view) -> must topple inward (-1)
+  const h8MateFen = '4R2k/6pp/8/8/8/8/8/6K1 b - - 0 1';
+  const mateOutcome = resolveBoardOutcomeAnimation({
+    chess: new Chess(h8MateFen),
+    fen: h8MateFen,
+    orientation: 'w',
+    lastMove: { from: 'e1', to: 'e8', piece: 'r', color: 'w', san: 'Re8#' },
+  });
+  assert.ok(mateOutcome);
+  assert.equal(mateOutcome.defeatedKingSquare, 'h8');
+  assert.equal(mateOutcome.toppleDirection, -1);
+
+  // Starting position with no outcome returns null
+  const startChess = new Chess();
+  assert.equal(
+    resolveBoardOutcomeAnimation({ chess: startChess, fen: startChess.fen(), orientation: 'w' }),
+    null
+  );
+
+  // Explicit resignation tips the losing king over
+  const resignOutcome = resolveBoardOutcomeAnimation({
+    chess: startChess,
+    fen: startChess.fen(),
+    orientation: 'w',
+    boardOutcome: { kind: 'resign', loser: 'w', winner: 'b' },
+  });
+  assert.ok(resignOutcome);
+  assert.equal(resignOutcome.kind, 'resign');
+  assert.equal(resignOutcome.defeatedKingColor, 'w');
+  assert.equal(resignOutcome.defeatedKingSquare, 'e1');
+  assert.equal(resignOutcome.winnerKingSquare, 'e8');
+
+  // Explicit draw returns null (no fallen king)
+  assert.equal(
+    resolveBoardOutcomeAnimation({
+      chess: startChess,
+      fen: startChess.fen(),
+      orientation: 'w',
+      boardOutcome: { kind: 'draw' },
+    }),
+    null
+  );
+});
+
+test('getGameOverModalDelayMs scales cleanly across checkmate, decisive end, draw, and disabled states', () => {
+  assert.equal(
+    getGameOverModalDelayMs({
+      animationLevel: 'smooth',
+      checkmateAnimation: true,
+      reason: 'Checkmate',
+      isDecisive: true,
+    }),
+    1150
+  );
+  assert.equal(
+    getGameOverModalDelayMs({
+      animationLevel: 'smooth',
+      checkmateAnimation: true,
+      reason: 'Resignation',
+      isDecisive: true,
+    }),
+    720
+  );
+  assert.equal(
+    getGameOverModalDelayMs({
+      animationLevel: 'smooth',
+      checkmateAnimation: true,
+      reason: 'Stalemate',
+      isDecisive: false,
+    }),
+    300
+  );
+  assert.equal(
+    getGameOverModalDelayMs({
+      animationLevel: 'off',
+      checkmateAnimation: true,
+      reason: 'Checkmate',
+      isDecisive: true,
+    }),
+    0
+  );
+  assert.equal(
+    getGameOverModalDelayMs({
+      animationLevel: 'smooth',
+      checkmateAnimation: false,
+      reason: 'Checkmate',
+      isDecisive: true,
+    }),
+    0
+  );
+});
+

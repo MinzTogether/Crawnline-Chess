@@ -10,7 +10,12 @@ import {
 import type { PieceStyleId } from '../types/preferences';
 import { getChess960LegalTargets, type Chess960CastlingRights } from '../game/chess960';
 import { stripCastlingRights } from '../game/chessLogic';
-import { computeMoveAnimation, type BoardLastMoveInfo } from '../game/moveAnimation';
+import {
+  computeMoveAnimation,
+  resolveBoardOutcomeAnimation,
+  type BoardLastMoveInfo,
+  type BoardOutcomeInput,
+} from '../game/moveAnimation';
 import { ChessPiece } from './ChessPieces';
 import { EvalBar } from './EvalBar';
 import { MoveBadge } from './MoveBadge';
@@ -23,6 +28,17 @@ const CAPTURE_SHARDS = [
   { x: '30px', y: '8px', rot: '75deg' },
   { x: '-16px', y: '26px', rot: '-120deg' },
   { x: '16px', y: '26px', rot: '120deg' },
+] as const;
+
+const CHECKMATE_SPARKS = [
+  { x: '0px', y: '-40px', rot: '0deg', gold: true },
+  { x: '30px', y: '-28px', rot: '42deg', gold: false },
+  { x: '42px', y: '2px', rot: '88deg', gold: true },
+  { x: '28px', y: '30px', rot: '132deg', gold: false },
+  { x: '0px', y: '40px', rot: '180deg', gold: true },
+  { x: '-28px', y: '30px', rot: '-132deg', gold: false },
+  { x: '-42px', y: '2px', rot: '-88deg', gold: true },
+  { x: '-30px', y: '-28px', rot: '-42deg', gold: false },
 ] as const;
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -54,6 +70,7 @@ interface ChessBoardProps {
   evalStabilizing?: boolean;
   allowCastling?: boolean;
   chess960Rights?: Chess960CastlingRights | null;
+  boardOutcome?: BoardOutcomeInput | null;
   onMove: (from: Square, to: Square, promotion?: PieceSymbol) => boolean;
 }
 
@@ -82,6 +99,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   evalStabilizing = false,
   allowCastling = true,
   chess960Rights = null,
+  boardOutcome = null,
   onMove,
 }) => {
   const { t } = useI18n();
@@ -179,6 +197,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     }
     return null;
   }, [boardPieceMap, inCheck, turn]);
+
+  // Resolve Checkmate & Dead/Defeated King animation state (works across live games, Chess960, & review/history)
+  const outcomeAnim = useMemo(
+    () =>
+      resolveBoardOutcomeAnimation({
+        chess,
+        fen: effectiveFen,
+        orientation,
+        lastMove,
+        boardOutcome,
+      }),
+    [chess, effectiveFen, orientation, lastMove, boardOutcome]
+  );
 
   // Compute legal destinations for the selected or dragged piece
   const activeSource = draggingFrom ?? selectedSquare;
@@ -388,7 +419,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       <div
         ref={boardRef}
         data-testid="chess-board"
-        className="relative aspect-square w-full rounded-[5px] overflow-hidden shadow-[0_14px_38px_rgba(0,0,0,0.48)] ring-1 ring-white/[0.08] touch-none"
+        data-outcome-kind={outcomeAnim?.kind ?? undefined}
+        className={`relative aspect-square w-full rounded-[5px] overflow-hidden shadow-[0_14px_38px_rgba(0,0,0,0.48)] ring-1 ring-white/[0.08] touch-none ${
+          outcomeAnim?.kind === 'checkmate' ? 'anim-board-checkmate-shake' : ''
+        }`}
         onContextMenu={(e) => e.preventDefault()}
         onPointerMove={handleBoardPointerMove}
         onPointerUp={handleBoardPointerUp}
@@ -419,6 +453,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
               const isMarked = markedSquares.has(sq);
               const targetMeta = legalTargets.get(sq);
               const isCheckedKing = checkedKingSquare === sq;
+              const isDefeatedKing = outcomeAnim?.defeatedKingSquare === sq;
+              const isWinnerKing = outcomeAnim?.winnerKingSquare === sq;
 
               let bg = isLight ? theme.light : theme.dark;
               if (isLastFrom || isLastTo) {
@@ -440,6 +476,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                   key={sq}
                   type="button"
                   data-square={sq}
+                  data-dead-king={isDefeatedKing ? 'true' : undefined}
                   aria-label={`Square ${sq}, ${pieceLabel}`}
                   onClick={() => handleSquareClick(sq)}
                   onPointerDown={(e) => handlePointerDown(e, sq)}
@@ -454,13 +491,41 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     />
                   )}
 
-                  {/* King in check radial glow */}
-                  {isCheckedKing && (
+                  {/* King in check radial glow (superseded by KO spotlight when checkmated) */}
+                  {isCheckedKing && !isDefeatedKing && (
                     <span
                       className="absolute inset-0 pointer-events-none anim-check-pulse"
                       style={{
                         background:
                           'radial-gradient(circle at center, rgba(224,48,48,0.88) 0%, rgba(224,48,48,0.5) 55%, rgba(224,48,48,0) 80%)',
+                      }}
+                    />
+                  )}
+
+                  {/* Defeated / Dead King crimson KO radial spotlight */}
+                  {isDefeatedKing && outcomeAnim && (
+                    <span
+                      key={`ko-glow-${outcomeAnim.key}`}
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none z-[5] anim-checkmate-ko-glow"
+                      style={{
+                        background:
+                          outcomeAnim.kind === 'checkmate'
+                            ? 'radial-gradient(circle at center, rgba(220,38,38,0.92) 0%, rgba(153,27,27,0.62) 56%, rgba(127,29,29,0.08) 88%)'
+                            : 'radial-gradient(circle at center, rgba(185,28,28,0.72) 0%, rgba(127,29,29,0.4) 55%, rgba(127,29,29,0) 84%)',
+                      }}
+                    />
+                  )}
+
+                  {/* Victorious King subtle golden crown aura */}
+                  {isWinnerKing && outcomeAnim && (
+                    <span
+                      key={`win-glow-${outcomeAnim.key}`}
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none z-[5] anim-victory-king-glow"
+                      style={{
+                        background:
+                          'radial-gradient(circle at center, rgba(245,193,86,0.56) 0%, rgba(217,158,38,0.22) 56%, rgba(217,158,38,0) 84%)',
                       }}
                     />
                   )}
@@ -564,45 +629,119 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     </React.Fragment>
                   )}
 
-                  {/* Chess Piece SVG with upgraded movement styles & synchronized castling rook glide */}
+                  {/* Checkmate Shockwave Rings & Radiating Sparks on the Defeated King's square */}
+                  {isDefeatedKing && outcomeAnim?.kind === 'checkmate' && (
+                    <React.Fragment key={`mate-vfx-${outcomeAnim.key}`}>
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-[10%] rounded-full border-[3px] border-[#EF4444] shadow-[0_0_16px_rgba(239,68,68,0.85)] pointer-events-none z-[14] anim-checkmate-ring-1"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-[14%] rounded-full border-2 border-[#F6C945]/95 shadow-[0_0_12px_rgba(246,201,69,0.75)] pointer-events-none z-[14] anim-checkmate-ring-2"
+                      />
+                      {CHECKMATE_SPARKS.map((spark, sparkIdx) => (
+                        <span
+                          key={sparkIdx}
+                          aria-hidden="true"
+                          className={`absolute left-1/2 top-1/2 -ml-1 -mt-1 w-2 h-2 rounded-[2px] pointer-events-none z-[16] anim-checkmate-spark ${
+                            spark.gold
+                              ? 'bg-[#F6C945] shadow-[0_0_8px_rgba(246,201,69,0.85)]'
+                              : 'bg-[#F87171] shadow-[0_0_8px_rgba(239,68,68,0.85)]'
+                          }`}
+                          style={
+                            {
+                              '--spark-x': spark.x,
+                              '--spark-y': spark.y,
+                              '--spark-rot': spark.rot,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
+                    </React.Fragment>
+                  )}
+
+                  {/* Chess Piece SVG with upgraded movement styles, castling sync, and Dead King topple */}
                   {piece && draggingFrom !== sq && (() => {
                     const isPrimaryAnimated = Boolean(isLastTo && moveAnim);
                     const isRookAnimated = Boolean(
                       !isPrimaryAnimated && moveAnim?.secondaryRook && moveAnim.secondaryRook.square === sq
                     );
-                    const animClass = isPrimaryAnimated
-                      ? `anim-piece-slide${moveAnim?.isPromotion ? ' anim-promo-glow' : ''}`
-                      : isRookAnimated
-                        ? 'anim-rook-slide'
-                        : '';
-                    const animStyle = isPrimaryAnimated && moveAnim
+                    const isFallenKingPiece = Boolean(isDefeatedKing && piece.type === 'k' && outcomeAnim);
+
+                    const animClass = isFallenKingPiece
+                      ? outcomeAnim?.kind === 'checkmate'
+                        ? 'anim-king-topple'
+                        : 'anim-king-surrender'
+                      : isPrimaryAnimated
+                        ? `anim-piece-slide${moveAnim?.isPromotion ? ' anim-promo-glow' : ''}`
+                        : isRookAnimated
+                          ? 'anim-rook-slide'
+                          : '';
+
+                    const animStyle = isFallenKingPiece && outcomeAnim
                       ? ({
-                          '--slide-x': moveAnim.primary.slideX,
-                          '--slide-y': moveAnim.primary.slideY,
-                          '--anim-tilt-sign': String(moveAnim.primary.tiltSign),
+                          '--topple-dir': String(outcomeAnim.toppleDirection),
                         } as React.CSSProperties)
-                      : isRookAnimated && moveAnim?.secondaryRook
+                      : isPrimaryAnimated && moveAnim
                         ? ({
-                            '--slide-x': moveAnim.secondaryRook.slideX,
-                            '--slide-y': moveAnim.secondaryRook.slideY,
+                            '--slide-x': moveAnim.primary.slideX,
+                            '--slide-y': moveAnim.primary.slideY,
+                            '--anim-tilt-sign': String(moveAnim.primary.tiltSign),
                           } as React.CSSProperties)
-                        : undefined;
-                    const animKey = isPrimaryAnimated && moveAnim
-                      ? moveAnim.key
-                      : isRookAnimated && moveAnim
-                        ? `rook-${moveAnim.key}`
-                        : `${sq}-${piece.color}-${piece.type}`;
+                        : isRookAnimated && moveAnim?.secondaryRook
+                          ? ({
+                              '--slide-x': moveAnim.secondaryRook.slideX,
+                              '--slide-y': moveAnim.secondaryRook.slideY,
+                            } as React.CSSProperties)
+                          : undefined;
+
+                    const animKey = isFallenKingPiece && outcomeAnim
+                      ? `dead-king-${outcomeAnim.key}`
+                      : isPrimaryAnimated && moveAnim
+                        ? moveAnim.key
+                        : isRookAnimated && moveAnim
+                          ? `rook-${moveAnim.key}`
+                          : `${sq}-${piece.color}-${piece.type}`;
 
                     return (
                       <div
                         key={animKey}
-                        className={`w-[88%] h-[88%] relative ${isPrimaryAnimated ? 'z-[15]' : 'z-10'} pointer-events-none ${animClass}`}
+                        className={`w-[88%] h-[88%] relative ${
+                          isPrimaryAnimated || isFallenKingPiece ? 'z-[15]' : 'z-10'
+                        } pointer-events-none ${animClass}`}
                         style={animStyle}
                       >
                         <ChessPiece type={piece.type} color={piece.color} pieceStyle={pieceStyle} />
                       </div>
                     );
                   })()}
+
+                  {/* Defeated King '#' / Surrender Marker Badge */}
+                  {isDefeatedKing && outcomeAnim && (
+                    <span
+                      key={`dead-badge-${outcomeAnim.key}`}
+                      data-testid="dead-king-badge"
+                      aria-hidden="true"
+                      className="absolute -top-0.5 -right-0.5 z-[22] w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#DC2626] text-white border-[1.5px] border-white/90 shadow-[0_2px_8px_rgba(0,0,0,0.55)] flex items-center justify-center text-[11px] sm:text-xs font-black leading-none pointer-events-none anim-dead-king-badge"
+                    >
+                      {outcomeAnim.kind === 'checkmate' ? '#' : '×'}
+                    </span>
+                  )}
+
+                  {/* Victorious King Golden Crown Badge */}
+                  {isWinnerKing && outcomeAnim && (
+                    <span
+                      key={`win-badge-${outcomeAnim.key}`}
+                      data-testid="winner-king-badge"
+                      aria-hidden="true"
+                      className="absolute -top-0.5 -right-0.5 z-[22] w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#D99E26] text-[#1A1612] border-[1.5px] border-[#FFF3C4] shadow-[0_2px_8px_rgba(0,0,0,0.48)] flex items-center justify-center pointer-events-none anim-dead-king-badge"
+                    >
+                      <svg viewBox="0 0 16 16" className="w-3 h-3 sm:w-3.5 sm:h-3.5" fill="currentColor">
+                        <path d="M2 12.2h12v1.6H2v-1.6zm.4-1.4L1.4 5.2l3.4 2.4L8 3.2l3.2 4.4 3.4-2.4-1 5.6H2.4z" />
+                      </svg>
+                    </span>
+                  )}
 
                   {/* Chess.com-style move evaluation badge on destination square */}
                   {moveClassification && (
@@ -736,6 +875,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             }}
           >
             <ChessPiece type={draggedPiece.type} color={draggedPiece.color} pieceStyle={pieceStyle} />
+          </div>
+        )}
+
+        {/* Sleek On-Board Checkmate Callout Ribbon (brief dramatic sweep, pointer-events-none) */}
+        {outcomeAnim?.kind === 'checkmate' && (
+          <div
+            key={`mate-banner-${outcomeAnim.key}`}
+            data-testid="checkmate-banner"
+            aria-hidden="true"
+            className="absolute inset-x-0 top-1/2 -translate-y-1/2 z-[28] flex justify-center pointer-events-none px-4"
+          >
+            <div className="anim-checkmate-banner px-6 sm:px-8 py-2.5 sm:py-3 rounded-lg bg-[#141311]/90 border-y border-[#F6C945]/70 shadow-[0_14px_34px_rgba(0,0,0,0.65)] backdrop-blur-sm flex items-center gap-3">
+              <span className="w-2.5 h-2.5 rotate-45 bg-[#EF4444] shadow-[0_0_10px_rgba(239,68,68,0.85)] shrink-0" />
+              <span className="text-base sm:text-xl font-black tracking-[0.2em] uppercase text-[#FFF8E7]">
+                {t('checkmateBanner')}
+              </span>
+              <span className="w-2.5 h-2.5 rotate-45 bg-[#F6C945] shadow-[0_0_10px_rgba(246,201,69,0.85)] shrink-0" />
+            </div>
           </div>
         )}
 

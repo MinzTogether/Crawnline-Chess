@@ -214,3 +214,114 @@ export function computeMoveAnimation(params: {
     isCastle,
   };
 }
+
+export interface BoardOutcomeInput {
+  kind: 'checkmate' | 'resign' | 'timeout' | 'draw';
+  loser?: Color | null;
+  winner?: Color | null;
+}
+
+export interface BoardOutcomeAnimation {
+  kind: 'checkmate' | 'resign' | 'timeout';
+  defeatedKingColor: Color;
+  defeatedKingSquare: Square;
+  winnerKingColor: Color;
+  winnerKingSquare: Square | null;
+  /** +1 tips king clockwise (right), -1 tips counter-clockwise (left) away from strike & edges */
+  toppleDirection: 1 | -1;
+  key: string;
+}
+
+/**
+ * Resolves Checkmate and Defeated ("Dead") King animation state for any board position.
+ * Works automatically from FEN checkmate state (Live Play, Chess960, Review/Analysis)
+ * as well as explicit resign/timeout outcomes on the final ply.
+ */
+export function resolveBoardOutcomeAnimation(params: {
+  chess: Chess;
+  fen: string;
+  orientation: Color;
+  lastMove?: BoardLastMoveInfo | null;
+  boardOutcome?: BoardOutcomeInput | null;
+}): BoardOutcomeAnimation | null {
+  const { chess, fen, orientation, lastMove, boardOutcome } = params;
+
+  let kind: 'checkmate' | 'resign' | 'timeout' | null = null;
+  let defeatedKingColor: Color | null = null;
+
+  if (chess.isCheckmate()) {
+    kind = 'checkmate';
+    defeatedKingColor = chess.turn();
+  } else if (boardOutcome && (boardOutcome.kind === 'resign' || boardOutcome.kind === 'timeout') && boardOutcome.loser) {
+    kind = boardOutcome.kind;
+    defeatedKingColor = boardOutcome.loser;
+  }
+
+  if (!kind || !defeatedKingColor) return null;
+
+  const winnerKingColor: Color = defeatedKingColor === 'w' ? 'b' : 'w';
+  let defeatedKingSquare: Square | null = null;
+  let winnerKingSquare: Square | null = null;
+
+  const board = chess.board();
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (!p || p.type !== 'k') continue;
+      if (p.color === defeatedKingColor) defeatedKingSquare = p.square;
+      else if (p.color === winnerKingColor) winnerKingSquare = p.square;
+    }
+  }
+
+  if (!defeatedKingSquare) return null;
+
+  const kingGrid = squareToGrid(defeatedKingSquare, orientation);
+  let toppleDirection: 1 | -1 = 1;
+
+  if (kingGrid) {
+    // Keep toppled king inside the board frame when on extreme outer files
+    if (kingGrid.col === 7) {
+      toppleDirection = -1;
+    } else if (kingGrid.col === 0) {
+      toppleDirection = 1;
+    } else if (kind === 'checkmate' && lastMove) {
+      const attackerGrid = squareToGrid(lastMove.to, orientation);
+      if (attackerGrid && attackerGrid.col !== kingGrid.col) {
+        // Fall away from the delivering checkmate piece
+        toppleDirection = attackerGrid.col < kingGrid.col ? 1 : -1;
+      } else {
+        toppleDirection = kingGrid.col >= 4 ? -1 : 1;
+      }
+    } else {
+      toppleDirection = kingGrid.col >= 4 ? -1 : 1;
+    }
+  }
+
+  const fenPlacement = fen.split(' ')[0];
+  return {
+    kind,
+    defeatedKingColor,
+    defeatedKingSquare,
+    winnerKingColor,
+    winnerKingSquare,
+    toppleDirection,
+    key: `${kind}-${defeatedKingSquare}-${fenPlacement}`,
+  };
+}
+
+/**
+ * Computes the dramatic reveal delay before GameOverModal appears so players can watch
+ * the checkmate strike and defeated king topple cleanly on the board.
+ */
+export function getGameOverModalDelayMs(params: {
+  animationLevel: 'off' | 'subtle' | 'smooth' | 'expressive';
+  checkmateAnimation: boolean;
+  reason: string;
+  isDecisive: boolean;
+}): number {
+  if (params.animationLevel === 'off' || !params.checkmateAnimation) return 0;
+  if (params.reason === 'Checkmate') return 1150;
+  if (params.isDecisive) return 720;
+  return 300;
+}
+

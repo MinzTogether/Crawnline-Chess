@@ -60,7 +60,15 @@ function playWoodTap(freqStart: number, freqEnd: number, duration: number, gainP
   osc.stop(now + duration + 0.01);
 }
 
-export type ChessSoundType = 'move' | 'capture' | 'castle' | 'check' | 'promote' | 'gameover' | 'illegal';
+export type ChessSoundType =
+  | 'move'
+  | 'capture'
+  | 'castle'
+  | 'check'
+  | 'checkmate'
+  | 'promote'
+  | 'gameover'
+  | 'illegal';
 
 export function playChessSound(type: ChessSoundType, muted: boolean) {
   if (muted) return;
@@ -104,6 +112,15 @@ export function playChessSound(type: ChessSoundType, muted: boolean) {
         playWoodTap(310, 100, 0.07, 0.2);
         break;
       }
+      case 'checkmate':
+        // Decisive strike + wooden king topple double-tap + royal triad finish
+        playWoodTap(460, 88, 0.11, 0.32, 0);
+        playWoodTap(185, 62, 0.13, 0.22, 0.18);
+        playWoodTap(150, 74, 0.08, 0.14, 0.36);
+        playWoodTap(392, 390, 0.28, 0.13, 0.12);
+        playWoodTap(494, 492, 0.32, 0.13, 0.2);
+        playWoodTap(587, 585, 0.42, 0.16, 0.28);
+        break;
       case 'promote':
         playWoodTap(440, 520, 0.09, 0.16, 0);
         playWoodTap(587, 660, 0.12, 0.18, 0.07);

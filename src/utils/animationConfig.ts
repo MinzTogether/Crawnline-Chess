@@ -18,6 +18,7 @@ export interface AnimationSettings {
   landingRippleEffect?: boolean;
   castleRookAnimation?: boolean;
   promotionEffect?: boolean;
+  checkmateAnimation?: boolean;
   badgePopAnimation: boolean;
   boardHighlightsAnimation: boolean;
   evalBarAnimation: boolean;
@@ -39,6 +40,7 @@ export interface FullAnimationSettings {
   landingRippleEffect: boolean;
   castleRookAnimation: boolean;
   promotionEffect: boolean;
+  checkmateAnimation: boolean;
   badgePopAnimation: boolean;
   boardHighlightsAnimation: boolean;
   evalBarAnimation: boolean;
@@ -98,6 +100,7 @@ export const ANIMATION_PRESET_DEFAULTS: Record<
     landingRippleEffect: false,
     castleRookAnimation: false,
     promotionEffect: false,
+    checkmateAnimation: false,
     badgePopAnimation: false,
     boardHighlightsAnimation: false,
     evalBarAnimation: false,
@@ -117,6 +120,7 @@ export const ANIMATION_PRESET_DEFAULTS: Record<
     landingRippleEffect: false,
     castleRookAnimation: true,
     promotionEffect: true,
+    checkmateAnimation: true,
     badgePopAnimation: true,
     boardHighlightsAnimation: true,
     evalBarAnimation: true,
@@ -136,6 +140,7 @@ export const ANIMATION_PRESET_DEFAULTS: Record<
     landingRippleEffect: true,
     castleRookAnimation: true,
     promotionEffect: true,
+    checkmateAnimation: true,
     badgePopAnimation: true,
     boardHighlightsAnimation: true,
     evalBarAnimation: true,
@@ -155,6 +160,7 @@ export const ANIMATION_PRESET_DEFAULTS: Record<
     landingRippleEffect: true,
     castleRookAnimation: true,
     promotionEffect: true,
+    checkmateAnimation: true,
     badgePopAnimation: true,
     boardHighlightsAnimation: true,
     evalBarAnimation: true,
@@ -209,6 +215,7 @@ export interface ResolvedAnimationTokens {
     landingRipple: 'on' | 'off';
     castleAnim: 'on' | 'off';
     promotionFx: 'on' | 'off';
+    checkmateAnim: 'on' | 'off';
     badgeMotion: 'on' | 'off';
     highlightMotion: 'on' | 'off';
     evalMotion: 'on' | 'off';
@@ -254,6 +261,9 @@ export function resolveAnimationTokens(settings: AnimationSettings): ResolvedAni
   const promotionFxActive =
     !isOff &&
     (settings.promotionEffect ?? ANIMATION_PRESET_DEFAULTS.smooth.promotionEffect);
+  const checkmateAnimActive =
+    !isOff &&
+    (settings.checkmateAnimation ?? ANIMATION_PRESET_DEFAULTS.smooth.checkmateAnimation);
 
   const arcFactor = arcPct / 100;
   const impactFactor = impactPct / 100;
@@ -303,6 +313,7 @@ export function resolveAnimationTokens(settings: AnimationSettings): ResolvedAni
       landingRipple: landingRippleActive ? 'on' : 'off',
       castleAnim: castleAnimActive ? 'on' : 'off',
       promotionFx: promotionFxActive ? 'on' : 'off',
+      checkmateAnim: checkmateAnimActive ? 'on' : 'off',
       badgeMotion: !isOff && settings.badgePopAnimation ? 'on' : 'off',
       highlightMotion: !isOff && settings.boardHighlightsAnimation ? 'on' : 'off',
       evalMotion: !isOff && settings.evalBarAnimation ? 'on' : 'off',

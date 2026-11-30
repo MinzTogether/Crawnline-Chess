@@ -107,6 +107,7 @@ test('resolveAnimationTokens zeroes durations and disables channels when preset 
   assert.equal(tokens.dataset.landingRipple, 'off');
   assert.equal(tokens.dataset.castleAnim, 'off');
   assert.equal(tokens.dataset.promotionFx, 'off');
+  assert.equal(tokens.dataset.checkmateAnim, 'off');
   assert.equal(tokens.dataset.badgeMotion, 'off');
   assert.equal(tokens.dataset.highlightMotion, 'off');
   assert.equal(tokens.dataset.evalMotion, 'off');
@@ -130,6 +131,7 @@ test('resolveAnimationTokens respects fine-grained custom sliders, easing, types
     landingRippleEffect: false,
     castleRookAnimation: true,
     promotionEffect: false,
+    checkmateAnimation: false,
     badgePopAnimation: false,
     boardHighlightsAnimation: true,
     evalBarAnimation: false,
@@ -150,6 +152,7 @@ test('resolveAnimationTokens respects fine-grained custom sliders, easing, types
   assert.equal(tokens.dataset.landingRipple, 'off');
   assert.equal(tokens.dataset.castleAnim, 'on');
   assert.equal(tokens.dataset.promotionFx, 'off');
+  assert.equal(tokens.dataset.checkmateAnim, 'off');
   assert.equal(tokens.dataset.badgeMotion, 'off');
   assert.equal(tokens.dataset.highlightMotion, 'on');
   assert.equal(tokens.dataset.evalMotion, 'off');

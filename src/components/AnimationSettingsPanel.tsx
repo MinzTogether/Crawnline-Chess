@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Check, Play, RotateCcw, Swords } from 'lucide-react';
+import { AlertTriangle, Check, Crown, Play, RotateCcw, Swords } from 'lucide-react';
 import type { BoardTheme } from '../types/chess';
 import type {
   AnimationEasingId,
@@ -38,6 +38,15 @@ const PREVIEW_SHARDS = [
   { x: '14px', y: '22px', rot: '120deg' },
 ] as const;
 
+const PREVIEW_CHECKMATE_SPARKS = [
+  { x: '0px', y: '-28px', rot: '0deg', gold: true },
+  { x: '24px', y: '-18px', rot: '45deg', gold: false },
+  { x: '28px', y: '8px', rot: '95deg', gold: true },
+  { x: '0px', y: '28px', rot: '180deg', gold: false },
+  { x: '-28px', y: '8px', rot: '-95deg', gold: true },
+  { x: '-24px', y: '-18px', rot: '-45deg', gold: false },
+] as const;
+
 export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
   preferences,
   activeBoard,
@@ -45,12 +54,12 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
 }) => {
   const { t } = useI18n();
   const [previewStep, setPreviewStep] = useState<number>(0);
-  const [previewMode, setPreviewMode] = useState<'move' | 'capture'>('move');
+  const [previewMode, setPreviewMode] = useState<'move' | 'capture' | 'checkmate'>('move');
   const [previewCheckActive, setPreviewCheckActive] = useState<boolean>(false);
 
   const isOff = preferences.animationLevel === 'off';
 
-  const triggerPreview = (mode: 'move' | 'capture' = 'move') => {
+  const triggerPreview = (mode: 'move' | 'capture' | 'checkmate' = 'move') => {
     setPreviewMode(mode);
     setPreviewStep((s) => s + 1);
   };
@@ -216,8 +225,10 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
 
   // Preview 4x2 mini-board geometry:
   // Knight moves between (col 0, row 1) and (col 2, row 0).
-  // When previewMode === 'capture', a Black Pawn ghost gets captured right at the Knight's landing square!
-  const previewAtDest = previewStep % 2 === 1;
+  // In 'capture' mode, a Black Pawn ghost gets captured at the Knight's landing square.
+  // In 'checkmate' mode, the Knight always strikes into (col 2, row 0) to deliver checkmate to the Black King on (col 3, row 0).
+  const isCheckmatePreview = previewMode === 'checkmate' && previewStep > 0;
+  const previewAtDest = isCheckmatePreview ? true : previewStep % 2 === 1;
   const knightOriginCol = previewAtDest ? 0 : 2;
   const knightOriginRow = previewAtDest ? 1 : 0;
   const knightDestCol = previewAtDest ? 2 : 0;
@@ -229,7 +240,13 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
   const knockX = knightDestCol >= knightOriginCol ? '82%' : '-82%';
   const knockY = knightDestRow <= knightOriginRow ? '-58%' : '42%';
   const knockRot = knightDestCol >= knightOriginCol ? '34deg' : '-34deg';
-  const previewEvalScale = previewMode === 'capture' && previewStep > 0 ? 0.84 : previewAtDest ? 0.72 : 0.46;
+  const previewEvalScale = isCheckmatePreview
+    ? 1
+    : previewMode === 'capture' && previewStep > 0
+      ? 0.84
+      : previewAtDest
+        ? 0.72
+        : 0.46;
 
   // SVG trail coordinates inside 400x200 viewBox for 4x2 board
   const trailX1 = knightOriginCol * 100 + 50;
@@ -274,6 +291,15 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
             </button>
             <button
               type="button"
+              data-testid="replay-checkmate-preview"
+              onClick={() => triggerPreview('checkmate')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#DC2626]/15 hover:bg-[#DC2626]/25 border border-[#EF4444]/60 text-[var(--app-text)] text-xs font-bold cursor-pointer anim-interactive whitespace-nowrap"
+            >
+              <Crown className="w-3.5 h-3.5 text-[#F6C945]" />
+              <span>{t('animPreviewCheckmate')}</span>
+            </button>
+            <button
+              type="button"
               data-testid="preview-toggle-check"
               aria-pressed={previewCheckActive}
               onClick={() => setPreviewCheckActive((v) => !v)}
@@ -310,8 +336,11 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
           </div>
 
           <div
+            key={isCheckmatePreview ? `preview-board-mate-${previewStep}` : 'preview-board-steady'}
             data-testid="anim-preview-board"
-            className="relative flex-1 grid grid-cols-4 grid-rows-2 rounded-lg overflow-hidden border border-black/25 shadow-sm"
+            className={`relative flex-1 grid grid-cols-4 grid-rows-2 rounded-lg overflow-hidden border border-black/25 shadow-sm ${
+              isCheckmatePreview ? 'anim-board-checkmate-shake' : ''
+            }`}
           >
             {[0, 1, 2, 3, 4, 5, 6, 7].map((idx) => {
               const row = Math.floor(idx / 4);
@@ -336,10 +365,11 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
               return (
                 <div
                   key={idx}
+                  data-preview-dead-king={isBlackKingHere && isCheckmatePreview ? 'true' : undefined}
                   className="relative aspect-square flex items-center justify-center p-1"
                   style={{ backgroundColor: bg }}
                 >
-                  {isBlackKingHere && previewCheckActive && (
+                  {isBlackKingHere && previewCheckActive && !isCheckmatePreview && (
                     <span
                       className="absolute inset-0 pointer-events-none anim-check-pulse"
                       style={{
@@ -348,6 +378,42 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
                       }}
                     />
                   )}
+                  {isBlackKingHere && isCheckmatePreview && (
+                    <React.Fragment key={`preview-mate-vfx-${previewStep}`}>
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 pointer-events-none z-[5] anim-checkmate-ko-glow"
+                        style={{
+                          background:
+                            'radial-gradient(circle at center, rgba(220,38,38,0.92) 0%, rgba(153,27,27,0.6) 58%, rgba(127,29,29,0.08) 88%)',
+                        }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-[10%] rounded-full border-2 border-[#EF4444] shadow-[0_0_12px_rgba(239,68,68,0.85)] pointer-events-none z-[14] anim-checkmate-ring-1"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-[14%] rounded-full border-2 border-[#F6C945]/95 pointer-events-none z-[14] anim-checkmate-ring-2"
+                      />
+                      {PREVIEW_CHECKMATE_SPARKS.map((spark, sIdx) => (
+                        <span
+                          key={sIdx}
+                          aria-hidden="true"
+                          className={`absolute left-1/2 top-1/2 -ml-1 -mt-1 w-1.5 h-1.5 rounded-[2px] pointer-events-none z-[16] anim-checkmate-spark ${
+                            spark.gold ? 'bg-[#F6C945]' : 'bg-[#F87171]'
+                          }`}
+                          style={
+                            {
+                              '--spark-x': spark.x,
+                              '--spark-y': spark.y,
+                              '--spark-rot': spark.rot,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
+                    </React.Fragment>
+                  )}
                   {isLegalDotHere && (
                     <span
                       key={`dot-${previewStep}`}
@@ -355,9 +421,29 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
                     />
                   )}
                   {isBlackKingHere && (
-                    <div className="w-[84%] h-[84%] relative z-10 pointer-events-none">
+                    <div
+                      key={isCheckmatePreview ? `preview-dead-king-${previewStep}` : 'preview-king-alive'}
+                      style={
+                        isCheckmatePreview
+                          ? ({ '--topple-dir': '-1' } as React.CSSProperties)
+                          : undefined
+                      }
+                      className={`w-[84%] h-[84%] relative z-[15] pointer-events-none ${
+                        isCheckmatePreview ? 'anim-king-topple' : ''
+                      }`}
+                    >
                       <ChessPiece type="k" color="b" pieceStyle={preferences.pieceStyle} />
                     </div>
+                  )}
+                  {isBlackKingHere && isCheckmatePreview && (
+                    <span
+                      key={`preview-dead-badge-${previewStep}`}
+                      data-testid="preview-dead-king-badge"
+                      aria-hidden="true"
+                      className="absolute top-0.5 right-0.5 z-[22] w-4 h-4 rounded-full bg-[#DC2626] text-white border border-white/90 shadow flex items-center justify-center text-[10px] font-black leading-none pointer-events-none anim-dead-king-badge"
+                    >
+                      #
+                    </span>
                   )}
                   {isTargetPawnWaiting && (
                     <div className="w-[80%] h-[80%] relative z-10 pointer-events-none opacity-85">
@@ -431,7 +517,7 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
                     </div>
                   )}
 
-                  {isKnightHere && previewStep > 0 && (
+                  {isKnightHere && previewStep > 0 && !isCheckmatePreview && (
                     <div
                       key={`badge-${previewStep}`}
                       className="absolute top-0.5 right-0.5 z-20 pointer-events-none anim-badge-pop"
@@ -491,6 +577,24 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
                   strokeLinecap="round"
                 />
               </svg>
+            )}
+
+            {/* Compact Checkmate Ribbon inside Motion Preview */}
+            {isCheckmatePreview && (
+              <div
+                key={`preview-mate-banner-${previewStep}`}
+                data-testid="preview-checkmate-banner"
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-2 z-[26] flex justify-center pointer-events-none px-2"
+              >
+                <div className="anim-checkmate-banner px-3 py-1 rounded bg-[#141311]/92 border border-[#F6C945]/70 shadow-lg flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rotate-45 bg-[#EF4444]" />
+                  <span className="text-[10px] font-black tracking-[0.18em] uppercase text-[#FFF8E7]">
+                    {t('checkmateBanner')}
+                  </span>
+                  <span className="w-1.5 h-1.5 rotate-45 bg-[#F6C945]" />
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -878,6 +982,17 @@ export const AnimationSettingsPanel: React.FC<AnimationSettingsPanelProps> = ({
               desc: t('animPromotionFxDesc'),
               checked: preferences.promotionEffect,
               toggle: () => onUpdatePreferences({ promotionEffect: !preferences.promotionEffect }),
+            },
+            {
+              id: 'checkmate-anim',
+              label: t('animCheckmateToggle'),
+              desc: t('animCheckmateDesc'),
+              checked: preferences.checkmateAnimation,
+              toggle: () => {
+                const next = !preferences.checkmateAnimation;
+                onUpdatePreferences({ checkmateAnimation: next });
+                if (next) triggerPreview('checkmate');
+              },
             },
             {
               id: 'badge-pop',

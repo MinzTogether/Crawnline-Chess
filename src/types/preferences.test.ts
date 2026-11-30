@@ -89,6 +89,7 @@ test('sanitizePreferences validates new animation types, capture effects, arc/im
     landingRippleEffect: false,
     castleRookAnimation: false,
     promotionEffect: false,
+    checkmateAnimation: 'invalid',
   });
 
   assert.equal(invalid.pieceAnimationType, DEFAULT_PREFERENCES.pieceAnimationType);
@@ -99,6 +100,7 @@ test('sanitizePreferences validates new animation types, capture effects, arc/im
   assert.equal(invalid.landingRippleEffect, false);
   assert.equal(invalid.castleRookAnimation, false);
   assert.equal(invalid.promotionEffect, false);
+  assert.equal(invalid.checkmateAnimation, DEFAULT_PREFERENCES.checkmateAnimation);
 
   const valid = sanitizePreferences({
     pieceAnimationType: 'warp',
@@ -107,6 +109,7 @@ test('sanitizePreferences validates new animation types, capture effects, arc/im
     pieceArcHeight: 165,
     impactIntensity: 135,
     moveTrailEffect: false,
+    checkmateAnimation: false,
   });
 
   assert.equal(valid.pieceAnimationType, 'warp');
@@ -115,6 +118,7 @@ test('sanitizePreferences validates new animation types, capture effects, arc/im
   assert.equal(valid.pieceArcHeight, 165);
   assert.equal(valid.impactIntensity, 135);
   assert.equal(valid.moveTrailEffect, false);
+  assert.equal(valid.checkmateAnimation, false);
 });
 
 test('sanitizeProfile enforces valid strings, hex color, and data:image avatar URLs', () => {

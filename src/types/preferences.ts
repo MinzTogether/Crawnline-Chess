@@ -609,6 +609,7 @@ export interface AppPreferences {
   landingRippleEffect: boolean;
   castleRookAnimation: boolean;
   promotionEffect: boolean;
+  checkmateAnimation: boolean;
   badgePopAnimation: boolean;
   boardHighlightsAnimation: boolean;
   evalBarAnimation: boolean;
@@ -642,6 +643,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   landingRippleEffect: true,
   castleRookAnimation: true,
   promotionEffect: true,
+  checkmateAnimation: true,
   badgePopAnimation: true,
   boardHighlightsAnimation: true,
   evalBarAnimation: true,
@@ -935,6 +937,7 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
     landingRippleEffect: readBool(payload.landingRippleEffect, DEFAULT_PREFERENCES.landingRippleEffect),
     castleRookAnimation: readBool(payload.castleRookAnimation, DEFAULT_PREFERENCES.castleRookAnimation),
     promotionEffect: readBool(payload.promotionEffect, DEFAULT_PREFERENCES.promotionEffect),
+    checkmateAnimation: readBool(payload.checkmateAnimation, DEFAULT_PREFERENCES.checkmateAnimation),
     badgePopAnimation: readBool(payload.badgePopAnimation, DEFAULT_PREFERENCES.badgePopAnimation),
     boardHighlightsAnimation: readBool(
       payload.boardHighlightsAnimation,

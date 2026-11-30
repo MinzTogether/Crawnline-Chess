@@ -69,7 +69,8 @@ import {
 } from './game/chess960';
 import { detectOpening } from './game/openings';
 import { shouldConfirmExitMatch } from './game/exitGuard';
-import { playChessSound } from './utils/sound';
+import { getGameOverModalDelayMs, type BoardOutcomeInput } from './game/moveAnimation';
+import { playChessSound, type ChessSoundType } from './utils/sound';
 import { resolveAnimationTokens } from './utils/animationConfig';
 import { AppLogoIcon, syncBrowserFavicon } from './components/AppIcons';
 import { ChessBoard } from './components/ChessBoard';
@@ -104,11 +105,13 @@ function scoresEqual(a: EvalScore | undefined, b: EvalScore): boolean {
 
 function resolveMoveSoundKind(flags: {
   gameEnded: boolean;
+  isCheckmate?: boolean;
   isCheck: boolean;
   isPromotion: boolean;
   isCastle: boolean;
   isCapture: boolean;
-}): 'gameover' | 'check' | 'promote' | 'castle' | 'capture' | 'move' {
+}): ChessSoundType {
+  if (flags.isCheckmate) return 'checkmate';
   if (flags.gameEnded) return 'gameover';
   if (flags.isCheck) return 'check';
   if (flags.isPromotion) return 'promote';
@@ -133,6 +136,7 @@ export default function App() {
 
   const [appState, setAppState] = useState<AppState>(() => (getAutostartFlag() ? 'playing' : 'title'));
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
+  const [gameOverModalReady, setGameOverModalReady] = useState(false);
   const [showNewMatchModal, setShowNewMatchModal] = useState(false);
   const [pendingExitTarget, setPendingExitTarget] = useState<HubSection | null>(null);
   const hasHistoryGuardRef = useRef<boolean>(false);
@@ -244,6 +248,7 @@ export default function App() {
     root.dataset.landingRipple = animTokens.dataset.landingRipple;
     root.dataset.castleAnim = animTokens.dataset.castleAnim;
     root.dataset.promotionFx = animTokens.dataset.promotionFx;
+    root.dataset.checkmateAnim = animTokens.dataset.checkmateAnim;
     root.dataset.badgeMotion = animTokens.dataset.badgeMotion;
     root.dataset.highlightMotion = animTokens.dataset.highlightMotion;
     root.dataset.evalMotion = animTokens.dataset.evalMotion;
@@ -618,6 +623,7 @@ export default function App() {
       setTimeoutLoser(null);
       setAgreedDraw(false);
       setGameOverDismissed(false);
+      setGameOverModalReady(false);
       setHintArrow(null);
       setIsBotThinking(false);
       setIsReviewing(false);
@@ -726,7 +732,7 @@ export default function App() {
       let newRecord: MoveRecord;
       let movedColor: Color;
       let gameEnded: boolean;
-      let soundKind: 'gameover' | 'check' | 'promote' | 'castle' | 'capture' | 'move';
+      let soundKind: ChessSoundType;
 
       if (ctx.isChess960 && ctx.initialChess960Rights) {
         const baseRights =
@@ -762,6 +768,7 @@ export default function App() {
         gameEnded = applied960.isCheckmate || applied960.isDraw || isThreefold;
         soundKind = resolveMoveSoundKind({
           gameEnded,
+          isCheckmate: applied960.isCheckmate,
           isCheck: applied960.isCheck,
           isPromotion: applied960.isPromotion,
           isCastle: applied960.isCastle,
@@ -801,6 +808,7 @@ export default function App() {
         };
         soundKind = resolveMoveSoundKind({
           gameEnded,
+          isCheckmate: applied.isCheckmate,
           isCheck: applied.isCheck,
           isPromotion: applied.isPromotion,
           isCastle: applied.isCastle,
@@ -902,6 +910,39 @@ export default function App() {
     positionLabel,
     pgnText,
     humanColor,
+  ]);
+
+  // Brief unobstructed beat so players watch Checkmate & Dead King topple before GameOverModal enters
+  useEffect(() => {
+    if (appState !== 'gameover') {
+      setGameOverModalReady(false);
+      return;
+    }
+
+    const delayMs = getGameOverModalDelayMs({
+      animationLevel: preferences.animationLevel,
+      checkmateAnimation: preferences.checkmateAnimation,
+      reason: termination.reason,
+      isDecisive: termination.winner === 'w' || termination.winner === 'b',
+    });
+
+    if (delayMs <= 0) {
+      setGameOverModalReady(true);
+      return;
+    }
+
+    setGameOverModalReady(false);
+    const timer = window.setTimeout(() => {
+      setGameOverModalReady(true);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    appState,
+    termination.reason,
+    termination.winner,
+    preferences.animationLevel,
+    preferences.checkmateAnimation,
   ]);
 
   // Real-time Stockfish Analysis Worker trigger whenever viewedFen changes
@@ -1323,6 +1364,7 @@ export default function App() {
     }
     if (appState === 'gameover') {
       setAppState('playing');
+      setGameOverModalReady(false);
     }
   }, [moves, activeMode, latestTurn, humanColor, appState, initialFen, cancelOngoingReview]);
 
@@ -1735,6 +1777,21 @@ export default function App() {
 
   const allowedBoardTurn: Color | 'both' = activeMode === 'stockfish' ? humanColor : 'both';
 
+  const boardOutcome: BoardOutcomeInput | null =
+    termination.isOver && isViewingLatest
+      ? termination.reason === 'Checkmate'
+        ? {
+            kind: 'checkmate',
+            winner: termination.winner === 'w' || termination.winner === 'b' ? termination.winner : null,
+            loser: termination.winner === 'w' ? 'b' : termination.winner === 'b' ? 'w' : null,
+          }
+        : resignedBy
+          ? { kind: 'resign', loser: resignedBy, winner: resignedBy === 'w' ? 'b' : 'w' }
+          : timeoutLoser
+            ? { kind: 'timeout', loser: timeoutLoser, winner: timeoutLoser === 'w' ? 'b' : 'w' }
+            : { kind: 'draw' }
+      : null;
+
   return (
     <LanguageProvider lang={preferences.language}>
       <div className="arena-shell min-h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col anim-view-enter">
@@ -1946,6 +2003,7 @@ export default function App() {
             evalStabilizing={stabilizedEval.isStabilizing}
             allowCastling={allowCastling}
             chess960Rights={viewedChess960Rights}
+            boardOutcome={boardOutcome}
             onMove={applyMove}
           />
 
@@ -1980,7 +2038,10 @@ export default function App() {
               <button
                 type="button"
                 data-testid="reopen-gameover-btn"
-                onClick={() => setGameOverDismissed(false)}
+                onClick={() => {
+                  setGameOverModalReady(true);
+                  setGameOverDismissed(false);
+                }}
                 className="font-bold text-[var(--app-accent)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {translate(preferences.language, 'showResultBanner')}
@@ -2062,7 +2123,7 @@ export default function App() {
         />
       )}
 
-      {appState === 'gameover' && !gameOverDismissed && (
+      {appState === 'gameover' && gameOverModalReady && !gameOverDismissed && (
         <GameOverModal
           termination={termination}
           whiteName={whiteName}
