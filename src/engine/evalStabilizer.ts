@@ -63,13 +63,17 @@ export function writeCachedEval(
 }
 
 /**
- * Normalizes a FEN to its position identity (board + side + castling + ep)
- * so transpositions / halfmove clock differences share cached evaluations safely.
+ * Normalizes a FEN to its evaluation cache key (board + side + castling + ep + halfmove clock).
+ * Preserves the 50-move halfmove clock so positions nearing the 50-move draw rule never reuse
+ * stale evaluations from earlier halfmove counts, while still ignoring fullmove number differences.
  */
 export function positionKeyFromFen(fen: string): string {
   const parts = fen.trim().split(/\s+/);
-  if (parts.length >= 4) {
-    return `${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]}`;
+  if (parts.length >= 5) {
+    return `${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]} ${parts[4]}`;
+  }
+  if (parts.length === 4) {
+    return `${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]} 0`;
   }
   return fen.trim();
 }

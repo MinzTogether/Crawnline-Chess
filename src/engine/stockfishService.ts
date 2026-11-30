@@ -981,12 +981,30 @@ export class StockfishAnalyzer {
   }
 }
 
+export type OpponentMoveResult =
+  | {
+      status: 'move';
+      move: string;
+    }
+  | {
+      status: 'cancelled';
+      reason: 'cancelled' | 'terminated' | 'superseded';
+    }
+  | {
+      status: 'no_move';
+      reason: string;
+    }
+  | {
+      status: 'error';
+      kind: 'timeout' | 'runtime';
+      error: string;
+    };
+
 interface PendingBotMove {
   fen: string;
   level: StockfishLevel;
   chess960: boolean;
-  resolve: (move: string | null) => void;
-  reject: (error: Error) => void;
+  resolve: (result: OpponentMoveResult) => void;
 }
 
 /**
@@ -1047,7 +1065,7 @@ export class StockfishOpponent {
       },
       onError: (err) => {
         if (this.lifecycleGeneration !== bootGen) return;
-        this.handleRuntimeFault(err);
+        this.handleRuntimeFault(err, 'runtime');
       },
     })
       .then((booted) => {
@@ -1131,20 +1149,28 @@ export class StockfishOpponent {
       this.worker.postMessage(command);
       return true;
     } catch (err) {
-      this.handleRuntimeFault(toError(err, `Failed to send UCI command to opponent: ${command}`));
+      this.handleRuntimeFault(
+        toError(err, `Failed to send UCI command to opponent: ${command}`),
+        'runtime'
+      );
       return false;
     }
   }
 
-  private handleRuntimeFault(err: Error) {
+  private handleRuntimeFault(err: Error, kind: 'timeout' | 'runtime') {
     const active = this.activeMove;
     const pending = this.pendingMove;
     this.activeMove = null;
     this.pendingMove = null;
     this.destroyWorkerOnly();
 
-    active?.reject(err);
-    pending?.reject(err);
+    const faultResult: OpponentMoveResult = {
+      status: 'error',
+      kind,
+      error: err.message,
+    };
+    active?.resolve(faultResult);
+    pending?.resolve(faultResult);
   }
 
   private handleStopTimeout() {
@@ -1160,7 +1186,7 @@ export class StockfishOpponent {
       this.init()
         .then(() => {
           if (this.cancelGeneration !== gen) {
-            queued.resolve(null);
+            queued.resolve({ status: 'cancelled', reason: 'cancelled' });
             return;
           }
           this.pendingMove = queued;
@@ -1168,10 +1194,14 @@ export class StockfishOpponent {
         })
         .catch((err) => {
           if (this.cancelGeneration !== gen) {
-            queued.resolve(null);
+            queued.resolve({ status: 'cancelled', reason: 'cancelled' });
             return;
           }
-          queued.reject(toError(err, 'Stockfish opponent restart failed after stop timeout'));
+          queued.resolve({
+            status: 'error',
+            kind: 'runtime',
+            error: toError(err, 'Stockfish opponent restart failed after stop timeout').message,
+          });
         });
     }
   }
@@ -1192,7 +1222,10 @@ export class StockfishOpponent {
 
     this.armOpTimer(moveTimeoutMs, () => {
       if (this.phase !== 'searching' || this.activeMove !== move) return;
-      this.handleRuntimeFault(new Error(`Stockfish opponent timed out after ${moveTimeoutMs}ms`));
+      this.handleRuntimeFault(
+        new Error(`Stockfish opponent timed out after ${moveTimeoutMs}ms`),
+        'timeout'
+      );
     });
 
     if (chess960 !== this.currentChess960) {
@@ -1228,7 +1261,14 @@ export class StockfishOpponent {
           this.phase = 'idle';
           const finished = this.activeMove;
           this.activeMove = null;
-          finished?.resolve(best.bestMove);
+          if (best.bestMove && best.bestMove.length >= 4) {
+            finished?.resolve({ status: 'move', move: best.bestMove });
+          } else {
+            finished?.resolve({
+              status: 'no_move',
+              reason: 'Stockfish returned no legal move for this position',
+            });
+          }
           if (this.pendingMove) {
             this.startPending();
           }
@@ -1237,20 +1277,45 @@ export class StockfishOpponent {
     }
   };
 
-  async computeMove(fen: string, level: StockfishLevel, chess960 = false): Promise<string | null> {
+  async computeMoveDetailed(
+    fen: string,
+    level: StockfishLevel,
+    chess960 = false
+  ): Promise<OpponentMoveResult> {
     const gen = this.cancelGeneration;
-    await this.init();
-    if (this.cancelGeneration !== gen || !this.worker) return null;
-
-    return new Promise<string | null>((resolve, reject) => {
-      if (this.pendingMove) {
-        this.pendingMove.resolve(null);
+    try {
+      await this.init();
+    } catch (err) {
+      if (this.cancelGeneration !== gen) {
+        return { status: 'cancelled', reason: 'cancelled' };
       }
-      this.pendingMove = { fen, level, chess960, resolve, reject };
+      return {
+        status: 'error',
+        kind: 'runtime',
+        error: toError(err, 'Stockfish opponent failed to initialize').message,
+      };
+    }
+
+    if (this.cancelGeneration !== gen) {
+      return { status: 'cancelled', reason: 'cancelled' };
+    }
+    if (!this.worker) {
+      return {
+        status: 'error',
+        kind: 'runtime',
+        error: 'Stockfish opponent worker unavailable',
+      };
+    }
+
+    return new Promise<OpponentMoveResult>((resolve) => {
+      if (this.pendingMove) {
+        this.pendingMove.resolve({ status: 'cancelled', reason: 'superseded' });
+      }
+      this.pendingMove = { fen, level, chess960, resolve };
 
       if (this.phase === 'searching') {
         if (this.activeMove) {
-          this.activeMove.resolve(null);
+          this.activeMove.resolve({ status: 'cancelled', reason: 'superseded' });
           this.activeMove = null;
         }
         this.phase = 'stopping';
@@ -1264,17 +1329,24 @@ export class StockfishOpponent {
     });
   }
 
+  async computeMove(fen: string, level: StockfishLevel, chess960 = false): Promise<string | null> {
+    const result = await this.computeMoveDetailed(fen, level, chess960);
+    if (result.status === 'move') return result.move;
+    if (result.status === 'error') throw new Error(result.error);
+    return null;
+  }
+
   cancel() {
     this.cancelGeneration += 1;
     if (this.pendingMove) {
       const p = this.pendingMove;
       this.pendingMove = null;
-      p.resolve(null);
+      p.resolve({ status: 'cancelled', reason: 'cancelled' });
     }
     if (this.activeMove) {
       const a = this.activeMove;
       this.activeMove = null;
-      a.resolve(null);
+      a.resolve({ status: 'cancelled', reason: 'cancelled' });
     }
     if (this.phase === 'searching' && this.worker) {
       this.phase = 'stopping';
@@ -1294,8 +1366,8 @@ export class StockfishOpponent {
 
     this.destroyWorkerOnly();
 
-    pending?.resolve(null);
-    active?.resolve(null);
+    pending?.resolve({ status: 'cancelled', reason: 'terminated' });
+    active?.resolve({ status: 'cancelled', reason: 'terminated' });
   }
 
   async restart(): Promise<void> {

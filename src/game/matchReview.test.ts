@@ -904,8 +904,9 @@ test('Game Review restart recovers immediately after cancellation and replaces c
   analyzer.terminate();
 });
 
-test('executeMatchReviewPass deduplicates repeated positions within a single pass while evaluating fresh on separate passes', async () => {
-  // 1. Nf3 Nf6 2. Ng1 Ng8 returns to the exact starting position (same normalized FEN key)
+test('executeMatchReviewPass separates evaluations with different 50-move halfmove clocks while deduplicating identical 5-field keys within a single pass', async () => {
+  // Part A: 1. Nf3 Nf6 2. Ng1 Ng8 returns to the starting piece placement, but halfmove clock
+  // advanced from 0 to 4 -> MUST NOT reuse the stale halfmove=0 cache entry.
   const repetitionMoves = buildSampleMoves([
     ['g1', 'f3'],
     ['g8', 'f6'],
@@ -913,45 +914,295 @@ test('executeMatchReviewPass deduplicates repeated positions within a single pas
     ['f6', 'g8'],
   ]);
 
-  let pass1Calls = 0;
-  const pass1 = await executeMatchReviewPass({
+  let diffHalfmoveCalls = 0;
+  const diffHalfmovePass = await executeMatchReviewPass({
     initialFen: START_FEN,
     moves: repetitionMoves,
     isStandardVariant: true,
     depth: 10,
-    evaluatePosition: async () => {
-      pass1Calls += 1;
-      return okEval(20, 'e2e4');
+    evaluatePosition: async (fen) => {
+      diffHalfmoveCalls += 1;
+      const halfmove = Number(fen.split(' ')[4] ?? '0');
+      return okEval(halfmove === 0 ? 25 : 10, 'e2e4');
     },
     isCancelled: () => false,
   });
 
-  assert.equal(pass1.completed, true);
-  // 5 FENs total (initial + 4 plies), but ply 4 repeats the initial FEN key -> only 4 engine calls needed
-  assert.equal(pass1Calls, 4);
-  assert.equal(pass1.reviewedMoves.length, 4);
-  for (const m of pass1.reviewedMoves) {
-    assert.ok(m.evalAfter);
-    assert.ok(m.classification);
-  }
+  assert.equal(diffHalfmovePass.completed, true);
+  // All 5 positions have distinct halfmove clocks (0, 1, 2, 3, 4) -> 5 distinct evaluations
+  assert.equal(diffHalfmoveCalls, 5);
+  assert.deepEqual(diffHalfmovePass.reviewedMoves[3].evalAfter, { type: 'cp', value: 10 });
 
-  // A new separate review pass must NOT reuse pass 1's cache (e.g., if depth or engine changed)
+  // Part B: Regression — same piece placement at halfmove=0 (+500cp) vs halfmove=96 (+15cp)
+  // MUST NOT reuse the halfmove=0 cached evaluation for halfmove=96.
+  const endgameStart = '4k3/8/8/8/8/8/4R3/4K3 w - - 0 40';
+  const endgameMid = '4k3/8/8/8/8/8/3R4/4K3 b - - 1 40';
+  const endgameNear50 = '4k3/8/8/8/8/8/4R3/4K3 w - - 96 88';
+  const halfmoveRegressionMoves: MoveRecord[] = [
+    {
+      ply: 1,
+      moveNumber: 40,
+      color: 'w',
+      san: 'Rd2',
+      uci: 'e2d2',
+      from: 'e2',
+      to: 'd2',
+      piece: 'r',
+      fenBefore: endgameStart,
+      fenAfter: endgameMid,
+    },
+    {
+      ply: 2,
+      moveNumber: 40,
+      color: 'b',
+      san: 'Kd8',
+      uci: 'e8d8',
+      from: 'e8',
+      to: 'd8',
+      piece: 'k',
+      fenBefore: endgameMid,
+      fenAfter: endgameNear50,
+    },
+  ];
+
+  const seenHalfmoves: number[] = [];
+  const halfmovePass = await executeMatchReviewPass({
+    initialFen: endgameStart,
+    moves: halfmoveRegressionMoves,
+    isStandardVariant: true,
+    depth: 10,
+    evaluatePosition: async (fen) => {
+      const hm = Number(fen.split(' ')[4] ?? '0');
+      seenHalfmoves.push(hm);
+      return okEval(hm >= 96 ? 15 : 500, 'e2d2');
+    },
+    isCancelled: () => false,
+  });
+
+  assert.equal(halfmovePass.completed, true);
+  assert.deepEqual(seenHalfmoves, [0, 1, 96]);
+  assert.deepEqual(halfmovePass.reviewedMoves[1].evalAfter, { type: 'cp', value: 15 });
+
+  // Part C: Identical 5-field key (same halfmove clock = 0, different fullmove number)
+  // deduplicates within a single pass and never leaks across separate passes.
+  const sameHalfmoveRepeatFen = '4k3/8/8/8/8/8/4R3/4K3 w - - 0 52';
+  const sameHalfmoveMoves: MoveRecord[] = [
+    halfmoveRegressionMoves[0],
+    {
+      ...halfmoveRegressionMoves[1],
+      fenAfter: sameHalfmoveRepeatFen,
+    },
+  ];
+
+  let pass1Calls = 0;
+  const pass1 = await executeMatchReviewPass({
+    initialFen: endgameStart,
+    moves: sameHalfmoveMoves,
+    isStandardVariant: true,
+    depth: 10,
+    evaluatePosition: async () => {
+      pass1Calls += 1;
+      return okEval(480, 'e2d2');
+    },
+    isCancelled: () => false,
+  });
+  assert.equal(pass1.completed, true);
+  assert.equal(pass1Calls, 2); // initialFen + ply 1; ply 2 shares exact 5-field key (halfmove=0)
+
   let pass2Calls = 0;
   const pass2 = await executeMatchReviewPass({
-    initialFen: START_FEN,
-    moves: repetitionMoves,
+    initialFen: endgameStart,
+    moves: sameHalfmoveMoves,
     isStandardVariant: true,
     depth: 12,
     evaluatePosition: async () => {
       pass2Calls += 1;
-      return okEval(45, 'd2d4');
+      return okEval(510, 'e2d2');
+    },
+    isCancelled: () => false,
+  });
+  assert.equal(pass2.completed, true);
+  assert.equal(pass2Calls, 2);
+  assert.deepEqual(pass2.reviewedMoves[1].evalAfter, { type: 'cp', value: 510 });
+});
+
+test('executeMatchReviewPass maintains Chess history and detects threefold repetition before evaluating position', async () => {
+  // Winning position for White (extra Queen), where players repeat 3 times:
+  // Start (occ #1) -> 1. Qa2 Kh8 2. Qa1 Kg8 (occ #2) -> 3. Qa2 Kh8 4. Qa1 Kg8 (occ #3 = threefold!)
+  const winningStartFen = '6k1/5ppp/8/8/8/8/5PPP/Q5K1 w - - 0 1';
+  const { Chess } = await import('chess.js');
+  const game = new Chess(winningStartFen);
+  const moveCoords: Array<[string, string]> = [
+    ['a1', 'a2'],
+    ['g8', 'h8'],
+    ['a2', 'a1'],
+    ['h8', 'g8'], // ply 4 -> 2nd occurrence (NOT yet threefold)
+    ['a1', 'a2'],
+    ['g8', 'h8'],
+    ['a2', 'a1'],
+    ['h8', 'g8'], // ply 8 -> 3rd occurrence (THREEFOLD REPETITION DRAW!)
+  ];
+
+  const moves: MoveRecord[] = [];
+  for (let i = 0; i < moveCoords.length; i++) {
+    const [from, to] = moveCoords[i];
+    const fenBefore = game.fen();
+    const mv = game.move({ from, to });
+    assert.ok(mv);
+    moves.push({
+      ply: i + 1,
+      moveNumber: Math.floor(i / 2) + 1,
+      color: mv.color,
+      san: mv.san,
+      uci: `${mv.from}${mv.to}`,
+      from: mv.from,
+      to: mv.to,
+      piece: mv.piece,
+      fenBefore,
+      fenAfter: game.fen(),
+    });
+  }
+
+  // Verify chess.js confirms threefold on the full history at ply 8
+  assert.equal(game.isThreefoldRepetition(), true);
+
+  const evaluatedFens: string[] = [];
+  const res = await executeMatchReviewPass({
+    initialFen: winningStartFen,
+    moves,
+    isStandardVariant: true,
+    depth: 10,
+    evaluatePosition: async (fen) => {
+      evaluatedFens.push(fen);
+      // Single-FEN Stockfish would see White up a full queen (+900cp) if repetition were ignored!
+      return okEval(900, 'a1a8');
     },
     isCancelled: () => false,
   });
 
-  assert.equal(pass2.completed, true);
-  assert.equal(pass2Calls, 4);
-  assert.deepEqual(pass2.reviewedMoves[3].evalAfter, { type: 'cp', value: 45 });
+  assert.equal(res.completed, true);
+  assert.equal(res.error, null);
+  // Ply 4 (2nd occurrence) is NOT threefold -> evaluated by engine (+900cp)
+  assert.deepEqual(res.reviewedMoves[3].evalAfter, { type: 'cp', value: 900 });
+  // Ply 8 (3rd occurrence) MUST be detected as threefold repetition draw (0cp) BEFORE calling Stockfish!
+  assert.deepEqual(res.reviewedMoves[7].evalAfter, { type: 'cp', value: 0 });
+  assert.equal(evaluatedFens.includes(moves[7].fenAfter), false);
+  assert.equal(evaluatedFens.length, 8); // initial + plies 1..7 only; ply 8 skipped engine!
+
+  // Part B: If an imported PGN continues past an unclaimed threefold repetition (ply 9: h3),
+  // ply 9 is a brand new position and MUST still be evaluated by Stockfish (not stuck as draw).
+  const fenBeforePly9 = game.fen();
+  const ply9 = game.move({ from: 'h2', to: 'h3' });
+  assert.ok(ply9);
+  const extendedMoves: MoveRecord[] = [
+    ...moves,
+    {
+      ply: 9,
+      moveNumber: 5,
+      color: ply9.color,
+      san: ply9.san,
+      uci: `${ply9.from}${ply9.to}`,
+      from: ply9.from,
+      to: ply9.to,
+      piece: ply9.piece,
+      fenBefore: fenBeforePly9,
+      fenAfter: game.fen(),
+    },
+  ];
+
+  const extendedEvaluatedFens: string[] = [];
+  const extRes = await executeMatchReviewPass({
+    initialFen: winningStartFen,
+    moves: extendedMoves,
+    isStandardVariant: true,
+    depth: 10,
+    evaluatePosition: async (fen) => {
+      extendedEvaluatedFens.push(fen);
+      return okEval(880, 'a1a8');
+    },
+    isCancelled: () => false,
+  });
+
+  assert.equal(extRes.completed, true);
+  assert.deepEqual(extRes.reviewedMoves[7].evalAfter, { type: 'cp', value: 0 });
+  assert.deepEqual(extRes.reviewedMoves[8].evalAfter, { type: 'cp', value: 880 });
+  assert.equal(extendedEvaluatedFens.includes(extendedMoves[7].fenAfter), false);
+  assert.equal(extendedEvaluatedFens.includes(extendedMoves[8].fenAfter), true);
+});
+
+test('Chess960 Game Review detects threefold repetition after non-standard Chess960 castling via Shredder-FEN history', async () => {
+  const { applyChess960Move, createChess960Position, toShredderFen } = await import('./chess960');
+  // Position #518 has standard back-rank, pick a non-standard Chess960 setup with clear castling or construct one:
+  // White: Kg1, Rh1, Qa1, Pa2; Black: Kb8, Ra8, Ph7 — White castles g1->h1 (Kg1, Rf1), then repeats moves 3x.
+  const pos = createChess960Position(0);
+  assert.ok(pos);
+  const startFen = 'rk5q/pppppppp/8/8/8/8/PPPPPPPP/6KR w - - 0 1';
+  const startRights: { wK: number | null; wQ: number | null; bK: number | null; bQ: number | null } = {
+    wK: 7,
+    wQ: null,
+    bK: null,
+    bQ: null,
+  };
+  const startEngineFen = toShredderFen(startFen, startRights);
+
+  // Move 1: White Chess960 O-O (g1h1), then White/Black repeat Rf1/Re1 + Kc8/Kb8 3 times
+  const seq: Array<[string, string]> = [
+    ['g1', 'h1'], // ply 1: Chess960 castling (breaks standard chess.js replay, falls back to Shredder-FEN repetition tracking)
+    ['b8', 'c8'], // ply 2 (occ #1 of post-castle position)
+    ['f1', 'e1'], // ply 3
+    ['c8', 'b8'], // ply 4
+    ['e1', 'f1'], // ply 5
+    ['b8', 'c8'], // ply 6 (occ #2)
+    ['f1', 'e1'], // ply 7
+    ['c8', 'b8'], // ply 8
+    ['e1', 'f1'], // ply 9
+    ['b8', 'c8'], // ply 10 (occ #3 -> threefold repetition!)
+  ];
+
+  let curFen = startFen;
+  let curRights = startRights;
+  const moves: MoveRecord[] = [];
+  for (let i = 0; i < seq.length; i++) {
+    const [from, to] = seq[i];
+    const applied = applyChess960Move(curFen, curRights, from as never, to as never);
+    assert.ok(applied, `Expected legal Chess960 move ${from}${to} at ply ${i + 1}`);
+    moves.push({
+      ply: i + 1,
+      moveNumber: Math.floor(i / 2) + 1,
+      color: applied.color,
+      san: applied.san,
+      uci: applied.uci,
+      from: applied.from,
+      to: applied.to,
+      piece: applied.piece,
+      fenBefore: curFen,
+      fenAfter: applied.fenAfter,
+      engineFenAfter: applied.shredderFenAfter,
+      castlingRights960: applied.castlingRightsAfter,
+    });
+    curFen = applied.fenAfter;
+    curRights = applied.castlingRightsAfter;
+  }
+
+  const evaluatedEngineFens: string[] = [];
+  const res = await executeMatchReviewPass({
+    initialFen: startFen,
+    initialEngineFen: startEngineFen,
+    initialChess960Rights: startRights,
+    moves,
+    isStandardVariant: false,
+    depth: 10,
+    evaluatePosition: async (_fen, _depth, engineFen) => {
+      evaluatedEngineFens.push(engineFen ?? _fen);
+      return okEval(-400, 'f1f2');
+    },
+    isCancelled: () => false,
+  });
+
+  assert.equal(res.completed, true);
+  assert.deepEqual(res.reviewedMoves[5].evalAfter, { type: 'cp', value: -400 }); // 2nd occurrence
+  assert.deepEqual(res.reviewedMoves[9].evalAfter, { type: 'cp', value: 0 }); // 3rd occurrence -> draw!
+  assert.equal(evaluatedEngineFens.includes(moves[9].engineFenAfter!), false);
 });
 
 test('Chess960 Game Review does not treat false stalemate as terminal when Chess960 castling is the only legal move (initialFen & fenAfter)', async () => {

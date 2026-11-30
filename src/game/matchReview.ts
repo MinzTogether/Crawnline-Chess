@@ -8,7 +8,7 @@ import {
   parseShredderFen,
   type Chess960CastlingRights,
 } from './chess960';
-import { isTacticalPieceSacrifice } from './chessLogic';
+import { isTacticalPieceSacrifice, stripCastlingRights } from './chessLogic';
 import { detectOpening } from './openings';
 
 export type SinglePositionEvaluation = EvaluateOnceResult;
@@ -51,6 +51,14 @@ export interface MatchReviewPassResult {
   reviewedMoves: MoveRecord[];
 }
 
+function repetitionKeyFromFen(fen: string): string {
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length >= 4) {
+    return `${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]}`;
+  }
+  return fen.trim();
+}
+
 function resolveChess960Rights(
   explicitRights: Chess960CastlingRights | null | undefined,
   engineFen: string | undefined,
@@ -67,6 +75,8 @@ function resolveChess960Rights(
 function getTerminalScoreIfGameOver(
   fen: string,
   options?: {
+    historyChess?: Chess | null;
+    isThreefoldRepetition?: boolean;
     chess960Rights?: Chess960CastlingRights | null;
     engineFen?: string;
     hasLegalChess960Move?: (
@@ -77,14 +87,35 @@ function getTerminalScoreIfGameOver(
   }
 ): { score: EvalScore; bestMove: null } | null {
   try {
-    const chess = new Chess(fen);
-    if (!chess.isGameOver()) return null;
+    // Use the maintained history Chess instance directly when its 5-field state matches fen;
+    // otherwise inspect fen directly while preserving history-derived threefold repetition.
+    const useHistoryInstance = Boolean(
+      options?.historyChess &&
+        positionKeyFromFen(options.historyChess.fen()) === positionKeyFromFen(fen)
+    );
+    const chess = useHistoryInstance ? options!.historyChess! : new Chess(fen);
+
     if (chess.isCheckmate()) {
       return {
         score: { type: 'mate', value: chess.turn() === 'w' ? -1 : 1 },
         bestMove: null,
       };
     }
+
+    const isThreefold =
+      Boolean(options?.isThreefoldRepetition) ||
+      (options?.historyChess ? options.historyChess.isThreefoldRepetition() : false) ||
+      chess.isThreefoldRepetition();
+
+    if (isThreefold) {
+      return {
+        score: { type: 'cp', value: 0 },
+        bestMove: null,
+      };
+    }
+
+    if (!chess.isGameOver()) return null;
+
     if (chess.isInsufficientMaterial() || chess.isDrawByFiftyMoves()) {
       return {
         score: { type: 'cp', value: 0 },
@@ -105,14 +136,21 @@ function getTerminalScoreIfGameOver(
       bestMove: null,
     };
   } catch {
+    if (options?.isThreefoldRepetition) {
+      return {
+        score: { type: 'cp', value: 0 },
+        bestMove: null,
+      };
+    }
     return null;
   }
 }
 
 /**
  * Runs a full Stockfish game review across a move list with cooperative cancellation checks
- * before and after every asynchronous evaluation call. Never records fake evaluations when
- * the engine fails, times out, or is cancelled.
+ * before and after every asynchronous evaluation call. Maintains full Chess move history so
+ * threefold repetition draws are detected before consulting the cache or calling Stockfish,
+ * and never records fake evaluations when the engine fails, times out, or is cancelled.
  */
 export async function executeMatchReviewPass({
   initialFen,
@@ -135,18 +173,38 @@ export async function executeMatchReviewPass({
     return { completed: false, cancelled: true, error: null, reviewedMoves: reviewed };
   }
 
-  // Per-pass cache deduplicates identical repeated/transposed positions within this review pass
+  // Per-pass cache deduplicates identical positions (including halfmove clock) within this pass
   // without ever reusing stale evaluations across separate passes.
   const passEvalCache = new Map<string, { score: EvalScore; bestMove: string | null }>();
 
-  let prevEval: { score: EvalScore; bestMove: string | null };
+  // Maintain full Chess move history across the review pass for native repetition detection,
+  // plus a 4-field Shredder-FEN repetition counter so Chess960 castling games also track repeats.
+  let historyChess: Chess | null = null;
+  let historySynced = false;
+  try {
+    const startFenForHistory = isStandardVariant
+      ? initialFen
+      : stripCastlingRights(initialFen, 'both');
+    historyChess = new Chess(startFenForHistory);
+    historySynced = true;
+  } catch {
+    historyChess = null;
+    historySynced = false;
+  }
+
   const initialEvalFen = initialEngineFen ?? initialFen;
+  const repetitionCounts = new Map<string, number>();
+  repetitionCounts.set(repetitionKeyFromFen(initialEvalFen), 1);
+
+  let prevEval: { score: EvalScore; bestMove: string | null };
   const initialRights = resolveChess960Rights(
     initialChess960Rights,
     initialEngineFen,
     isStandardVariant
   );
   const initialTerminal = getTerminalScoreIfGameOver(initialFen, {
+    historyChess: historySynced ? historyChess : null,
+    isThreefoldRepetition: false,
     chess960Rights: initialRights,
     engineFen: initialEvalFen,
     hasLegalChess960Move,
@@ -194,9 +252,35 @@ export async function executeMatchReviewPass({
       move.engineFenAfter,
       isStandardVariant
     );
+
+    // Advance maintained Chess history and 4-field repetition counter BEFORE checking cache/engine
+    if (historySynced && historyChess) {
+      try {
+        const replayed = historyChess.move({
+          from: move.from,
+          to: move.to,
+          promotion: move.promotion,
+        });
+        if (!replayed) {
+          historySynced = false;
+        }
+      } catch {
+        historySynced = false;
+      }
+    }
+
+    const repKey = repetitionKeyFromFen(moveEngineFen);
+    const repCount = (repetitionCounts.get(repKey) ?? 0) + 1;
+    repetitionCounts.set(repKey, repCount);
+    const isThreefoldAfter =
+      (historySynced && historyChess !== null && historyChess.isThreefoldRepetition()) ||
+      repCount >= 3;
+
     const moveCacheKey = positionKeyFromFen(moveEngineFen);
     let afterEval: { score: EvalScore; bestMove: string | null };
     const terminalAfter = getTerminalScoreIfGameOver(move.fenAfter, {
+      historyChess: historySynced ? historyChess : null,
+      isThreefoldRepetition: isThreefoldAfter,
       chess960Rights: moveRights,
       engineFen: moveEngineFen,
       hasLegalChess960Move,

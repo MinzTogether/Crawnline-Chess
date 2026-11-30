@@ -1,44 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Color, PieceSymbol, Square } from 'chess.js';
-import { ArrowUpDown, Home, Pause, Plus, Settings, Shuffle, Volume2, VolumeX } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  Home,
+  Pause,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  Shuffle,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import {
   STOCKFISH_LEVELS,
   TIME_CONTROLS,
   type AppState,
   type BoardArrow,
   type ClassicStudy,
-  type EngineAnalysis,
-  type EvalScore,
   type GameMode,
   type MatchSettings,
   type MatchVariant,
   type MoveRecord,
   type RandomChessStyle,
 } from './types/chess';
-import {
-  loadPreferencesWithStatus,
-  loadProfile,
-  loadSavedMatches,
-  saveMatches,
-  savePreferences,
-  saveProfile,
-  type AppIconId,
-  type AppPreferences,
-  type SavedMatch,
-  type StorageLoadStatus,
-  type StorageWriteResult,
-  type UserProfile,
-} from './types/preferences';
+import type { SavedMatch } from './types/preferences';
 import { StockfishAnalyzer, StockfishOpponent } from './engine/stockfishService';
 import { buildMatchRatingReport } from './engine/matchRating';
-import {
-  positionKeyFromFen,
-  stabilizeEvaluation,
-  writeCachedEval,
-  type CachedEvalEntry,
-} from './engine/evalStabilizer';
-import { calculateAverageAccuracy, classifyMove } from './engine/uciParser';
+import type { CachedEvalEntry } from './engine/evalStabilizer';
+import { calculateAverageAccuracy } from './engine/uciParser';
 import {
   applyRuleMove,
   buildChessWithHistory,
@@ -46,37 +38,26 @@ import {
   evaluateGameTermination,
   getMaterialSummary,
   hasThreefoldRepetitionInHistory,
-  isTacticalPieceSacrifice,
   parsePgnOrFen,
   stripCastlingRights,
 } from './game/chessLogic';
-import {
-  checkClockBeforeMove,
-  commitMoveClock,
-  createClockState,
-  getClockRemaining,
-  pauseClockState,
-  quantizeClockDisplay,
-  resumeClockState,
-  type ClockState,
-} from './game/clock';
-import { executeMatchReviewPass } from './game/matchReview';
 import { generateRandomChessFen, generateStandardRandomFen } from './game/customPosition';
 import {
   applyChess960Move,
-  canCastleChess960,
   createChess960Position,
   toShredderFen,
   type Chess960CastlingRights,
 } from './game/chess960';
 import { detectOpening } from './game/openings';
-import { shouldConfirmExitMatch } from './game/exitGuard';
 import { getGameOverModalDelayMs, type BoardOutcomeInput } from './game/moveAnimation';
 import { playChessSound, type ChessSoundType } from './utils/sound';
-import { resolveAnimationTokens } from './utils/animationConfig';
-import { resolveAppIconId } from './utils/appIconCatalog';
-import { applyNativeAppIcon } from './utils/nativeAppIcon';
-import { AppLogoIcon, syncBrowserFavicon } from './components/AppIcons';
+import { usePreferencesController } from './hooks/usePreferencesController';
+import { useMatchClock } from './hooks/useMatchClock';
+import { useMatchExitGuard } from './hooks/useMatchExitGuard';
+import { useMatchReviewController } from './hooks/useMatchReviewController';
+import { useRealtimeAnalysis } from './hooks/useRealtimeAnalysis';
+import { useBotTurnController } from './hooks/useBotTurnController';
+import { AppLogoIcon } from './components/AppIcons';
 import { ChessBoard } from './components/ChessBoard';
 import { MobileMoveBar } from './components/MobileMoveBar';
 import { PlayerBar } from './components/PlayerBar';
@@ -103,9 +84,6 @@ function getAutostartFlag(): boolean {
   return new URLSearchParams(window.location.search).get('autostart') === '1';
 }
 
-function scoresEqual(a: EvalScore | undefined, b: EvalScore): boolean {
-  return Boolean(a && a.type === b.type && a.value === b.value);
-}
 
 function resolveMoveSoundKind(flags: {
   gameEnded: boolean;
@@ -125,15 +103,20 @@ function resolveMoveSoundKind(flags: {
 }
 
 export default function App() {
-  // Persisted Preferences, Profile, and Saved Match Archive
-  const initialPrefsStatusRef = useRef<StorageLoadStatus>('ok');
-  const [preferences, setPreferences] = useState<AppPreferences>(() => {
-    const loaded = loadPreferencesWithStatus();
-    initialPrefsStatusRef.current = loaded.status;
-    return loaded.data;
-  });
-  const [profile, setProfile] = useState<UserProfile>(() => loadProfile());
-  const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() => loadSavedMatches());
+  const autostartFlag = useMemo(() => getAutostartFlag(), []);
+
+  // Persisted Preferences, Profile, Saved Matches & Native App Icon sync
+  const {
+    preferences,
+    profile,
+    savedMatches,
+    setSavedMatches,
+    mutedRef,
+    updatePreferences,
+    updateProfile,
+    flushPendingPreferencesSave,
+  } = usePreferencesController();
+
   const [hubSection, setHubSection] = useState<HubSection>('home');
 
   const [matchSettings, setMatchSettings] = useState<MatchSettings>({
@@ -143,12 +126,10 @@ export default function App() {
     timeControlId: '10+0',
   });
 
-  const [appState, setAppState] = useState<AppState>(() => (getAutostartFlag() ? 'playing' : 'title'));
+  const [appState, setAppState] = useState<AppState>(() => (autostartFlag ? 'playing' : 'title'));
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
   const [gameOverModalReady, setGameOverModalReady] = useState(false);
   const [showNewMatchModal, setShowNewMatchModal] = useState(false);
-  const [pendingExitTarget, setPendingExitTarget] = useState<HubSection | null>(null);
-  const hasHistoryGuardRef = useRef<boolean>(false);
 
   // Active match runtime state
   const [initialFen, setInitialFen] = useState<string>(INITIAL_FEN);
@@ -169,7 +150,7 @@ export default function App() {
   const [initialChess960Rights, setInitialChess960Rights] = useState<Chess960CastlingRights | null>(null);
   const [positionLabel, setPositionLabel] = useState<string | null>(null);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(() =>
-    getAutostartFlag() ? `match-${Date.now()}` : null
+    autostartFlag ? `match-${Date.now()}` : null
   );
 
   // Termination flags
@@ -177,250 +158,19 @@ export default function App() {
   const [timeoutLoser, setTimeoutLoser] = useState<Color | null>(null);
   const [agreedDraw, setAgreedDraw] = useState<boolean>(false);
 
-  // Clocks (in seconds; null if unlimited or analysis mode)
-  const [whiteClock, setWhiteClock] = useState<number | null>(600);
-  const [blackClock, setBlackClock] = useState<number | null>(600);
-  const [incrementSec, setIncrementSec] = useState<number>(0);
-  const clockRef = useRef<ClockState | null>(
-    getAutostartFlag() ? createClockState(600, 'w', Date.now()) : null
-  );
-
   // Arena UI State
   const [rightTab, setRightTab] = useState<RightPanelTab>('moves');
   const [showBestArrow, setShowBestArrow] = useState(false);
   const [hintArrow, setHintArrow] = useState<BoardArrow | null>(null);
 
-  // Stockfish Engine State
-  const [engineEnabled, setEngineEnabled] = useState(true);
-  const [engineAnalysis, setEngineAnalysis] = useState<EngineAnalysis | null>(null);
-  const [isBotThinking, setIsBotThinking] = useState(false);
-  const [isReviewing, setIsReviewing] = useState(false);
-  const [reviewProgress, setReviewProgress] = useState(0);
-  const [reviewError, setReviewError] = useState<string | null>(null);
-
+  // Shared Stockfish worker & session refs
   const analyzerRef = useRef<StockfishAnalyzer | null>(null);
   const opponentRef = useRef<StockfishOpponent | null>(null);
-  const latestAnalysisRef = useRef<EngineAnalysis | null>(null);
   const archivedMatchRef = useRef<string | null>(null);
-  const reviewRunIdRef = useRef(0);
-  const isReviewingRef = useRef(false);
   const matchSessionIdRef = useRef(0);
   const evalCacheRef = useRef<Map<string, CachedEvalEntry>>(new Map());
-  const displayedEvalRef = useRef<{ fen: string | null; score: EvalScore | null; depth: number }>({
-    fen: null,
-    score: null,
-    depth: 0,
-  });
-
-  const prefsMountedRef = useRef(false);
-  const matchesMountedRef = useRef(false);
-  const preferencesRef = useRef<AppPreferences>(preferences);
-  preferencesRef.current = preferences;
-  const lastSyncedAppIconRef = useRef<AppIconId | null>(null);
-  const pendingPrefsSaveRef = useRef<AppPreferences | null>(null);
-  const prefsSaveTimerRef = useRef<number | null>(null);
   const movesRef = useRef<MoveRecord[]>(moves);
   movesRef.current = moves;
-  const profileRef = useRef(profile);
-  profileRef.current = profile;
-  const mutedRef = useRef(preferences.muted);
-  mutedRef.current = preferences.muted;
-  const clockDisplayRef = useRef<{ w: number | null; b: number | null }>({
-    w: whiteClock,
-    b: blackClock,
-  });
-  clockDisplayRef.current = { w: whiteClock, b: blackClock };
-
-  const flushImmediatePreferencesSave = useCallback((nextPrefs: AppPreferences) => {
-    if (prefsSaveTimerRef.current !== null) {
-      window.clearTimeout(prefsSaveTimerRef.current);
-      prefsSaveTimerRef.current = null;
-    }
-    pendingPrefsSaveRef.current = null;
-    savePreferences(nextPrefs);
-  }, []);
-
-  const flushPendingPreferencesSave = useCallback(() => {
-    if (prefsSaveTimerRef.current !== null) {
-      window.clearTimeout(prefsSaveTimerRef.current);
-      prefsSaveTimerRef.current = null;
-    }
-    if (pendingPrefsSaveRef.current) {
-      const toSave = pendingPrefsSaveRef.current;
-      pendingPrefsSaveRef.current = null;
-      savePreferences(toSave);
-    }
-  }, []);
-
-  // Apply App Theme, Advanced Animation tokens, Language attribute & Browser Favicon whenever preferences change.
-  // Never overwrite LocalStorage on initial mount so corrupted/unreadable stored data is preserved untouched.
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.appTheme = preferences.appTheme;
-    const animTokens = resolveAnimationTokens(preferences);
-    for (const [prop, value] of Object.entries(animTokens.cssVars)) {
-      root.style.setProperty(prop, value);
-    }
-    root.dataset.animationLevel = animTokens.dataset.animationLevel;
-    root.dataset.pieceAnimType = animTokens.dataset.pieceAnimType;
-    root.dataset.captureEffect = animTokens.dataset.captureEffect;
-    root.dataset.pieceMotion = animTokens.dataset.pieceMotion;
-    root.dataset.moveTrail = animTokens.dataset.moveTrail;
-    root.dataset.landingRipple = animTokens.dataset.landingRipple;
-    root.dataset.castleAnim = animTokens.dataset.castleAnim;
-    root.dataset.promotionFx = animTokens.dataset.promotionFx;
-    root.dataset.checkmateAnim = animTokens.dataset.checkmateAnim;
-    root.dataset.badgeMotion = animTokens.dataset.badgeMotion;
-    root.dataset.highlightMotion = animTokens.dataset.highlightMotion;
-    root.dataset.evalMotion = animTokens.dataset.evalMotion;
-    root.dataset.uiTransitions = animTokens.dataset.uiTransitions;
-    root.dataset.pieceLift = animTokens.dataset.pieceLift;
-    root.lang = preferences.language;
-    if (lastSyncedAppIconRef.current === null) {
-      lastSyncedAppIconRef.current = preferences.appIcon;
-      const electronBridge = typeof window !== 'undefined' ? window.crownlineElectron : undefined;
-      if (
-        initialPrefsStatusRef.current === 'missing' &&
-        electronBridge &&
-        typeof electronBridge.getAppIcon === 'function'
-      ) {
-        // Hydrate persisted Windows userData/app-icon.txt without overwriting it when storage is empty
-        syncBrowserFavicon(preferences.appIcon);
-        Promise.resolve(electronBridge.getAppIcon())
-          .then((persistedRaw) => {
-            const persistedId = resolveAppIconId(persistedRaw);
-            if (persistedId !== preferencesRef.current.appIcon) {
-              lastSyncedAppIconRef.current = persistedId;
-              syncBrowserFavicon(persistedId);
-              setPreferences((prev) =>
-                prev.appIcon === persistedId ? prev : { ...prev, appIcon: persistedId }
-              );
-            }
-          })
-          .catch(() => {
-            // Keep default icon cleanly if IPC read fails
-          });
-      } else {
-        // Idempotent startup sync: preserves untouched localStorage on mount while keeping
-        // Android <activity-alias> and Windows window icon aligned without flicker/restart.
-        applyNativeAppIcon(preferences.appIcon, {
-          syncFavicon: syncBrowserFavicon,
-        });
-      }
-    } else if (lastSyncedAppIconRef.current !== preferences.appIcon) {
-      lastSyncedAppIconRef.current = preferences.appIcon;
-      applyNativeAppIcon(preferences.appIcon, {
-        persistBeforeNative: () => flushImmediatePreferencesSave(preferences),
-        syncFavicon: syncBrowserFavicon,
-      });
-    } else {
-      syncBrowserFavicon(preferences.appIcon);
-    }
-
-    if (prefsMountedRef.current) {
-      // Debounce synchronous LocalStorage writes while keeping DOM visual feedback immediate
-      pendingPrefsSaveRef.current = preferences;
-      if (prefsSaveTimerRef.current !== null) {
-        window.clearTimeout(prefsSaveTimerRef.current);
-      }
-      prefsSaveTimerRef.current = window.setTimeout(() => {
-        prefsSaveTimerRef.current = null;
-        if (pendingPrefsSaveRef.current) {
-          const toSave = pendingPrefsSaveRef.current;
-          pendingPrefsSaveRef.current = null;
-          savePreferences(toSave);
-        }
-      }, 150);
-    } else {
-      prefsMountedRef.current = true;
-    }
-  }, [preferences, flushImmediatePreferencesSave]);
-
-  useEffect(() => {
-    if (matchesMountedRef.current) {
-      saveMatches(savedMatches);
-    } else {
-      matchesMountedRef.current = true;
-    }
-  }, [savedMatches]);
-
-  useEffect(() => {
-    latestAnalysisRef.current = engineAnalysis;
-  }, [engineAnalysis]);
-
-  useEffect(() => {
-    document.body.dataset.state = appState;
-  }, [appState]);
-
-  const cancelOngoingReview = useCallback(() => {
-    reviewRunIdRef.current += 1;
-    isReviewingRef.current = false;
-    analyzerRef.current?.stop();
-    setIsReviewing(false);
-    setReviewProgress(0);
-    setReviewError(null);
-  }, []);
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      const hidden = document.visibilityState === 'hidden';
-      setIsDocumentHidden(hidden);
-      if (hidden) {
-        flushPendingPreferencesSave();
-      }
-    };
-    const handlePageHide = () => {
-      flushPendingPreferencesSave();
-      analyzerRef.current?.terminate();
-      opponentRef.current?.terminate();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pagehide', handlePageHide);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pagehide', handlePageHide);
-      flushPendingPreferencesSave();
-      reviewRunIdRef.current += 1;
-      isReviewingRef.current = false;
-      matchSessionIdRef.current += 1;
-      analyzerRef.current?.terminate();
-      opponentRef.current?.terminate();
-    };
-  }, [flushPendingPreferencesSave]);
-
-  const updatePreferences = useCallback(
-    (patch: Partial<AppPreferences>) => {
-      const nextPrefs: AppPreferences = { ...preferencesRef.current, ...patch };
-      preferencesRef.current = nextPrefs;
-
-      if (patch.appIcon !== undefined) {
-        const iconChanged = lastSyncedAppIconRef.current !== nextPrefs.appIcon;
-        lastSyncedAppIconRef.current = nextPrefs.appIcon;
-        applyNativeAppIcon(nextPrefs.appIcon, {
-          // Persist localStorage synchronously BEFORE toggling Android <activity-alias>
-          persistBeforeNative: () => flushImmediatePreferencesSave(nextPrefs),
-          syncFavicon: syncBrowserFavicon,
-          win: iconChanged && typeof window !== 'undefined' ? window : null,
-        });
-      }
-
-      setPreferences(nextPrefs);
-    },
-    [flushImmediatePreferencesSave]
-  );
-
-  const updateProfile = useCallback((patch: Partial<UserProfile>): StorageWriteResult => {
-    const nextProfile: UserProfile = { ...profileRef.current, ...patch };
-    const writeResult = saveProfile(nextProfile);
-    // If an avatar upload specifically overflows browser storage quota, keep the previous valid avatar
-    // intact rather than leaving the user with an unsaved photo that vanishes on reload.
-    if (!writeResult.ok && writeResult.error === 'quota_exceeded' && patch.avatarImage) {
-      return writeResult;
-    }
-    profileRef.current = nextProfile;
-    setProfile(nextProfile);
-    return writeResult;
-  }, []);
 
   const ensureAnalyzer = useCallback(() => {
     if (!analyzerRef.current) {
@@ -435,6 +185,10 @@ export default function App() {
     }
     return opponentRef.current;
   }, []);
+
+  useEffect(() => {
+    document.body.dataset.state = appState;
+  }, [appState]);
 
   const activeLevel = useMemo(
     () => STOCKFISH_LEVELS.find((l) => l.id === matchSettings.stockfishLevelId) ?? STOCKFISH_LEVELS[2],
@@ -625,6 +379,121 @@ export default function App() {
     });
   }, [initialFen, initialEngineFen, isChess960, historyVersion, whiteName, blackName, termination.resultString]);
 
+  const viewedLastMove = viewPly > 0 ? moves[viewPly - 1] : null;
+
+  // Extracted Match Review, Realtime Analysis, Exit Guard, and Timestamp Clock controllers
+  const {
+    isReviewing,
+    reviewProgress,
+    reviewError,
+    isReviewingRef,
+    cancelOngoingReview,
+    invalidateReviewOnUnmount,
+    runMatchRatingPass,
+    handleRunGameReview,
+  } = useMatchReviewController({
+    analyzerRef,
+    ensureAnalyzer,
+    evalCacheRef,
+    activeVariant,
+    initialChess960Rights,
+    initialFen,
+    moves,
+    activeMatchId,
+    setMoves,
+    setSavedMatches,
+    setRightTab,
+  });
+
+  const {
+    engineEnabled,
+    setEngineEnabled,
+    engineAnalysis,
+    setEngineAnalysis,
+    latestAnalysisRef,
+    stabilizedEval,
+    resetDisplayedEval,
+  } = useRealtimeAnalysis({
+    appState,
+    isReviewing,
+    isReviewingRef,
+    isDocumentHidden,
+    matchSessionIdRef,
+    analyzerRef,
+    ensureAnalyzer,
+    evalCacheRef,
+    viewedFen,
+    viewedEngineFen,
+    viewedChess960Rights,
+    viewedBoardChess,
+    viewedLastMoveEval: viewedLastMove?.evalAfter ?? null,
+    viewPly,
+    isChess960,
+    activeVariant,
+    analysisDepth: preferences.analysisDepth,
+    multiPv: preferences.multiPv,
+    setMoves,
+  });
+
+  const returnToHubRef = useRef<(targetSection: HubSection) => void>(() => {});
+  const {
+    pendingExitTarget,
+    requestExitToHub,
+    cancelPendingExit,
+    clearExitGuard,
+  } = useMatchExitGuard({
+    appState,
+    activeMode,
+    isGameOver: termination.isOver,
+    onReturnToHub: (targetSection) => returnToHubRef.current(targetSection),
+  });
+
+  const {
+    whiteClock,
+    blackClock,
+    initMatchClock,
+    clearMatchClock,
+    checkPreMoveClock,
+    prepareCommitClock,
+    applyCommittedClock,
+    resumeClockAfterTakeback,
+  } = useMatchClock({
+    autostart: autostartFlag,
+    appState,
+    activeMode,
+    isGameOver: termination.isOver,
+    isExitConfirmOpen: pendingExitTarget !== null,
+    activeTurn: latestTurn,
+    mutedRef,
+    onTimeout: setTimeoutLoser,
+  });
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      const hidden = document.visibilityState === 'hidden';
+      setIsDocumentHidden(hidden);
+      if (hidden) {
+        flushPendingPreferencesSave();
+      }
+    };
+    const handlePageHide = () => {
+      flushPendingPreferencesSave();
+      analyzerRef.current?.terminate();
+      opponentRef.current?.terminate();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      flushPendingPreferencesSave();
+      invalidateReviewOnUnmount();
+      matchSessionIdRef.current += 1;
+      analyzerRef.current?.terminate();
+      opponentRef.current?.terminate();
+    };
+  }, [flushPendingPreferencesSave, invalidateReviewOnUnmount]);
+
   // Start / Restart a match
   const startMatch = useCallback(
     (customSettings?: MatchSettings) => {
@@ -702,34 +571,18 @@ export default function App() {
       setGameOverDismissed(false);
       setGameOverModalReady(false);
       setHintArrow(null);
-      setIsBotThinking(false);
-      setIsReviewing(false);
-      setReviewProgress(0);
-      setEngineAnalysis(null);
-      displayedEvalRef.current = {
-        fen:
-          variant === 'chess960' && resolved960Rights
-            ? toShredderFen(resolvedFen, resolved960Rights)
-            : resolvedFen,
-        score: { type: 'cp', value: variant === 'standard' ? 20 : 0 },
-        depth: 0,
-      };
+      resetDisplayedEval(
+        variant === 'chess960' && resolved960Rights
+          ? toShredderFen(resolvedFen, resolved960Rights)
+          : resolvedFen,
+        { type: 'cp', value: variant === 'standard' ? 20 : 0 },
+        0
+      );
       setShowNewMatchModal(false);
-      setPendingExitTarget(null);
+      cancelPendingExit();
 
       const initialTurn = new Chess(resolvedFen).turn();
-      if (cfg.mode === 'analysis' || tc.initialSeconds === 0) {
-        clockRef.current = null;
-        setWhiteClock(null);
-        setBlackClock(null);
-        setIncrementSec(0);
-      } else {
-        // Start timestamp-based clock immediately upon entering 'playing'
-        clockRef.current = createClockState(tc.initialSeconds, initialTurn, Date.now());
-        setWhiteClock(tc.initialSeconds);
-        setBlackClock(tc.initialSeconds);
-        setIncrementSec(tc.incrementSeconds);
-      }
+      initMatchClock(tc.initialSeconds, tc.incrementSeconds, initialTurn, cfg.mode === 'analysis');
 
       setShowBestArrow(cfg.mode === 'analysis');
       setRightTab(cfg.mode === 'analysis' ? 'rating' : 'moves');
@@ -739,7 +592,14 @@ export default function App() {
         document.activeElement.blur();
       }
     },
-    [matchSettings, preferences.language, cancelOngoingReview]
+    [
+      matchSettings,
+      preferences.language,
+      cancelOngoingReview,
+      resetDisplayedEval,
+      cancelPendingExit,
+      initMatchClock,
+    ]
   );
 
   // Keep mutable move context in a ref so applyMove keeps a stable identity across evalAfter ticks,
@@ -756,7 +616,6 @@ export default function App() {
     moves,
     viewPly,
     initialFen,
-    incrementSec,
     muted: preferences.muted,
     isReviewing,
   });
@@ -772,7 +631,6 @@ export default function App() {
     moves,
     viewPly,
     initialFen,
-    incrementSec,
     muted: preferences.muted,
     isReviewing,
   };
@@ -790,16 +648,8 @@ export default function App() {
       const moveNowMs = Date.now();
 
       // Check clock BEFORE applying or committing the move so flagged players cannot play after timeout
-      if (ctx.activeMode !== 'analysis' && clockRef.current !== null) {
-        const preCheck = checkClockBeforeMove(clockRef.current, movingColor, moveNowMs);
-        if (!preCheck.allowed) {
-          clockRef.current = preCheck.nextState;
-          setWhiteClock(quantizeClockDisplay(preCheck.nextState.w));
-          setBlackClock(quantizeClockDisplay(preCheck.nextState.b));
-          setTimeoutLoser(preCheck.expiredColor);
-          playChessSound('gameover', ctx.muted);
-          return false;
-        }
+      if (!checkPreMoveClock(movingColor, moveNowMs, ctx.activeMode === 'analysis')) {
+        return false;
       }
 
       const prevAnalysis = latestAnalysisRef.current;
@@ -894,26 +744,16 @@ export default function App() {
       }
 
       // Compute & verify final clock commit BEFORE mutating moves state
-      let committedClock: ClockState | null = null;
-      if (ctx.activeMode !== 'analysis' && clockRef.current !== null) {
-        const nextTurn: Color = movedColor === 'w' ? 'b' : 'w';
-        const { nextState, expiredColor } = commitMoveClock(
-          clockRef.current,
-          movedColor,
-          nextTurn,
-          ctx.incrementSec,
-          moveNowMs,
-          gameEnded
-        );
-        if (expiredColor) {
-          clockRef.current = nextState;
-          setWhiteClock(quantizeClockDisplay(nextState.w));
-          setBlackClock(quantizeClockDisplay(nextState.b));
-          setTimeoutLoser(expiredColor);
-          playChessSound('gameover', ctx.muted);
-          return false;
-        }
-        committedClock = nextState;
+      const nextTurn: Color = movedColor === 'w' ? 'b' : 'w';
+      const clockCommit = prepareCommitClock(
+        movedColor,
+        nextTurn,
+        moveNowMs,
+        gameEnded,
+        ctx.activeMode === 'analysis'
+      );
+      if (!clockCommit.ok) {
+        return false;
       }
 
       const nextMoves = [...baseMoves, newRecord];
@@ -927,11 +767,7 @@ export default function App() {
       if (ctx.isReviewing || isReviewingRef.current) {
         cancelOngoingReview();
       }
-      if (committedClock !== null) {
-        clockRef.current = committedClock;
-        setWhiteClock(quantizeClockDisplay(committedClock.w));
-        setBlackClock(quantizeClockDisplay(committedClock.b));
-      }
+      applyCommittedClock(clockCommit.committedClock);
       setMoves(nextMoves);
       setHistoryVersion((v) => v + 1);
       setViewPly(nextMoves.length);
@@ -940,16 +776,45 @@ export default function App() {
       playChessSound(soundKind, ctx.muted);
       return true;
     },
-    [cancelOngoingReview]
+    [
+      cancelOngoingReview,
+      checkPreMoveClock,
+      prepareCommitClock,
+      applyCommittedClock,
+      isReviewingRef,
+      latestAnalysisRef,
+    ]
   );
+
+  // Stockfish Opponent Bot Turn Controller (handles cancel / null / runtime error + bounded retry)
+  const {
+    isBotThinking,
+    botRetrying,
+    botError,
+    retryBotTurn,
+    cancelBotTurn,
+    terminateBot,
+  } = useBotTurnController({
+    appState,
+    activeMode,
+    isGameOver: termination.isOver,
+    isViewingLatest,
+    humanColor,
+    latestTurn,
+    latestEngineFen,
+    isChess960,
+    activeLevel,
+    opponentRef,
+    ensureOpponent,
+    applyMove,
+  });
 
   // Trigger game-over state and archive completed match to Profile history
   useEffect(() => {
     if (appState === 'playing' && termination.isOver && activeMode !== 'analysis') {
       setAppState('gameover');
       setGameOverDismissed(false);
-      opponentRef.current?.terminate();
-      setIsBotThinking(false);
+      terminateBot();
 
       if (moves.length >= 2 && activeMatchId && archivedMatchRef.current !== activeMatchId) {
         archivedMatchRef.current = activeMatchId;
@@ -987,6 +852,8 @@ export default function App() {
     positionLabel,
     pgnText,
     humanColor,
+    terminateBot,
+    setSavedMatches,
   ]);
 
   // Brief unobstructed beat so players watch Checkmate & Dead King topple before GameOverModal enters
@@ -1022,383 +889,7 @@ export default function App() {
     preferences.checkmateAnimation,
   ]);
 
-  // Real-time Stockfish Analysis Worker trigger whenever viewedFen changes
-  useEffect(() => {
-    if (appState === 'title') {
-      analyzerRef.current?.terminate();
-      return;
-    }
-    if (isReviewing) {
-      // Game Review owns the analyzer worker; do not stop or terminate it here.
-      return;
-    }
-    if (!engineEnabled) {
-      analyzerRef.current?.terminate();
-      setEngineAnalysis((prev) => (prev ? { ...prev, isSearching: false } : prev));
-      return;
-    }
-    if (appState === 'paused' || isDocumentHidden) {
-      // Suspend realtime Stockfish CPU usage while paused or backgrounded; worker stays warm for instant resume.
-      analyzerRef.current?.stop();
-      setEngineAnalysis((prev) => (prev && prev.isSearching ? { ...prev, isSearching: false } : prev));
-      return;
-    }
 
-    let cancelled = false;
-    const sessionId = matchSessionIdRef.current;
-    const analyzer = ensureAnalyzer();
-
-    const canViewedCastle960 =
-      isChess960 &&
-      viewedChess960Rights !== null &&
-      (canCastleChess960(viewedFen, viewedChess960Rights, 'k').legal ||
-        canCastleChess960(viewedFen, viewedChess960Rights, 'q').legal);
-    const isViewedPositionOver =
-      viewedBoardChess.isGameOver() && !(viewedBoardChess.isStalemate() && canViewedCastle960);
-
-    if (isViewedPositionOver) {
-      analyzerRef.current?.stop();
-      const mateScore: EvalScore = viewedBoardChess.isCheckmate()
-        ? { type: 'mate', value: viewedBoardChess.turn() === 'w' ? -1 : 1 }
-        : { type: 'cp', value: 0 };
-      setEngineAnalysis({
-        fen: viewedFen,
-        depth: 0,
-        nodes: 0,
-        nps: 0,
-        bestMoveUci: null,
-        ponderUci: null,
-        lines: [
-          {
-            multipv: 1,
-            depth: 0,
-            seldepth: 0,
-            score: mateScore,
-            nodes: 0,
-            nps: 0,
-            pvUci: [],
-            pvSan: [],
-          },
-        ],
-        isSearching: false,
-      });
-      return;
-    }
-
-    analyzer
-      .analyzePosition(
-        viewedFen,
-        {
-          depth: preferences.analysisDepth,
-          multiPv: preferences.multiPv,
-          chess960: isChess960,
-          engineFen: viewedEngineFen,
-          chess960Rights: viewedChess960Rights ?? undefined,
-        },
-        (snapshot) => {
-          if (cancelled || isReviewingRef.current || matchSessionIdRef.current !== sessionId) return;
-          setEngineAnalysis(snapshot);
-
-          if (snapshot.depth >= 10 && snapshot.lines[0]?.score) {
-            const score = snapshot.lines[0].score;
-            setMoves((prev) => {
-              if (isReviewingRef.current || matchSessionIdRef.current !== sessionId) return prev;
-              // Prefer the exact viewed ply so repeated positions update the right move
-              let idx = viewPly - 1;
-              if (idx < 0 || idx >= prev.length || prev[idx].fenAfter !== snapshot.fen) {
-                idx = -1;
-                for (let i = prev.length - 1; i >= 0; i--) {
-                  if (prev[i].fenAfter === snapshot.fen) {
-                    idx = i;
-                    break;
-                  }
-                }
-              }
-              if (idx === -1) return prev;
-              const target = prev[idx];
-              const prevEval: EvalScore =
-                idx > 0 && prev[idx - 1].evalAfter ? prev[idx - 1].evalAfter! : { type: 'cp', value: 20 };
-              const isBook =
-                activeVariant === 'standard' &&
-                idx < 6 &&
-                Boolean(detectOpening(prev.slice(0, idx + 1).map((x) => x.san)));
-              const classified = classifyMove({
-                evalBefore: prevEval,
-                evalAfter: score,
-                mover: target.color,
-                playedUci: target.uci,
-                bestUci: target.bestMoveBefore,
-                isBook,
-                isSacrifice: isTacticalPieceSacrifice(target),
-              });
-              // Skip state update when eval and classification are unchanged
-              if (
-                scoresEqual(target.evalAfter, score) &&
-                target.classification === classified.classification &&
-                target.accuracy === classified.accuracy
-              ) {
-                return prev;
-              }
-              const updated = [...prev];
-              updated[idx] = {
-                ...target,
-                evalAfter: score,
-                classification: classified.classification,
-                accuracy: classified.accuracy,
-              };
-              return updated;
-            });
-          }
-        },
-        () => {
-          if (cancelled || isReviewingRef.current || matchSessionIdRef.current !== sessionId) return;
-          // Engine fault: stop spinning indicator without injecting any fake 0.00 evaluation
-          setEngineAnalysis((prev) => (prev ? { ...prev, isSearching: false } : prev));
-        }
-      )
-      .catch(() => {
-        if (cancelled || isReviewingRef.current || matchSessionIdRef.current !== sessionId) return;
-        setEngineAnalysis((prev) => (prev ? { ...prev, isSearching: false } : prev));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    appState,
-    engineEnabled,
-    isReviewing,
-    isDocumentHidden,
-    viewedFen,
-    viewedEngineFen,
-    viewedChess960Rights,
-    isChess960,
-    viewPly,
-    viewedBoardChess,
-    activeVariant,
-    preferences.analysisDepth,
-    preferences.multiPv,
-    ensureAnalyzer,
-  ]);
-
-  // Stockfish Opponent Bot Turn Execution
-  useEffect(() => {
-    if (appState !== 'playing') return;
-    if (activeMode !== 'stockfish') return;
-    if (termination.isOver) return;
-    if (!isViewingLatest) return;
-
-    const botColor: Color = humanColor === 'w' ? 'b' : 'w';
-    if (latestTurn !== botColor) return;
-
-    let cancelled = false;
-    let botMoveTimer: number | null = null;
-    setIsBotThinking(true);
-    const opponent = ensureOpponent();
-    const startedAt = performance.now();
-
-    opponent
-      .computeMove(latestEngineFen, activeLevel, isChess960)
-      .then((uciMove) => {
-        if (cancelled || !uciMove || uciMove.length < 4) return;
-        const elapsed = performance.now() - startedAt;
-        const minDelay = Math.max(0, 340 - elapsed);
-
-        botMoveTimer = window.setTimeout(() => {
-          botMoveTimer = null;
-          if (cancelled) return;
-          setIsBotThinking(false);
-          const from = uciMove.slice(0, 2) as Square;
-          const to = uciMove.slice(2, 4) as Square;
-          const promo = uciMove.length === 5 ? (uciMove[4] as PieceSymbol) : undefined;
-          applyMove(from, to, promo);
-        }, minDelay);
-      })
-      .catch(() => {
-        if (!cancelled) setIsBotThinking(false);
-      });
-
-    return () => {
-      cancelled = true;
-      if (botMoveTimer !== null) {
-        window.clearTimeout(botMoveTimer);
-      }
-      opponent.cancel();
-      setIsBotThinking(false);
-    };
-  }, [
-    appState,
-    activeMode,
-    termination.isOver,
-    isViewingLatest,
-    humanColor,
-    latestTurn,
-    latestEngineFen,
-    isChess960,
-    activeLevel,
-    ensureOpponent,
-    applyMove,
-  ]);
-
-  // Active Match Timestamp-Based Clock (starts immediately upon entering 'playing')
-  const hasTimedClock = whiteClock !== null && blackClock !== null;
-  const shouldClockRun =
-    appState === 'playing' &&
-    activeMode !== 'analysis' &&
-    !termination.isOver &&
-    hasTimedClock &&
-    pendingExitTarget === null;
-  const activeClockTurn = latestTurn;
-
-  useEffect(() => {
-    if (!shouldClockRun) {
-      if (clockRef.current && clockRef.current.turnStartedAtMs !== null) {
-        const paused = pauseClockState(clockRef.current, Date.now());
-        clockRef.current = paused;
-        setWhiteClock(quantizeClockDisplay(paused.w));
-        setBlackClock(quantizeClockDisplay(paused.b));
-      }
-      return;
-    }
-
-    const now = Date.now();
-    if (!clockRef.current) {
-      clockRef.current = {
-        w: clockDisplayRef.current.w ?? 600,
-        b: clockDisplayRef.current.b ?? 600,
-        activeTurn: activeClockTurn,
-        turnStartedAtMs: now,
-      };
-    } else if (
-      clockRef.current.turnStartedAtMs === null ||
-      clockRef.current.activeTurn !== activeClockTurn
-    ) {
-      clockRef.current = resumeClockState(clockRef.current, activeClockTurn, now);
-    }
-
-    let timer: number | null = null;
-    const syncFromTimestamp = () => {
-      const snap = clockRef.current;
-      if (!snap) return;
-      const tickNow = Date.now();
-      const rem = getClockRemaining(snap, tickNow);
-      const nextW = quantizeClockDisplay(rem.w);
-      const nextB = quantizeClockDisplay(rem.b);
-      setWhiteClock((prev) => (prev === nextW ? prev : nextW));
-      setBlackClock((prev) => (prev === nextB ? prev : nextB));
-      if (rem.expiredColor) {
-        if (timer !== null) {
-          window.clearInterval(timer);
-          timer = null;
-        }
-        clockRef.current = pauseClockState(snap, tickNow);
-        setTimeoutLoser(rem.expiredColor);
-        playChessSound('gameover', mutedRef.current);
-      }
-    };
-
-    timer = window.setInterval(syncFromTimestamp, 100);
-    return () => {
-      if (timer !== null) window.clearInterval(timer);
-    };
-  }, [shouldClockRun, activeClockTurn]);
-
-  // Full Match Rating / Game Review pass across explicit or current moves
-  const runMatchRatingPass = useCallback(
-    async (
-      targetInitialFen: string,
-      targetMoves: MoveRecord[],
-      matchIdToUpdate?: string | null,
-      targetVariant: MatchVariant = activeVariant,
-      targetInitialRights: Chess960CastlingRights | null = initialChess960Rights
-    ) => {
-      if (targetMoves.length === 0) return;
-      reviewRunIdRef.current += 1;
-      const runId = reviewRunIdRef.current;
-      isReviewingRef.current = true;
-
-      setIsReviewing(true);
-      setReviewProgress(0);
-      setReviewError(null);
-      setRightTab('rating');
-      setEngineAnalysis((prev) => (prev ? { ...prev, isSearching: false } : prev));
-
-      const targetIsStandard = targetVariant === 'standard';
-      const targetIsChess960 = targetVariant === 'chess960';
-      const targetInitialEngineFen =
-        targetIsChess960 && targetInitialRights
-          ? toShredderFen(targetInitialFen, targetInitialRights)
-          : targetInitialFen;
-
-      const analyzer = ensureAnalyzer();
-      // Cancel any in-flight realtime search or prior review job before starting this review pass
-      analyzer.stop();
-
-      try {
-        const result = await executeMatchReviewPass({
-          initialFen: targetInitialFen,
-          initialEngineFen: targetInitialEngineFen,
-          initialChess960Rights: targetIsChess960 ? targetInitialRights : null,
-          moves: targetMoves,
-          isStandardVariant: targetIsStandard,
-          depth: 10,
-          evaluatePosition: (fen, depth, engineFen) =>
-            analyzer.evaluateOnce(fen, depth, {
-              chess960: targetIsChess960,
-              engineFen: engineFen ?? fen,
-            }),
-          isCancelled: () => reviewRunIdRef.current !== runId,
-          onMoveReviewed: ({ reviewedMoves, progressPct, engineFen, score, depth }) => {
-            if (reviewRunIdRef.current !== runId) return;
-            writeCachedEval(evalCacheRef.current, positionKeyFromFen(engineFen), { score, depth });
-            setReviewProgress(progressPct);
-            setMoves(reviewedMoves);
-          },
-        });
-
-        if (reviewRunIdRef.current !== runId) return;
-
-        if (result.error) {
-          setReviewError(result.error);
-          setReviewProgress(0);
-          return;
-        }
-
-        // Update saved match entry with exact Stockfish accuracy & Estimated Game Elo
-        if (result.completed && matchIdToUpdate) {
-          setSavedMatches((prev) =>
-            prev.map((item) => {
-              if (item.id !== matchIdToUpdate) return item;
-              const report = buildMatchRatingReport(result.reviewedMoves, { result: item.result });
-              return {
-                ...item,
-                whiteAccuracy: report.white.accuracy,
-                blackAccuracy: report.black.accuracy,
-                whiteGameElo: report.white.estimatedElo,
-                blackGameElo: report.black.estimatedElo,
-              };
-            })
-          );
-        }
-      } catch (err) {
-        if (reviewRunIdRef.current === runId) {
-          setReviewError(err instanceof Error ? err.message : 'Stockfish engine error');
-          setReviewProgress(0);
-        }
-      } finally {
-        if (reviewRunIdRef.current === runId) {
-          isReviewingRef.current = false;
-          setIsReviewing(false);
-        }
-      }
-    },
-    [ensureAnalyzer, activeVariant, initialChess960Rights]
-  );
-
-  const handleRunGameReview = useCallback(() => {
-    if (moves.length === 0 || isReviewing || isReviewingRef.current) return;
-    runMatchRatingPass(initialFen, moves, activeMatchId, activeVariant, initialChess960Rights);
-  }, [moves, isReviewing, runMatchRatingPass, initialFen, activeMatchId, activeVariant, initialChess960Rights]);
 
   const handleRequestHint = useCallback(() => {
     const latestAnalysis = latestAnalysisRef.current;
@@ -1420,8 +911,7 @@ export default function App() {
     if (moves.length === 0) return;
     matchSessionIdRef.current += 1;
     cancelOngoingReview();
-    opponentRef.current?.cancel();
-    setIsBotThinking(false);
+    cancelBotTurn();
     setResignedBy(null);
     setTimeoutLoser(null);
     setAgreedDraw(false);
@@ -1432,18 +922,24 @@ export default function App() {
     setMoves(nextMoves);
     setHistoryVersion((v) => v + 1);
     setViewPly(nextMoves.length);
-    if (clockRef.current && activeMode !== 'analysis') {
-      const nextFen = nextMoves.length > 0 ? nextMoves[nextMoves.length - 1].fenAfter : initialFen;
-      const nextTurn: Color = nextFen.split(' ')[1] === 'b' ? 'b' : 'w';
-      clockRef.current = resumeClockState(clockRef.current, nextTurn, Date.now());
-      setWhiteClock(quantizeClockDisplay(clockRef.current.w));
-      setBlackClock(quantizeClockDisplay(clockRef.current.b));
-    }
+    const nextFen = nextMoves.length > 0 ? nextMoves[nextMoves.length - 1].fenAfter : initialFen;
+    const nextTurn: Color = nextFen.split(' ')[1] === 'b' ? 'b' : 'w';
+    resumeClockAfterTakeback(nextTurn, activeMode === 'analysis');
     if (appState === 'gameover') {
       setAppState('playing');
       setGameOverModalReady(false);
     }
-  }, [moves, activeMode, latestTurn, humanColor, appState, initialFen, cancelOngoingReview]);
+  }, [
+    moves,
+    activeMode,
+    latestTurn,
+    humanColor,
+    appState,
+    initialFen,
+    cancelOngoingReview,
+    cancelBotTurn,
+    resumeClockAfterTakeback,
+  ]);
 
   const handleImportPgnOrFen = useCallback(
     (text: string, label?: string, autoRate = false): { ok: boolean; error?: string } => {
@@ -1452,9 +948,8 @@ export default function App() {
 
       matchSessionIdRef.current += 1;
       cancelOngoingReview();
-      opponentRef.current?.terminate();
+      terminateBot();
       analyzerRef.current?.stop();
-      setIsBotThinking(false);
 
       const importedVariant: MatchVariant =
         parsed.variant === 'Chess960'
@@ -1485,13 +980,10 @@ export default function App() {
       setResignedBy(null);
       setTimeoutLoser(null);
       setAgreedDraw(false);
-      clockRef.current = null;
-      setWhiteClock(null);
-      setBlackClock(null);
+      clearMatchClock();
       setHintArrow(null);
       setShowBestArrow(true);
-      setEngineAnalysis(null);
-      displayedEvalRef.current = { fen: null, score: null, depth: 0 };
+      resetDisplayedEval(null, null, 0);
       setAppState('playing');
       setRightTab(autoRate ? 'rating' : 'moves');
 
@@ -1508,7 +1000,7 @@ export default function App() {
 
       return { ok: true };
     },
-    [runMatchRatingPass, cancelOngoingReview]
+    [runMatchRatingPass, cancelOngoingReview, terminateBot, clearMatchClock, resetDisplayedEval]
   );
 
   // Open dedicated Match Rating Analysis Mode from MainHub Home or Profile
@@ -1557,7 +1049,7 @@ export default function App() {
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
         if (pendingExitTarget !== null) {
           if (e.key === 'Escape') {
-            setPendingExitTarget(null);
+            cancelPendingExit();
           }
           return;
         }
@@ -1605,6 +1097,8 @@ export default function App() {
     showNewMatchModal,
     handleRequestHint,
     updatePreferences,
+    cancelPendingExit,
+    mutedRef,
   ]);
 
   // Compute live Stockfish arrows for the board
@@ -1636,34 +1130,6 @@ export default function App() {
     }
     return arrows;
   }, [hintArrow, showBestArrow, engineAnalysis, viewedFen, activeMode]);
-
-  const viewedLastMove = viewPly > 0 ? moves[viewPly - 1] : null;
-  const matchingEngineLine =
-    engineAnalysis && engineAnalysis.fen === viewedFen ? engineAnalysis.lines[0] ?? null : null;
-
-  const stabilizedEval = useMemo(() => {
-    if (appState === 'title') {
-      return {
-        score: null,
-        depth: 0,
-        isStabilizing: false,
-        nextDisplayed: displayedEvalRef.current,
-      };
-    }
-    return stabilizeEvaluation({
-      fen: viewedEngineFen,
-      incomingScore: matchingEngineLine?.score ?? null,
-      incomingDepth: matchingEngineLine ? engineAnalysis?.depth ?? matchingEngineLine.depth : 0,
-      isSearching: Boolean(engineAnalysis && engineAnalysis.fen === viewedFen && engineAnalysis.isSearching),
-      storedMoveEval: viewedLastMove?.evalAfter ?? null,
-      cache: evalCacheRef.current,
-      displayed: displayedEvalRef.current,
-    });
-  }, [appState, viewedFen, viewedEngineFen, matchingEngineLine, engineAnalysis, viewedLastMove?.evalAfter]);
-
-  useEffect(() => {
-    displayedEvalRef.current = stabilizedEval.nextDisplayed;
-  }, [stabilizedEval.nextDisplayed]);
 
   const showMoveEvaluationBadges = activeMode === 'analysis';
 
@@ -1760,64 +1226,17 @@ export default function App() {
     (targetSection: HubSection) => {
       matchSessionIdRef.current += 1;
       cancelOngoingReview();
-      opponentRef.current?.terminate();
+      terminateBot();
       analyzerRef.current?.terminate();
-      clockRef.current = null;
-      hasHistoryGuardRef.current = false;
-      setPendingExitTarget(null);
+      clearMatchClock();
+      clearExitGuard();
       setEngineAnalysis(null);
       setHubSection(targetSection);
       setAppState('title');
     },
-    [cancelOngoingReview]
+    [cancelOngoingReview, terminateBot, clearMatchClock, clearExitGuard, setEngineAnalysis]
   );
-
-  const isExitGuardActive = shouldConfirmExitMatch({
-    appState,
-    activeMode,
-    isGameOver: termination.isOver,
-  });
-
-  const requestExitToHub = useCallback(
-    (targetSection: HubSection) => {
-      if (isExitGuardActive) {
-        setPendingExitTarget(targetSection);
-        return;
-      }
-      returnToHub(targetSection);
-    },
-    [isExitGuardActive, returnToHub]
-  );
-
-  // Intercept browser/device Back navigation while an unfinished match is active
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (!isExitGuardActive) {
-      hasHistoryGuardRef.current = false;
-      return;
-    }
-
-    if (!hasHistoryGuardRef.current) {
-      try {
-        window.history.pushState({ crownlineMatchGuard: true }, '');
-        hasHistoryGuardRef.current = true;
-      } catch {
-        // Ignore restricted history APIs in sandboxed iframes
-      }
-    }
-
-    const handlePopState = () => {
-      try {
-        window.history.pushState({ crownlineMatchGuard: true }, '');
-      } catch {
-        // Ignore restricted history APIs
-      }
-      setPendingExitTarget('home');
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [isExitGuardActive]);
+  returnToHubRef.current = returnToHub;
 
   // Main Chess.com-style Hub (Home, Settings, Profile) before choosing a play mode
   if (appState === 'title') {
@@ -2102,6 +1521,72 @@ export default function App() {
             accuracy={bottomColor === 'w' ? whiteAccuracy : blackAccuracy}
           />
 
+          {activeMode === 'stockfish' &&
+            appState === 'playing' &&
+            !termination.isOver &&
+            botRetrying &&
+            !botError && (
+              <div
+                data-testid="bot-retrying-banner"
+                className="mt-1.5 px-3 py-2 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border-strong)] flex items-center gap-2 text-xs text-[var(--app-text-muted)]"
+              >
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--app-accent)] shrink-0" />
+                <span>{translate(preferences.language, 'botRetryingLabel')}</span>
+              </div>
+            )}
+
+          {activeMode === 'stockfish' &&
+            appState === 'playing' &&
+            !termination.isOver &&
+            botError && (
+              <div
+                role="alert"
+                data-testid="bot-error-banner"
+                className="mt-1.5 px-3 py-2.5 rounded-lg bg-[#E05252]/12 border border-[#E05252]/40 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-[#E05252] shrink-0" />
+                  <span className="font-medium text-[var(--app-text)]">
+                    {botError.kind === 'timeout'
+                      ? translate(preferences.language, 'botErrorTimeout')
+                      : botError.kind === 'no_move' || botError.kind === 'illegal_move'
+                        ? translate(preferences.language, 'botErrorNoMove')
+                        : translate(preferences.language, 'botErrorRuntime')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="bot-retry-btn"
+                    onClick={retryBotTurn}
+                    className="h-7 px-2.5 rounded-md bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>{translate(preferences.language, 'botRetryBtn')}</span>
+                  </button>
+                  {moves.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="bot-recovery-takeback-btn"
+                      onClick={handleTakeback}
+                      className="h-7 px-2.5 rounded-md bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text)] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{translate(preferences.language, 'botRecoveryTakebackBtn')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="bot-new-match-btn"
+                    onClick={handleOpenNewMatchModal}
+                    className="h-7 px-2.5 rounded-md bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text)] font-semibold cursor-pointer transition-colors"
+                  >
+                    {translate(preferences.language, 'actionNewMatch')}
+                  </button>
+                </div>
+              </div>
+            )}
+
           {appState === 'gameover' && gameOverDismissed && (
             <div className="mt-1.5 px-3 py-2 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border-strong)] flex items-center justify-between gap-3 text-xs">
               <span className="font-bold text-[var(--app-text)] truncate">
@@ -2196,7 +1681,7 @@ export default function App() {
       {pendingExitTarget !== null && (
         <ExitMatchConfirmModal
           onConfirm={() => returnToHub(pendingExitTarget)}
-          onCancel={() => setPendingExitTarget(null)}
+          onCancel={cancelPendingExit}
         />
       )}
 
@@ -2219,10 +1704,8 @@ export default function App() {
           finalFen={latestFen}
           onAnalysis={() => {
             setGameOverDismissed(true);
-            opponentRef.current?.terminate();
-            clockRef.current = null;
-            setWhiteClock(null);
-            setBlackClock(null);
+            terminateBot();
+            clearMatchClock();
             setActiveMode('analysis');
             setAppState('playing');
             setShowBestArrow(true);

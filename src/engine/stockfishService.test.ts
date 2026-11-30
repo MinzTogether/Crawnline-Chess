@@ -954,5 +954,68 @@ test('StockfishAnalyzer computes pvSan lazily on throttled stream emits with ide
   analyzer.terminate();
 });
 
+test('StockfishOpponent.computeMoveDetailed distinguishes move, no_move, cancelled, superseded, terminated, timeout, and runtime error', async () => {
+  const harness = createBootedHarness();
+  const opponent = new StockfishOpponent(harness.factory, { moveTimeoutMs: 40 });
+
+  // 1) Normal move
+  const p1 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
+  await flushAsync();
+  harness.latest().emit('message', { data: 'bestmove e7e5' });
+  assert.deepEqual(await p1, { status: 'move', move: 'e7e5' });
+
+  // 2) Engine returns bestmove (none) -> no_move (distinct from cancel)
+  const p2 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
+  await flushAsync();
+  harness.latest().emit('message', { data: 'bestmove (none)' });
+  const res2 = await p2;
+  assert.equal(res2.status, 'no_move');
+
+  // 3) Explicit cancel() -> cancelled with reason 'cancelled'
+  const p3 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
+  await flushAsync();
+  opponent.cancel();
+  assert.deepEqual(await p3, { status: 'cancelled', reason: 'cancelled' });
+  // Acknowledge stop so worker returns to idle
+  harness.latest().emit('message', { data: 'bestmove c7c5' });
+
+  // 4) Superseded by a newer request -> cancelled with reason 'superseded'
+  const p4a = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
+  await flushAsync();
+  const p4b = opponent.computeMoveDetailed(START_FEN, STOCKFISH_LEVELS[2]);
+  assert.deepEqual(await p4a, { status: 'cancelled', reason: 'superseded' });
+  harness.latest().emit('message', { data: 'bestmove c7c5' }); // completes stop
+  await flushAsync();
+  harness.latest().emit('message', { data: 'bestmove d2d4' }); // completes p4b
+  assert.deepEqual(await p4b, { status: 'move', move: 'd2d4' });
+
+  // 5) Runtime worker error -> error with kind 'runtime'
+  const p5 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
+  await flushAsync();
+  harness.latest().emit('error', { message: 'WASM trap unreachable' });
+  const res5 = await p5;
+  assert.equal(res5.status, 'error');
+  if (res5.status === 'error') {
+    assert.equal(res5.kind, 'runtime');
+    assert.match(res5.error, /WASM trap unreachable/);
+  }
+
+  // 6) Move timeout -> error with kind 'timeout'
+  const p6 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
+  const res6 = await p6;
+  assert.equal(res6.status, 'error');
+  if (res6.status === 'error') {
+    assert.equal(res6.kind, 'timeout');
+    assert.match(res6.error, /timed out/i);
+  }
+
+  // 7) Explicit terminate() -> cancelled with reason 'terminated'
+  const p7 = opponent.computeMoveDetailed(AFTER_E4_FEN, STOCKFISH_LEVELS[2]);
+  await flushAsync();
+  opponent.terminate();
+  assert.deepEqual(await p7, { status: 'cancelled', reason: 'terminated' });
+});
+
+
 
 

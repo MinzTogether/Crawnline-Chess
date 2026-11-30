@@ -11,10 +11,56 @@ import {
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const AFTER_E4_FEN = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 
-test('positionKeyFromFen strips move counters so identical positions share cache keys', () => {
-  const fenA = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
-  const fenB = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 4 12';
-  assert.equal(positionKeyFromFen(fenA), positionKeyFromFen(fenB));
+test('positionKeyFromFen ignores fullmove number while preserving 50-move halfmove clock', () => {
+  const sameHalfmoveA = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const sameHalfmoveB = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 12';
+  assert.equal(positionKeyFromFen(sameHalfmoveA), positionKeyFromFen(sameHalfmoveB));
+
+  const diffHalfmoveEarly = '4k3/8/8/8/8/8/4R3/4K3 w - - 0 40';
+  const diffHalfmoveNear50 = '4k3/8/8/8/8/8/4R3/4K3 w - - 96 88';
+  const diffHalfmoveAt50 = '4k3/8/8/8/8/8/4R3/4K3 w - - 100 90';
+  assert.notEqual(positionKeyFromFen(diffHalfmoveEarly), positionKeyFromFen(diffHalfmoveNear50));
+  assert.notEqual(positionKeyFromFen(diffHalfmoveNear50), positionKeyFromFen(diffHalfmoveAt50));
+});
+
+test('stabilizeEvaluation does not reuse a cached evaluation when the 50-move halfmove clock differs', () => {
+  const cache = new Map<string, CachedEvalEntry>();
+  const earlyEndgameFen = '4k3/8/8/8/8/8/4R3/4K3 w - - 0 40';
+  const nearFiftyMoveFen = '4k3/8/8/8/8/8/4R3/4K3 w - - 98 89';
+  const atFiftyMoveFen = '4k3/8/8/8/8/8/4R3/4K3 w - - 100 90';
+
+  // Seed cache with deep winning score at halfmove = 0
+  cache.set(positionKeyFromFen(earlyEndgameFen), { score: { type: 'cp', value: 650 }, depth: 18 });
+
+  // Evaluating the same pieces at halfmove = 98 must NOT inherit the depth-18 +650cp cache entry
+  const near50Res = stabilizeEvaluation({
+    fen: nearFiftyMoveFen,
+    incomingScore: { type: 'cp', value: 10 },
+    incomingDepth: 10,
+    isSearching: true,
+    cache,
+    displayed: { fen: null, score: null, depth: 0 },
+  });
+  assert.deepEqual(near50Res.score, { type: 'cp', value: 10 });
+  assert.equal(near50Res.depth, 10);
+
+  // Evaluating at halfmove = 100 (50-move draw) must resolve cleanly to 0cp without cache collision
+  const at50Res = stabilizeEvaluation({
+    fen: atFiftyMoveFen,
+    incomingScore: { type: 'cp', value: 0 },
+    incomingDepth: 0,
+    isSearching: false,
+    cache,
+    displayed: { fen: nearFiftyMoveFen, score: { type: 'cp', value: 10 }, depth: 10 },
+  });
+  assert.deepEqual(at50Res.score, { type: 'cp', value: 0 });
+  assert.equal(at50Res.barPercent, 50);
+
+  // Original halfmove = 0 cache entry remains intact and separate
+  assert.deepEqual(cache.get(positionKeyFromFen(earlyEndgameFen)), {
+    score: { type: 'cp', value: 650 },
+    depth: 18,
+  });
 });
 
 test('stabilizeEvaluation ignores shallow depth spikes when a deeper cached score exists', () => {
@@ -115,6 +161,6 @@ test('stabilizeEvaluation bounds evaluation cache to MAX_EVAL_CACHE_SIZE with LR
 
   assert.equal(cache.size, MAX_EVAL_CACHE_SIZE);
   // Oldest entries should have been evicted while newest remain
-  assert.equal(cache.has('pos-0 w - -'), false);
-  assert.equal(cache.has(`pos-${totalInserts - 1} w - -`), true);
+  assert.equal(cache.has('pos-0 w - - 0'), false);
+  assert.equal(cache.has(`pos-${totalInserts - 1} w - - 0`), true);
 });
