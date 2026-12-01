@@ -9,6 +9,8 @@ import {
   Palette,
   SlidersHorizontal,
   Sparkles,
+  Volume2,
+  VolumeX,
   Wand2,
 } from 'lucide-react';
 import { BOARD_THEMES, type BoardThemeCategory, type BoardThemeId } from '../types/chess';
@@ -23,6 +25,8 @@ import {
 import { LANGUAGE_OPTIONS } from '../i18n/translations';
 import { useI18n } from '../i18n/LanguageContext';
 import { AnimationSettingsPanel } from './AnimationSettingsPanel';
+import { SoundSettingsPanel } from './SoundSettingsPanel';
+import { getSoundPackMeta } from '../utils/soundConfig';
 import { APP_ICONS, AppLogoIcon } from './AppIcons';
 import { ChessPiece } from './ChessPieces';
 
@@ -33,6 +37,7 @@ export type SettingsSubPage =
   | 'board-theme'
   | 'piece-style'
   | 'animations'
+  | 'sound'
   | 'language'
   | 'gameplay';
 
@@ -68,6 +73,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const [themeFilter, setThemeFilter] = useState<'all' | 'chesscom' | 'dark' | 'light'>('all');
   const [iconToneFilter, setIconToneFilter] = useState<'all' | 'white' | 'black'>('all');
   const [boardCategoryFilter, setBoardCategoryFilter] = useState<'All' | BoardThemeCategory>('All');
+  const [pieceGroupFilter, setPieceGroupFilter] = useState<'all' | 'design' | 'finish'>('all');
 
   const activeTheme = APP_THEMES.find((item) => item.id === preferences.appTheme) ?? APP_THEMES[0];
   const activeIcon = APP_ICONS.find((item) => item.id === preferences.appIcon) ?? APP_ICONS[0];
@@ -77,6 +83,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   const activeIconPieceLabel = t(activeIcon.pieceLabelKey);
   const activeBoard = BOARD_THEMES[preferences.boardTheme] ?? BOARD_THEMES.tournament;
   const activePiece = PIECE_STYLES[preferences.pieceStyle] ?? PIECE_STYLES.classic;
+  const activeSoundPack = getSoundPackMeta(preferences.soundPack);
   const activeLangOption =
     LANGUAGE_OPTIONS.find((item) => item.id === preferences.language) ?? LANGUAGE_OPTIONS[1];
 
@@ -215,6 +222,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
           <button
             type="button"
+            data-testid="settings-row-piece-style"
             onClick={() => onChangeSubPage('piece-style')}
             style={{ '--stagger': 3 } as React.CSSProperties}
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
@@ -276,9 +284,47 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
           <button
             type="button"
+            data-testid="settings-row-sound"
+            onClick={() => onChangeSubPage('sound')}
+            style={{ '--stagger': 5 } as React.CSSProperties}
+            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+          >
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0">
+                {preferences.muted ? (
+                  <VolumeX className="w-5 h-5 text-[var(--app-text-muted)]" />
+                ) : (
+                  <Volume2 className="w-5 h-5 text-[var(--app-accent)]" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="text-base font-bold text-[var(--app-text)]">{t('catSound')}</div>
+                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
+                  {preferences.muted ? (
+                    t('audioMuted')
+                  ) : (
+                    <>
+                      {t('currentLabel')}:{' '}
+                      <span className="font-semibold text-[var(--app-text)]">{activeSoundPack.name}</span> ·{' '}
+                      <span className="font-mono tabular-nums">{preferences.soundVolume}%</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-2)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-accent)]">
+                {preferences.muted ? 'OFF' : activeSoundPack.badge}
+              </span>
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+            </div>
+          </button>
+
+          <button
+            type="button"
             data-testid="settings-row-language"
             onClick={() => onChangeSubPage('language')}
-            style={{ '--stagger': 5 } as React.CSSProperties}
+            style={{ '--stagger': 6 } as React.CSSProperties}
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
@@ -306,6 +352,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
           <button
             type="button"
+            data-testid="settings-row-gameplay"
             onClick={() => onChangeSubPage('gameplay')}
             style={{ '--stagger': 6 } as React.CSSProperties}
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
@@ -353,6 +400,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               {subPage === 'board-theme' && t('catBoardTheme')}
               {subPage === 'piece-style' && t('catPieceStyle')}
               {subPage === 'animations' && t('catAnimations')}
+              {subPage === 'sound' && t('catSound')}
               {subPage === 'language' && t('catLanguage')}
               {subPage === 'gameplay' && t('catGameplay')}
             </h1>
@@ -362,6 +410,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               {subPage === 'board-theme' && t('catBoardThemeSub', { count: allBoards.length })}
               {subPage === 'piece-style' && t('catPieceStyleSub')}
               {subPage === 'animations' && t('catAnimationsSub')}
+              {subPage === 'sound' && t('catSoundSub')}
               {subPage === 'language' && t('catLanguageSub')}
               {subPage === 'gameplay' && t('catGameplaySub')}
             </p>
@@ -823,14 +872,53 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </div>
 
+          <div
+            role="group"
+            aria-label="Filter piece styles"
+            className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] self-start"
+          >
+            {(
+              [
+                { id: 'all', label: t('filterAll') },
+                { id: 'design', label: 'Sculpted Styles' },
+                { id: 'finish', label: 'Color Finishes' },
+              ] as const
+            ).map((tab) => {
+              const allIds = Object.keys(PIECE_STYLES) as PieceStyleId[];
+              const count =
+                tab.id === 'all'
+                  ? allIds.length
+                  : allIds.filter((id) => PIECE_STYLES[id].styleGroup === tab.id).length;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`piece-filter-${tab.id}`}
+                  aria-pressed={pieceGroupFilter === tab.id}
+                  onClick={() => setPieceGroupFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    pieceGroupFilter === tab.id
+                      ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
+                      : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
+                  }`}
+                >
+                  {tab.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {(Object.keys(PIECE_STYLES) as PieceStyleId[]).map((pid) => {
+            {(Object.keys(PIECE_STYLES) as PieceStyleId[])
+              .filter((pid) => pieceGroupFilter === 'all' || PIECE_STYLES[pid].styleGroup === pieceGroupFilter)
+              .map((pid) => {
               const style = PIECE_STYLES[pid];
               const active = preferences.pieceStyle === pid;
               return (
                 <button
                   key={pid}
                   type="button"
+                  data-testid={`piece-style-card-${pid}`}
                   onClick={() => onUpdatePreferences({ pieceStyle: pid })}
                   className={`p-3.5 rounded-xl border flex flex-col items-center gap-2.5 transition-all cursor-pointer anim-interactive ${
                     active
@@ -839,16 +927,19 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   }`}
                 >
                   <div
-                    className="w-full py-2.5 rounded-lg flex items-center justify-center gap-1 border border-black/20"
+                    className="w-full py-2.5 px-1.5 rounded-lg flex items-center justify-center gap-1 border border-black/20"
                     style={{
                       background: `linear-gradient(90deg, ${activeBoard.light} 50%, ${activeBoard.dark} 50%)`,
                     }}
                   >
-                    <div className="w-10 h-10">
-                      <ChessPiece type="q" color="w" pieceStyle={pid} />
+                    <div className="w-9 h-9">
+                      <ChessPiece type="k" color="w" pieceStyle={pid} />
                     </div>
-                    <div className="w-10 h-10">
+                    <div className="w-9 h-9">
                       <ChessPiece type="n" color="b" pieceStyle={pid} />
+                    </div>
+                    <div className="w-9 h-9">
+                      <ChessPiece type="r" color="w" pieceStyle={pid} />
                     </div>
                   </div>
                   <div className="w-full flex items-center justify-between gap-1.5">
@@ -912,6 +1003,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             );
           })}
         </div>
+      )}
+
+      {subPage === 'sound' && (
+        <SoundSettingsPanel preferences={preferences} onUpdatePreferences={onUpdatePreferences} />
       )}
 
       {subPage === 'gameplay' && (

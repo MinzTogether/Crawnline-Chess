@@ -11,7 +11,7 @@ import {
   resumeClockState,
   type ClockState,
 } from '../game/clock';
-import { playChessSound } from '../utils/sound';
+import { playChessSound, type SoundPreferencesSnapshot } from '../utils/sound';
 
 export interface UseMatchClockParams {
   autostart: boolean;
@@ -20,7 +20,7 @@ export interface UseMatchClockParams {
   isGameOver: boolean;
   isExitConfirmOpen: boolean;
   activeTurn: Color;
-  mutedRef: MutableRefObject<boolean>;
+  soundPrefsRef: MutableRefObject<SoundPreferencesSnapshot>;
   onTimeout: (expiredColor: Color) => void;
 }
 
@@ -31,12 +31,13 @@ export function useMatchClock({
   isGameOver,
   isExitConfirmOpen,
   activeTurn,
-  mutedRef,
+  soundPrefsRef,
   onTimeout,
 }: UseMatchClockParams) {
   const [whiteClock, setWhiteClock] = useState<number | null>(600);
   const [blackClock, setBlackClock] = useState<number | null>(600);
   const [incrementSec, setIncrementSec] = useState<number>(0);
+  const lastLowTimeTickRef = useRef<{ color: Color; sec: number } | null>(null);
 
   const clockRef = useRef<ClockState | null>(
     autostart ? createClockState(600, 'w', Date.now()) : null
@@ -95,6 +96,14 @@ export function useMatchClock({
       const nextB = quantizeClockDisplay(rem.b);
       setWhiteClock((prev) => (prev === nextW ? prev : nextW));
       setBlackClock((prev) => (prev === nextB ? prev : nextB));
+      const activeSec = snap.activeTurn === 'w' ? nextW : nextB;
+      if (!rem.expiredColor && activeSec > 0 && activeSec <= 10) {
+        const lastTick = lastLowTimeTickRef.current;
+        if (!lastTick || lastTick.color !== snap.activeTurn || lastTick.sec !== activeSec) {
+          lastLowTimeTickRef.current = { color: snap.activeTurn, sec: activeSec };
+          playChessSound('lowTime', soundPrefsRef.current);
+        }
+      }
       if (rem.expiredColor) {
         if (timer !== null) {
           window.clearInterval(timer);
@@ -102,7 +111,7 @@ export function useMatchClock({
         }
         clockRef.current = pauseClockState(snap, tickNow);
         onTimeoutRef.current(rem.expiredColor);
-        playChessSound('gameover', mutedRef.current);
+        playChessSound('timeout', soundPrefsRef.current);
       }
     };
 
@@ -110,10 +119,11 @@ export function useMatchClock({
     return () => {
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [shouldClockRun, activeTurn, mutedRef]);
+  }, [shouldClockRun, activeTurn, soundPrefsRef]);
 
   const initMatchClock = useCallback(
     (initialSeconds: number, incrementSeconds: number, initialTurn: Color, isAnalysis: boolean) => {
+      lastLowTimeTickRef.current = null;
       if (isAnalysis || initialSeconds === 0) {
         clockRef.current = null;
         setWhiteClock(null);
@@ -130,6 +140,7 @@ export function useMatchClock({
   );
 
   const clearMatchClock = useCallback(() => {
+    lastLowTimeTickRef.current = null;
     clockRef.current = null;
     setWhiteClock(null);
     setBlackClock(null);
@@ -146,12 +157,12 @@ export function useMatchClock({
         if (preCheck.expiredColor) {
           onTimeoutRef.current(preCheck.expiredColor);
         }
-        playChessSound('gameover', mutedRef.current);
+        playChessSound('timeout', soundPrefsRef.current);
         return false;
       }
       return true;
     },
-    [mutedRef]
+    [soundPrefsRef]
   );
 
   const prepareCommitClock = useCallback(
@@ -178,12 +189,12 @@ export function useMatchClock({
         setWhiteClock(quantizeClockDisplay(nextState.w));
         setBlackClock(quantizeClockDisplay(nextState.b));
         onTimeoutRef.current(expiredColor);
-        playChessSound('gameover', mutedRef.current);
+        playChessSound('timeout', soundPrefsRef.current);
         return { ok: false, committedClock: null };
       }
       return { ok: true, committedClock: nextState };
     },
-    [mutedRef]
+    [soundPrefsRef]
   );
 
   const applyCommittedClock = useCallback((committedClock: ClockState | null) => {

@@ -2,6 +2,7 @@ import React from 'react';
 import type { Color, PieceSymbol } from 'chess.js';
 import { PIECE_STYLES, type PieceStyleId } from '../types/preferences';
 import { resolvePublicAssetUrl } from '../utils/assetUrl';
+import { renderCustomPieceShape } from './ChessPieceShapes';
 
 interface ChessPieceProps {
   type: PieceSymbol;
@@ -56,6 +57,7 @@ export const ChessPiece: React.FC<ChessPieceProps> = React.memo(
     return (
       <svg
         viewBox="0 0 45 45"
+        data-piece-shape={palette.shape}
         className={className}
         aria-hidden="true"
         style={{
@@ -63,6 +65,16 @@ export const ChessPiece: React.FC<ChessPieceProps> = React.memo(
           opacity: palette.pieceOpacity ?? 1,
         }}
       >
+        {palette.shape !== 'staunton' ? (
+          renderCustomPieceShape(palette.shape, {
+            type,
+            isWhite,
+            fill,
+            stroke,
+            detailStroke,
+          })
+        ) : (
+          <>
         {type === 'p' && (
           <path
             d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z"
@@ -162,6 +174,8 @@ export const ChessPiece: React.FC<ChessPieceProps> = React.memo(
             />
             <path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke={detailStroke} />
           </g>
+        )}
+          </>
         )}
       </svg>
     );

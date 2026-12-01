@@ -15,8 +15,23 @@ import {
   type PieceAnimationTypeId,
 } from '../utils/animationConfig';
 import { resolveAppIconId, type AppIconId } from '../utils/appIconCatalog';
+import {
+  clampSoundVolume,
+  DEFAULT_SOUND_PREFERENCES,
+  isValidSoundPackId,
+  SOUND_PACKS,
+  type SoundPackId,
+} from '../utils/soundConfig';
 
-export type { AnimationEasingId, AnimationLevelId, AppIconId, CaptureEffectId, PieceAnimationTypeId };
+export { SOUND_PACKS };
+export type {
+  AnimationEasingId,
+  AnimationLevelId,
+  AppIconId,
+  CaptureEffectId,
+  PieceAnimationTypeId,
+  SoundPackId,
+};
 
 export type AppThemeId =
   | 'dark-slate'
@@ -58,9 +73,24 @@ export type AppThemeId =
   | 'chesscom-light'
   | 'chesscom-sky';
 
+export type PieceShapeId =
+  | 'staunton'
+  | 'bauhaus'
+  | 'pixel'
+  | 'gothic'
+  | 'minimal'
+  | 'medallion'
+  | 'artdeco';
+
 export type PieceStyleId =
   | 'classic'
   | 'staunton-neo'
+  | 'bauhaus-geo'
+  | 'pixel-retro'
+  | 'gothic-spire'
+  | 'minimal-flat'
+  | 'monogram-coin'
+  | 'art-deco'
   | 'ivory'
   | 'gold'
   | 'jade-crystal'
@@ -416,6 +446,8 @@ export const APP_THEMES: AppThemeMeta[] = [
 export interface PieceStyleMeta {
   id: PieceStyleId;
   name: string;
+  shape: PieceShapeId;
+  styleGroup: 'design' | 'finish';
   whiteFill: string;
   whiteStroke: string;
   blackFill: string;
@@ -430,6 +462,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   classic: {
     id: 'classic',
     name: 'Classic Default',
+    shape: 'staunton',
+    styleGroup: 'design',
     whiteFill: '#FBFBF8',
     whiteStroke: '#1A1917',
     blackFill: '#2E2E2E',
@@ -440,15 +474,85 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'staunton-neo': {
     id: 'staunton-neo',
     name: 'Tournament Neo',
+    shape: 'staunton',
+    styleGroup: 'design',
     whiteFill: '#FBFBF8',
     whiteStroke: '#1A1917',
     blackFill: '#1E1D1B',
     blackStroke: '#11100F',
     blackDetail: '#E7E4DC',
   },
+  'bauhaus-geo': {
+    id: 'bauhaus-geo',
+    name: 'Bauhaus Geometric',
+    shape: 'bauhaus',
+    styleGroup: 'design',
+    whiteFill: '#FBFBF8',
+    whiteStroke: '#1A1917',
+    blackFill: '#20201E',
+    blackStroke: '#0E0E0D',
+    blackDetail: '#E5E3DC',
+  },
+  'pixel-retro': {
+    id: 'pixel-retro',
+    name: '8-Bit Pixel',
+    shape: 'pixel',
+    styleGroup: 'design',
+    whiteFill: '#FBFBF8',
+    whiteStroke: '#181818',
+    blackFill: '#222224',
+    blackStroke: '#0C0C0D',
+    blackDetail: '#E3E3E6',
+  },
+  'gothic-spire': {
+    id: 'gothic-spire',
+    name: 'Gothic Cathedral',
+    shape: 'gothic',
+    styleGroup: 'design',
+    whiteFill: '#FBFBF8',
+    whiteStroke: '#1A1917',
+    blackFill: '#1F1E1D',
+    blackStroke: '#0E0D0C',
+    blackDetail: '#E5E2D9',
+  },
+  'minimal-flat': {
+    id: 'minimal-flat',
+    name: 'Swiss Minimal',
+    shape: 'minimal',
+    styleGroup: 'design',
+    whiteFill: '#FBFBF8',
+    whiteStroke: '#1A1917',
+    blackFill: '#202020',
+    blackStroke: '#0F0F0F',
+    blackDetail: '#EAEAE6',
+  },
+  'monogram-coin': {
+    id: 'monogram-coin',
+    name: 'Heraldic Medallion',
+    shape: 'medallion',
+    styleGroup: 'design',
+    whiteFill: '#FBFBF8',
+    whiteStroke: '#1A1917',
+    blackFill: '#201F1D',
+    blackStroke: '#0F0E0D',
+    blackDetail: '#EAE7DE',
+  },
+  'art-deco': {
+    id: 'art-deco',
+    name: 'Art Deco Stepped',
+    shape: 'artdeco',
+    styleGroup: 'design',
+    whiteFill: '#FBFBF8',
+    whiteStroke: '#1A1917',
+    blackFill: '#1E1E20',
+    blackStroke: '#0E0E10',
+    blackDetail: '#E6E4DC',
+  },
   ivory: {
     id: 'ivory',
     name: 'Warm Ivory',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#FFF5DF',
     whiteStroke: '#382B1D',
     blackFill: '#33251B',
@@ -458,6 +562,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   gold: {
     id: 'gold',
     name: 'Royal Brass',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#F6E6B8',
     whiteStroke: '#2E2311',
     blackFill: '#22262E',
@@ -467,6 +573,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'jade-crystal': {
     id: 'jade-crystal',
     name: 'Frosted Jade',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#D9FAF0',
     whiteStroke: '#185445',
     blackFill: '#13473D',
@@ -478,6 +586,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'sapphire-ice': {
     id: 'sapphire-ice',
     name: 'Sapphire Ice',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#E3F2FF',
     whiteStroke: '#1A4475',
     blackFill: '#1B3B6B',
@@ -489,6 +599,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'crimson-ruby': {
     id: 'crimson-ruby',
     name: 'Crimson Ruby',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#FFF0F0',
     whiteStroke: '#5E1A22',
     blackFill: '#6B1825',
@@ -498,6 +610,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'obsidian-chrome': {
     id: 'obsidian-chrome',
     name: 'Obsidian Chrome',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#E6ECEF',
     whiteStroke: '#242D33',
     blackFill: '#171C21',
@@ -507,6 +621,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'amethyst-dusk': {
     id: 'amethyst-dusk',
     name: 'Amethyst Dusk',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#F3EBFF',
     whiteStroke: '#3E2569',
     blackFill: '#3B2361',
@@ -516,6 +632,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'rose-quartz': {
     id: 'rose-quartz',
     name: 'Rose Quartz',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#FFEBF2',
     whiteStroke: '#662840',
     blackFill: '#5E243B',
@@ -525,6 +643,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'arctic-glass': {
     id: 'arctic-glass',
     name: 'Arctic Glass',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#EDF9FF',
     whiteStroke: '#25607A',
     blackFill: '#1D495C',
@@ -536,6 +656,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'vintage-cedar': {
     id: 'vintage-cedar',
     name: 'Vintage Cedar',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#F7E7CE',
     whiteStroke: '#4A2E19',
     blackFill: '#54321B',
@@ -545,6 +667,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'emerald-mint': {
     id: 'emerald-mint',
     name: 'Emerald Mint',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#EBFCEB',
     whiteStroke: '#1D4D26',
     blackFill: '#1C4A27',
@@ -554,6 +678,8 @@ export const PIECE_STYLES: Record<PieceStyleId, PieceStyleMeta> = {
   'solar-bronze': {
     id: 'solar-bronze',
     name: 'Solar Bronze',
+    shape: 'staunton',
+    styleGroup: 'finish',
     whiteFill: '#FCECC7',
     whiteStroke: '#4D340C',
     blackFill: '#453013',
@@ -617,6 +743,13 @@ export interface AppPreferences {
   showEvalBar: boolean;
   showMaterialDifference: boolean;
   muted: boolean;
+  soundPack: SoundPackId;
+  soundVolume: number;
+  soundMoveCapture: boolean;
+  soundCheckAlerts: boolean;
+  soundMatchEvents: boolean;
+  soundClockAlerts: boolean;
+  soundUiCues: boolean;
   analysisDepth: number;
   multiPv: number;
 }
@@ -650,7 +783,14 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   showLegalMoves: true,
   showEvalBar: true,
   showMaterialDifference: true,
-  muted: false,
+  muted: DEFAULT_SOUND_PREFERENCES.muted,
+  soundPack: DEFAULT_SOUND_PREFERENCES.soundPack,
+  soundVolume: DEFAULT_SOUND_PREFERENCES.soundVolume,
+  soundMoveCapture: DEFAULT_SOUND_PREFERENCES.soundMoveCapture,
+  soundCheckAlerts: DEFAULT_SOUND_PREFERENCES.soundCheckAlerts,
+  soundMatchEvents: DEFAULT_SOUND_PREFERENCES.soundMatchEvents,
+  soundClockAlerts: DEFAULT_SOUND_PREFERENCES.soundClockAlerts,
+  soundUiCues: DEFAULT_SOUND_PREFERENCES.soundUiCues,
   analysisDepth: 16,
   multiPv: 3,
 };
@@ -935,6 +1075,18 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
       DEFAULT_PREFERENCES.showMaterialDifference
     ),
     muted: readBool(payload.muted, DEFAULT_PREFERENCES.muted),
+    soundPack: isValidSoundPackId(payload.soundPack)
+      ? payload.soundPack
+      : DEFAULT_PREFERENCES.soundPack,
+    soundVolume:
+      typeof payload.soundVolume === 'number'
+        ? clampSoundVolume(payload.soundVolume, DEFAULT_PREFERENCES.soundVolume)
+        : DEFAULT_PREFERENCES.soundVolume,
+    soundMoveCapture: readBool(payload.soundMoveCapture, DEFAULT_PREFERENCES.soundMoveCapture),
+    soundCheckAlerts: readBool(payload.soundCheckAlerts, DEFAULT_PREFERENCES.soundCheckAlerts),
+    soundMatchEvents: readBool(payload.soundMatchEvents, DEFAULT_PREFERENCES.soundMatchEvents),
+    soundClockAlerts: readBool(payload.soundClockAlerts, DEFAULT_PREFERENCES.soundClockAlerts),
+    soundUiCues: readBool(payload.soundUiCues, DEFAULT_PREFERENCES.soundUiCues),
     analysisDepth: clampInt(payload.analysisDepth, 8, 22, DEFAULT_PREFERENCES.analysisDepth),
     multiPv: clampInt(payload.multiPv, 1, 3, DEFAULT_PREFERENCES.multiPv),
   };

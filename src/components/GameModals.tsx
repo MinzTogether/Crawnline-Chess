@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Award, Crown, Home, Plus, X } from 'lucide-react';
+import { Award, Crown, Home, Plus, SlidersHorizontal, X } from 'lucide-react';
 import {
   STOCKFISH_LEVELS,
   TIME_CONTROLS,
@@ -9,6 +9,9 @@ import {
   type MoveRecord,
   type PlayerSideChoice,
 } from '../types/chess';
+import type { AppPreferences, SoundPackId } from '../types/preferences';
+import { SOUND_PACKS } from '../utils/soundConfig';
+import { previewSoundPack } from '../utils/sound';
 import { buildGameOverSummary, type SideOutcome } from '../game/matchSummary';
 import { useI18n } from '../i18n/LanguageContext';
 
@@ -580,6 +583,176 @@ export const NewMatchModal: React.FC<NewMatchModalProps> = ({
             className="py-2.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-xs font-extrabold text-[var(--app-accent-fg)] cursor-pointer anim-interactive"
           >
             {t('startMatch')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface GameSettingsModalProps {
+  preferences: AppPreferences;
+  onUpdatePreferences: (patch: Partial<AppPreferences>) => void;
+  onOpenAllSettings: () => void;
+  onClose: () => void;
+}
+
+export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
+  preferences,
+  onUpdatePreferences,
+  onOpenAllSettings,
+  onClose,
+}) => {
+  const { t } = useI18n();
+
+  const toggleItems = [
+    {
+      id: 'coords',
+      label: t('toggleCoords'),
+      checked: preferences.showCoordinates,
+      toggle: () => onUpdatePreferences({ showCoordinates: !preferences.showCoordinates }),
+    },
+    {
+      id: 'legal-moves',
+      label: t('toggleLegalMoves'),
+      checked: preferences.showLegalMoves,
+      toggle: () => onUpdatePreferences({ showLegalMoves: !preferences.showLegalMoves }),
+    },
+    {
+      id: 'eval-bar',
+      label: t('toggleEvalBar'),
+      checked: preferences.showEvalBar,
+      toggle: () => onUpdatePreferences({ showEvalBar: !preferences.showEvalBar }),
+    },
+    {
+      id: 'material-diff',
+      label: t('toggleMaterialDiff'),
+      checked: preferences.showMaterialDifference,
+      toggle: () =>
+        onUpdatePreferences({ showMaterialDifference: !preferences.showMaterialDifference }),
+    },
+    {
+      id: 'sounds',
+      label: t('toggleSounds'),
+      checked: !preferences.muted,
+      toggle: () => onUpdatePreferences({ muted: !preferences.muted }),
+    },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/68 flex items-center justify-center p-4 anim-backdrop-enter"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('gameSettingsTitle')}
+        data-testid="game-settings-modal"
+        className="w-full max-w-sm bg-[var(--app-surface)] border border-[var(--app-border-strong)] rounded-xl p-5 shadow-2xl flex flex-col gap-4 anim-modal-enter"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-[var(--app-text)]">{t('gameSettingsTitle')}</h2>
+            <p className="text-xs text-[var(--app-text-muted)] mt-0.5">{t('gameSettingsSub')}</p>
+          </div>
+          <button
+            type="button"
+            aria-label={t('close')}
+            onClick={onClose}
+            className="w-8 h-8 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          {toggleItems.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              role="switch"
+              data-testid={`game-settings-toggle-${opt.id}`}
+              aria-checked={opt.checked}
+              onClick={opt.toggle}
+              className="flex items-center justify-between px-3.5 py-3 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer anim-interactive"
+            >
+              <span className="text-xs font-semibold text-[var(--app-text)]">{opt.label}</span>
+              <span
+                className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
+                  opt.checked ? 'bg-[var(--app-accent)] justify-end' : 'bg-black/30 justify-start'
+                }`}
+              >
+                <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="pt-2 border-t border-[var(--app-border)] flex flex-col gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[var(--app-text)]">{t('soundPackHeading')}</span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--app-text-muted)]">
+              {preferences.muted ? t('audioMuted') : `${preferences.soundVolume}%`}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {SOUND_PACKS.map((pack) => {
+              const active = preferences.soundPack === pack.id;
+              return (
+                <button
+                  key={pack.id}
+                  type="button"
+                  data-testid={`game-settings-sound-pack-${pack.id}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    onUpdatePreferences({ soundPack: pack.id as SoundPackId, muted: false });
+                    previewSoundPack(pack.id, preferences.soundVolume);
+                  }}
+                  className={`px-2.5 py-2 rounded-lg text-xs font-semibold text-left border transition-colors cursor-pointer truncate ${
+                    active
+                      ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)] border-[var(--app-accent)]'
+                      : 'bg-[var(--app-surface-2)] text-[var(--app-text)] border-[var(--app-border)] hover:border-[var(--app-border-strong)]'
+                  }`}
+                >
+                  {pack.name}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            type="range"
+            aria-label={t('soundVolumeLabel')}
+            data-testid="game-settings-sound-volume"
+            min={0}
+            max={100}
+            step={5}
+            disabled={preferences.muted}
+            value={preferences.soundVolume}
+            onChange={(e) => onUpdatePreferences({ soundVolume: Number(e.target.value) })}
+            className="w-full accent-[var(--app-accent)] cursor-pointer disabled:opacity-40"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--app-border)]">
+          <button
+            type="button"
+            data-testid="game-settings-open-all"
+            onClick={onOpenAllSettings}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--app-text-muted)] hover:text-[var(--app-accent)] transition-colors cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>{t('openAllSettings')}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="game-settings-close"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-xs font-extrabold text-[var(--app-accent-fg)] transition-colors cursor-pointer anim-interactive"
+          >
+            {t('close')}
           </button>
         </div>
       </div>

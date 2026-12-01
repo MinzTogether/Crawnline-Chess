@@ -16,6 +16,7 @@ import {
   type BoardLastMoveInfo,
   type BoardOutcomeInput,
 } from '../game/moveAnimation';
+import { getBoardCoordinateLabels } from '../game/boardCoordinates';
 import { ChessPiece } from './ChessPieces';
 import { EvalBar } from './EvalBar';
 import { MoveBadge } from './MoveBadge';
@@ -72,6 +73,8 @@ interface ChessBoardProps {
   chess960Rights?: Chess960CastlingRights | null;
   boardOutcome?: BoardOutcomeInput | null;
   onMove: (from: Square, to: Square, promotion?: PieceSymbol) => boolean;
+  onSelectPiece?: (sq: Square) => void;
+  onIllegalDrop?: () => void;
 }
 
 function squareToBoardCoords(sq: Square, orientation: Color): { x: number; y: number } {
@@ -101,6 +104,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   chess960Rights = null,
   boardOutcome = null,
   onMove,
+  onSelectPiece,
+  onIllegalDrop,
 }) => {
   const { t } = useI18n();
   const theme = BOARD_THEMES[themeId] ?? BOARD_THEMES.tournament;
@@ -306,6 +311,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
     const piece = chess.get(sq);
     if (piece && canControlPiece(piece.color)) {
+      if (selectedSquare !== sq) {
+        onSelectPiece?.(sq);
+      }
       setSelectedSquare((prev) => (prev === sq ? null : sq));
     } else {
       setSelectedSquare(null);
@@ -329,6 +337,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       if (rect) {
         boardRectRef.current = rect;
         dragCoordsRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        if (selectedSquare !== sq) {
+          onSelectPiece?.(sq);
+        }
         setDraggingFrom(sq);
       }
     }
@@ -381,6 +392,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     if (targetSq && targetSq !== fromSq) {
       const moved = attemptMove(fromSq, targetSq);
       if (!moved) {
+        onIllegalDrop?.();
         setSelectedSquare(fromSq);
         suppressNextClickRef.current = true;
       }
@@ -391,24 +403,65 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
   const draggedPiece = draggingFrom ? boardPieceMap.get(draggingFrom) ?? null : null;
 
+  const coordLabels = useMemo(
+    () => getBoardCoordinateLabels(orientation, showCoordinates),
+    [orientation, showCoordinates]
+  );
+
+  const outerGridColumns = [
+    showEvalBar ? 'auto' : null,
+    coordLabels.visible ? '20px' : null,
+    'minmax(0, 1fr)',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const boardColumnStart = (showEvalBar ? 1 : 0) + (coordLabels.visible ? 1 : 0) + 1;
+
   return (
-    <div className="flex items-stretch gap-2.5 w-full select-none">
+    <div
+      className="grid w-full select-none"
+      style={{ gridTemplateColumns: outerGridColumns }}
+    >
       {showEvalBar && (
-        <EvalBar
-          score={evalScore}
-          orientation={orientation}
-          depth={evalDepth}
-          isStabilizing={evalStabilizing}
-        />
+        <div className="row-start-1 col-start-1 mr-2.5 flex items-stretch">
+          <EvalBar
+            score={evalScore}
+            orientation={orientation}
+            depth={evalDepth}
+            isStabilizing={evalStabilizing}
+          />
+        </div>
+      )}
+
+      {coordLabels.visible && (
+        <div
+          data-testid="board-rank-labels"
+          aria-hidden="true"
+          className="row-start-1 grid grid-rows-8 pr-1.5"
+          style={{ gridColumnStart: showEvalBar ? 2 : 1 }}
+        >
+          {coordLabels.ranks.map((rank) => (
+            <span
+              key={rank}
+              data-coord-rank={rank}
+              className="flex items-center justify-center text-[11px] font-mono font-bold tabular-nums leading-none text-[var(--app-text-muted)]"
+            >
+              {rank}
+            </span>
+          ))}
+        </div>
       )}
 
       <div
         ref={boardRef}
         data-testid="chess-board"
+        data-coordinates-visible={coordLabels.visible ? 'true' : 'false'}
         data-outcome-kind={outcomeAnim?.kind ?? undefined}
-        className={`relative aspect-square w-full rounded-[5px] overflow-hidden shadow-[0_14px_38px_rgba(0,0,0,0.48)] ring-1 ring-white/[0.08] touch-none ${
+        className={`row-start-1 relative aspect-square w-full rounded-[5px] overflow-hidden shadow-[0_14px_38px_rgba(0,0,0,0.48)] ring-1 ring-white/[0.08] touch-none ${
           outcomeAnim?.kind === 'checkmate' ? 'anim-board-checkmate-shake' : ''
         }`}
+        style={{ gridColumnStart: boardColumnStart }}
         onContextMenu={(e) => e.preventDefault()}
         onPointerMove={handleBoardPointerMove}
         onPointerUp={handleBoardPointerUp}
@@ -428,8 +481,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
         }}
       >
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
-          {orderedRanks.map((rank, rowIdx) =>
-            orderedFiles.map((file, colIdx) => {
+          {orderedRanks.map((rank) =>
+            orderedFiles.map((file) => {
               const sq = `${file}${rank}` as Square;
               const isLight = (FILES.indexOf(file) + parseInt(rank, 10)) % 2 === 1;
               const piece = boardPieceMap.get(sq);
@@ -450,7 +503,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 bg = isLight ? theme.selectedLight : theme.selectedDark;
               }
 
-              const coordColor = isLight ? theme.coordLight : theme.coordDark;
               const moveClassification = isLastTo && lastMove?.classification ? lastMove.classification : null;
 
               const pieceLabel = piece
@@ -510,24 +562,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                           'radial-gradient(circle at center, rgba(245,193,86,0.56) 0%, rgba(217,158,38,0.22) 56%, rgba(217,158,38,0) 84%)',
                       }}
                     />
-                  )}
-
-                  {showCoordinates && colIdx === 0 && (
-                    <span
-                      className="absolute top-[3px] left-[4px] text-[10px] sm:text-[11px] font-bold leading-none pointer-events-none font-mono"
-                      style={{ color: coordColor }}
-                    >
-                      {rank}
-                    </span>
-                  )}
-
-                  {showCoordinates && rowIdx === 7 && (
-                    <span
-                      className="absolute bottom-[3px] right-[4px] text-[10px] sm:text-[11px] font-bold leading-none pointer-events-none font-mono"
-                      style={{ color: coordColor }}
-                    >
-                      {file}
-                    </span>
                   )}
 
                   {showLegalMoves && targetMeta && (
@@ -896,6 +930,25 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {coordLabels.visible && (
+        <div
+          data-testid="board-file-labels"
+          aria-hidden="true"
+          className="row-start-2 grid grid-cols-8 pt-1.5"
+          style={{ gridColumnStart: boardColumnStart }}
+        >
+          {coordLabels.files.map((file) => (
+            <span
+              key={file}
+              data-coord-file={file}
+              className="flex items-center justify-center text-[11px] font-mono font-bold leading-none text-[var(--app-text-muted)]"
+            >
+              {file}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 });

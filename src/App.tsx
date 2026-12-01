@@ -51,6 +51,7 @@ import {
 import { detectOpening } from './game/openings';
 import { getGameOverModalDelayMs, type BoardOutcomeInput } from './game/moveAnimation';
 import { playChessSound, type ChessSoundType } from './utils/sound';
+import { resolveMoveSoundKind } from './utils/soundConfig';
 import { usePreferencesController } from './hooks/usePreferencesController';
 import { useMatchClock } from './hooks/useMatchClock';
 import { useMatchExitGuard } from './hooks/useMatchExitGuard';
@@ -68,6 +69,7 @@ import { MainHub, type HubSection } from './components/MainHub';
 import {
   ExitMatchConfirmModal,
   GameOverModal,
+  GameSettingsModal,
   NewMatchModal,
   PauseModal,
 } from './components/GameModals';
@@ -84,23 +86,6 @@ function getAutostartFlag(): boolean {
   return new URLSearchParams(window.location.search).get('autostart') === '1';
 }
 
-function resolveMoveSoundKind(flags: {
-  gameEnded: boolean;
-  isCheckmate?: boolean;
-  isCheck: boolean;
-  isPromotion: boolean;
-  isCastle: boolean;
-  isCapture: boolean;
-}): ChessSoundType {
-  if (flags.isCheckmate) return 'checkmate';
-  if (flags.gameEnded) return 'gameover';
-  if (flags.isCheck) return 'check';
-  if (flags.isPromotion) return 'promote';
-  if (flags.isCastle) return 'castle';
-  if (flags.isCapture) return 'capture';
-  return 'move';
-}
-
 export default function App() {
   const autostartFlag = useMemo(() => getAutostartFlag(), []);
 
@@ -109,7 +94,7 @@ export default function App() {
     profile,
     savedMatches,
     setSavedMatches,
-    mutedRef,
+    preferencesRef,
     updatePreferences,
     updateProfile,
     flushPendingPreferencesSave,
@@ -128,6 +113,7 @@ export default function App() {
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
   const [gameOverModalReady, setGameOverModalReady] = useState(false);
   const [showNewMatchModal, setShowNewMatchModal] = useState(false);
+  const [showGameSettingsModal, setShowGameSettingsModal] = useState(false);
 
   const [initialFen, setInitialFen] = useState<string>(INITIAL_FEN);
   const [moves, setMoves] = useState<MoveRecord[]>([]);
@@ -452,7 +438,7 @@ export default function App() {
     isGameOver: termination.isOver,
     isExitConfirmOpen: pendingExitTarget !== null,
     activeTurn: latestTurn,
-    mutedRef,
+    soundPrefsRef: preferencesRef,
     onTimeout: setTimeoutLoser,
   });
 
@@ -564,6 +550,7 @@ export default function App() {
         0
       );
       setShowNewMatchModal(false);
+      setShowGameSettingsModal(false);
       cancelPendingExit();
 
       const initialTurn: Color = resolvedFen.split(' ')[1] === 'b' ? 'b' : 'w';
@@ -572,6 +559,7 @@ export default function App() {
       setShowBestArrow(cfg.mode === 'analysis');
       setRightTab(cfg.mode === 'analysis' ? 'rating' : 'moves');
       setAppState('playing');
+      playChessSound('matchStart', preferencesRef.current);
 
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
@@ -580,6 +568,7 @@ export default function App() {
     [
       matchSettings,
       preferences.language,
+      preferencesRef,
       cancelOngoingReview,
       resetDisplayedEval,
       cancelPendingExit,
@@ -651,7 +640,7 @@ export default function App() {
           parseInt(baseFen.split(' ')[5] || '1', 10) || Math.floor(baseMoves.length / 2) + 1;
         const applied960 = applyChess960Move(baseFen, baseRights, from, to, promotion);
         if (!applied960) {
-          playChessSound('illegal', ctx.muted);
+          playChessSound('illegal', preferencesRef.current);
           return false;
         }
         movedColor = applied960.color;
@@ -693,7 +682,7 @@ export default function App() {
         });
 
         if (!applied) {
-          playChessSound('illegal', ctx.muted);
+          playChessSound('illegal', preferencesRef.current);
           return false;
         }
 
@@ -753,7 +742,7 @@ export default function App() {
       setViewPly(nextMoves.length);
       setHintArrow(null);
 
-      playChessSound(soundKind, ctx.muted);
+      playChessSound(soundKind, preferencesRef.current);
       return true;
     },
     [
@@ -883,7 +872,8 @@ export default function App() {
       setEngineEnabled(true);
       setShowBestArrow(true);
     }
-  }, [viewedFen, latestAnalysisRef, setEngineEnabled]);
+    playChessSound('hint', preferencesRef.current);
+  }, [viewedFen, latestAnalysisRef, setEngineEnabled, preferencesRef]);
 
   const handleTakeback = useCallback(() => {
     if (moves.length === 0) return;
@@ -909,6 +899,7 @@ export default function App() {
       setAppState('playing');
       setGameOverModalReady(false);
     }
+    playChessSound('takeback', preferencesRef.current);
   }, [
     moves,
     activeMode,
@@ -919,6 +910,7 @@ export default function App() {
     cancelOngoingReview,
     cancelBotTurn,
     resumeClockAfterTakeback,
+    preferencesRef,
   ]);
 
   const handleImportPgnOrFen = useCallback(
@@ -1030,6 +1022,10 @@ export default function App() {
           }
           return;
         }
+        if (showGameSettingsModal) {
+          setShowGameSettingsModal(false);
+          return;
+        }
         if (showNewMatchModal) {
           setShowNewMatchModal(false);
           return;
@@ -1042,7 +1038,7 @@ export default function App() {
         else if (appState === 'paused') setAppState('playing');
         return;
       }
-      if (appState === 'paused' || pendingExitTarget !== null) return;
+      if (appState === 'paused' || pendingExitTarget !== null || showGameSettingsModal) return;
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -1061,7 +1057,7 @@ export default function App() {
       } else if (e.key.toLowerCase() === 'h') {
         handleRequestHint();
       } else if (e.key.toLowerCase() === 'm') {
-        updatePreferences({ muted: !mutedRef.current });
+        updatePreferences({ muted: !preferencesRef.current.muted });
       }
     };
 
@@ -1071,11 +1067,12 @@ export default function App() {
     appState,
     gameOverDismissed,
     pendingExitTarget,
+    showGameSettingsModal,
     showNewMatchModal,
     handleRequestHint,
     updatePreferences,
     cancelPendingExit,
-    mutedRef,
+    preferencesRef,
   ]);
 
   const engineArrows = useMemo<BoardArrow[]>(() => {
@@ -1173,18 +1170,26 @@ export default function App() {
     if (!val) setHintArrow(null);
   }, []);
 
+  const handleSelectPieceSound = useCallback(() => {
+    playChessSound('select', preferencesRef.current);
+  }, [preferencesRef]);
+
+  const handleIllegalDropSound = useCallback(() => {
+    playChessSound('illegal', preferencesRef.current);
+  }, [preferencesRef]);
+
   const handleOfferDraw = useCallback(() => {
     if (termination.isOver || appState !== 'playing') return;
     setAgreedDraw(true);
-    playChessSound('gameover', preferences.muted);
-  }, [termination.isOver, appState, preferences.muted]);
+    playChessSound('draw', preferencesRef.current);
+  }, [termination.isOver, appState, preferencesRef]);
 
   const handleResign = useCallback(() => {
     if (termination.isOver || appState !== 'playing') return;
     const resigner: Color = activeMode === 'stockfish' ? humanColor : latestTurn;
     setResignedBy(resigner);
-    playChessSound('gameover', preferences.muted);
-  }, [termination.isOver, appState, activeMode, humanColor, latestTurn, preferences.muted]);
+    playChessSound('resign', preferencesRef.current);
+  }, [termination.isOver, appState, activeMode, humanColor, latestTurn, preferencesRef]);
 
   const handleOpenNewMatchModal = useCallback(() => {
     setShowNewMatchModal(true);
@@ -1208,6 +1213,7 @@ export default function App() {
       analyzerRef.current?.terminate();
       clearMatchClock();
       clearExitGuard();
+      setShowGameSettingsModal(false);
       setEngineAnalysis(null);
       setHubSection(targetSection);
       setAppState('title');
@@ -1398,12 +1404,13 @@ export default function App() {
           <button
             type="button"
             tabIndex={-1}
+            data-testid="arena-settings-btn"
             aria-label="Open settings"
-            title="App Settings"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                requestExitToHub('settings');
-              }}
+            title={translate(preferences.language, 'gameSettingsTitle')}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setShowGameSettingsModal(true);
+            }}
             className="arena-topbar-btn w-8 h-8 rounded-md bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5" />
@@ -1474,6 +1481,8 @@ export default function App() {
             chess960Rights={viewedChess960Rights}
             boardOutcome={boardOutcome}
             onMove={applyMove}
+            onSelectPiece={handleSelectPieceSound}
+            onIllegalDrop={handleIllegalDropSound}
           />
 
           <PlayerBar
@@ -1695,6 +1704,18 @@ export default function App() {
           onDismiss={() => setGameOverDismissed(true)}
         />
       )}
+
+        {showGameSettingsModal && (
+          <GameSettingsModal
+            preferences={preferences}
+            onUpdatePreferences={updatePreferences}
+            onOpenAllSettings={() => {
+              setShowGameSettingsModal(false);
+              requestExitToHub('settings');
+            }}
+            onClose={() => setShowGameSettingsModal(false)}
+          />
+        )}
 
         {showNewMatchModal && (
           <NewMatchModal
