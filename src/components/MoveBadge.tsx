@@ -183,7 +183,7 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
   }
 }
 
-export const MoveBadge: React.FC<MoveBadgeProps> = ({
+export const MoveBadge: React.FC<MoveBadgeProps> = React.memo(({
   classification,
   variant = 'inline',
   className = '',
@@ -218,4 +218,6 @@ export const MoveBadge: React.FC<MoveBadgeProps> = ({
       </svg>
     </span>
   );
-};
+});
+
+MoveBadge.displayName = 'MoveBadge';

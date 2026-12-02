@@ -34,8 +34,6 @@ export function usePreferencesController() {
   preferencesRef.current = preferences;
   const profileRef = useRef<UserProfile>(profile);
   profileRef.current = profile;
-  const mutedRef = useRef<boolean>(preferences.muted);
-  mutedRef.current = preferences.muted;
 
   const lastSyncedAppIconRef = useRef<AppIconId | null>(null);
   const pendingPrefsSaveRef = useRef<AppPreferences | null>(null);
@@ -149,6 +147,8 @@ export function usePreferencesController() {
     }
   }, [savedMatches]);
 
+  useEffect(() => () => flushPendingPreferencesSave(), [flushPendingPreferencesSave]);
+
   const updatePreferences = useCallback(
     (patch: Partial<AppPreferences>) => {
       const nextPrefs: AppPreferences = { ...preferencesRef.current, ...patch };
@@ -187,7 +187,6 @@ export function usePreferencesController() {
     setSavedMatches,
     preferencesRef,
     profileRef,
-    mutedRef,
     updatePreferences,
     updateProfile,
     flushPendingPreferencesSave,

@@ -30,7 +30,7 @@ import type { SavedMatch } from './types/preferences';
 import { StockfishAnalyzer, StockfishOpponent } from './engine/stockfishService';
 import { buildMatchRatingReport } from './engine/matchRating';
 import type { CachedEvalEntry } from './engine/evalStabilizer';
-import { calculateAverageAccuracy } from './engine/uciParser';
+import { calculateSideAccuracies } from './engine/uciParser';
 import {
   applyRuleMove,
   buildChessWithHistory,
@@ -48,7 +48,7 @@ import {
   toShredderFen,
   type Chess960CastlingRights,
 } from './game/chess960';
-import { detectOpening } from './game/openings';
+import { detectOpening, MAX_OPENING_PLIES } from './game/openings';
 import { getGameOverModalDelayMs, type BoardOutcomeInput } from './game/moveAnimation';
 import { playChessSound, type ChessSoundType } from './utils/sound';
 import { resolveMoveSoundKind } from './utils/soundConfig';
@@ -266,13 +266,17 @@ export default function App() {
   const opening = useMemo(() => {
     void historyVersion;
     if (activeVariant !== 'standard') return null;
-    const sanList = movesRef.current.slice(0, viewPly).map((m) => m.san);
+    const sanList = movesRef.current
+      .slice(0, Math.min(viewPly, MAX_OPENING_PLIES))
+      .map((m) => m.san);
     return detectOpening(sanList);
   }, [historyVersion, viewPly, activeVariant]);
 
   const fullGameOpening = useMemo(() => {
     void historyVersion;
-    return activeVariant === 'standard' ? detectOpening(movesRef.current.map((m) => m.san)) : null;
+    return activeVariant === 'standard'
+      ? detectOpening(movesRef.current.slice(0, MAX_OPENING_PLIES).map((m) => m.san))
+      : null;
   }, [historyVersion, activeVariant]);
 
   const material = useMemo(() => {
@@ -284,19 +288,8 @@ export default function App() {
     });
   }, [viewedFen, initialFen, historyVersion, viewPly]);
 
-  const whiteAccuracy = useMemo(
-    () =>
-      calculateAverageAccuracy(
-        moves.filter((m) => m.color === 'w' && typeof m.accuracy === 'number').map((m) => m.accuracy!)
-      ),
-    [moves]
-  );
-
-  const blackAccuracy = useMemo(
-    () =>
-      calculateAverageAccuracy(
-        moves.filter((m) => m.color === 'b' && typeof m.accuracy === 'number').map((m) => m.accuracy!)
-      ),
+  const { whiteAccuracy, blackAccuracy } = useMemo(
+    () => calculateSideAccuracies(moves),
     [moves]
   );
 
@@ -588,7 +581,6 @@ export default function App() {
     moves,
     viewPly,
     initialFen,
-    muted: preferences.muted,
     isReviewing,
   });
   moveContextRef.current = {
@@ -603,7 +595,6 @@ export default function App() {
     moves,
     viewPly,
     initialFen,
-    muted: preferences.muted,
     isReviewing,
   };
 
@@ -661,7 +652,11 @@ export default function App() {
           castlingRights960: applied960.castlingRightsAfter,
           bestMoveBefore: bestBefore,
         };
-        const isThreefold = hasThreefoldRepetitionInHistory(ctx.initialEngineFen, [...baseMoves, newRecord]);
+        const isThreefold = hasThreefoldRepetitionInHistory(
+          ctx.initialEngineFen,
+          baseMoves,
+          newRecord.engineFenAfter ?? newRecord.fenAfter
+        );
         gameEnded = applied960.isCheckmate || applied960.isDraw || isThreefold;
         soundKind = resolveMoveSoundKind({
           gameEnded,
@@ -1144,6 +1139,24 @@ export default function App() {
     ]
   );
 
+  const boardOutcome = useMemo<BoardOutcomeInput | null>(() => {
+    if (!termination.isOver || !isViewingLatest) return null;
+    if (termination.reason === 'Checkmate') {
+      return {
+        kind: 'checkmate',
+        winner: termination.winner === 'w' || termination.winner === 'b' ? termination.winner : null,
+        loser: termination.winner === 'w' ? 'b' : termination.winner === 'b' ? 'w' : null,
+      };
+    }
+    if (resignedBy) {
+      return { kind: 'resign', loser: resignedBy, winner: resignedBy === 'w' ? 'b' : 'w' };
+    }
+    if (timeoutLoser) {
+      return { kind: 'timeout', loser: timeoutLoser, winner: timeoutLoser === 'w' ? 'b' : 'w' };
+    }
+    return { kind: 'draw' };
+  }, [termination.isOver, termination.reason, termination.winner, isViewingLatest, resignedBy, timeoutLoser]);
+
   const handleSelectPly = useCallback((ply: number) => {
     setViewPly(ply);
     setHintArrow(null);
@@ -1255,21 +1268,6 @@ export default function App() {
     !isBotThinking;
 
   const allowedBoardTurn: Color | 'both' = activeMode === 'stockfish' ? humanColor : 'both';
-
-  const boardOutcome: BoardOutcomeInput | null =
-    termination.isOver && isViewingLatest
-      ? termination.reason === 'Checkmate'
-        ? {
-            kind: 'checkmate',
-            winner: termination.winner === 'w' || termination.winner === 'b' ? termination.winner : null,
-            loser: termination.winner === 'w' ? 'b' : termination.winner === 'b' ? 'w' : null,
-          }
-        : resignedBy
-          ? { kind: 'resign', loser: resignedBy, winner: resignedBy === 'w' ? 'b' : 'w' }
-          : timeoutLoser
-            ? { kind: 'timeout', loser: timeoutLoser, winner: timeoutLoser === 'w' ? 'b' : 'w' }
-            : { kind: 'draw' }
-      : null;
 
   return (
     <LanguageProvider lang={preferences.language}>

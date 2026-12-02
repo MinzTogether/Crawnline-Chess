@@ -151,3 +151,30 @@ export function quantizeClockDisplay(seconds: number): number {
   }
   return Math.floor(seconds);
 }
+
+export interface LowTimeTickState {
+  color: Color;
+  sec: number;
+}
+
+export function resolveLowTimeTickTransition(
+  lastTick: LowTimeTickState | null,
+  activeTurn: Color,
+  activeSec: number,
+  isExpired: boolean
+): { shouldPlay: boolean; nextLastTick: LowTimeTickState | null } {
+  if (!isExpired && Number.isFinite(activeSec) && activeSec > 0 && activeSec <= 10) {
+    const wholeSec = Math.ceil(activeSec);
+    if (!lastTick || lastTick.color !== activeTurn || lastTick.sec !== wholeSec) {
+      return {
+        shouldPlay: true,
+        nextLastTick: { color: activeTurn, sec: wholeSec },
+      };
+    }
+    return { shouldPlay: false, nextLastTick: lastTick };
+  }
+  if (Number.isFinite(activeSec) && activeSec > 10 && lastTick?.color === activeTurn) {
+    return { shouldPlay: false, nextLastTick: null };
+  }
+  return { shouldPlay: false, nextLastTick: lastTick };
+}

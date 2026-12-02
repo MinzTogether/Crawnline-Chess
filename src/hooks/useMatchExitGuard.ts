@@ -76,7 +76,6 @@ export function useMatchExitGuard({
 
   return {
     pendingExitTarget,
-    isExitGuardActive,
     requestExitToHub,
     cancelPendingExit,
     clearExitGuard,

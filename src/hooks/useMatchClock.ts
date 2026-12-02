@@ -8,8 +8,10 @@ import {
   getClockRemaining,
   pauseClockState,
   quantizeClockDisplay,
+  resolveLowTimeTickTransition,
   resumeClockState,
   type ClockState,
+  type LowTimeTickState,
 } from '../game/clock';
 import { playChessSound, type SoundPreferencesSnapshot } from '../utils/sound';
 
@@ -36,14 +38,12 @@ export function useMatchClock({
 }: UseMatchClockParams) {
   const [whiteClock, setWhiteClock] = useState<number | null>(600);
   const [blackClock, setBlackClock] = useState<number | null>(600);
-  const [incrementSec, setIncrementSec] = useState<number>(0);
-  const lastLowTimeTickRef = useRef<{ color: Color; sec: number } | null>(null);
+  const lastLowTimeTickRef = useRef<LowTimeTickState | null>(null);
 
   const clockRef = useRef<ClockState | null>(
     autostart ? createClockState(600, 'w', Date.now()) : null
   );
-  const incrementSecRef = useRef<number>(incrementSec);
-  incrementSecRef.current = incrementSec;
+  const incrementSecRef = useRef<number>(0);
   const clockDisplayRef = useRef<{ w: number | null; b: number | null }>({
     w: whiteClock,
     b: blackClock,
@@ -97,12 +97,15 @@ export function useMatchClock({
       setWhiteClock((prev) => (prev === nextW ? prev : nextW));
       setBlackClock((prev) => (prev === nextB ? prev : nextB));
       const activeSec = snap.activeTurn === 'w' ? nextW : nextB;
-      if (!rem.expiredColor && activeSec > 0 && activeSec <= 10) {
-        const lastTick = lastLowTimeTickRef.current;
-        if (!lastTick || lastTick.color !== snap.activeTurn || lastTick.sec !== activeSec) {
-          lastLowTimeTickRef.current = { color: snap.activeTurn, sec: activeSec };
-          playChessSound('lowTime', soundPrefsRef.current);
-        }
+      const tickTransition = resolveLowTimeTickTransition(
+        lastLowTimeTickRef.current,
+        snap.activeTurn,
+        activeSec,
+        rem.expiredColor !== null
+      );
+      lastLowTimeTickRef.current = tickTransition.nextLastTick;
+      if (tickTransition.shouldPlay) {
+        playChessSound('lowTime', soundPrefsRef.current);
       }
       if (rem.expiredColor) {
         if (timer !== null) {
@@ -128,12 +131,12 @@ export function useMatchClock({
         clockRef.current = null;
         setWhiteClock(null);
         setBlackClock(null);
-        setIncrementSec(0);
+        incrementSecRef.current = 0;
       } else {
         clockRef.current = createClockState(initialSeconds, initialTurn, Date.now());
         setWhiteClock(initialSeconds);
         setBlackClock(initialSeconds);
-        setIncrementSec(incrementSeconds);
+        incrementSecRef.current = incrementSeconds;
       }
     },
     []
@@ -205,6 +208,7 @@ export function useMatchClock({
   }, []);
 
   const resumeClockAfterTakeback = useCallback((nextTurn: Color, isAnalysis: boolean) => {
+    lastLowTimeTickRef.current = null;
     if (!clockRef.current || isAnalysis) return;
     clockRef.current = resumeClockState(clockRef.current, nextTurn, Date.now());
     setWhiteClock(quantizeClockDisplay(clockRef.current.w));
@@ -214,7 +218,6 @@ export function useMatchClock({
   return {
     whiteClock,
     blackClock,
-    incrementSec,
     initMatchClock,
     clearMatchClock,
     checkPreMoveClock,

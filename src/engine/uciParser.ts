@@ -188,6 +188,23 @@ export function calculateAverageAccuracy(accuracies: number[]): number | null {
   return Math.round((sum / count) * 10) / 10;
 }
 
+export function calculateSideAccuracies(
+  moves: ReadonlyArray<{ color: Color; accuracy?: number }>
+): { whiteAccuracy: number | null; blackAccuracy: number | null } {
+  const whiteScores: number[] = [];
+  const blackScores: number[] = [];
+  for (const m of moves) {
+    if (typeof m.accuracy === 'number') {
+      if (m.color === 'w') whiteScores.push(m.accuracy);
+      else blackScores.push(m.accuracy);
+    }
+  }
+  return {
+    whiteAccuracy: calculateAverageAccuracy(whiteScores),
+    blackAccuracy: calculateAverageAccuracy(blackScores),
+  };
+}
+
 export function formatNodes(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${Math.round(n / 1_000)}k`;

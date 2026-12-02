@@ -920,7 +920,6 @@ export class StockfishAnalyzer {
       this.phase = 'stopping';
       this.armPhaseTimer(this.timeouts.stopTimeoutMs, () => this.handleStopTimeout());
       this.postToWorker('stop');
-    } else if (this.phase === 'syncing') {
     }
   }
 

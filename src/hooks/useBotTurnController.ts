@@ -38,11 +38,6 @@ export function useBotTurnController({
   const [botError, setBotError] = useState<BotTurnError | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
-  const clearBotError = useCallback(() => {
-    setBotError(null);
-    setBotRetrying(false);
-  }, []);
-
   const cancelBotTurn = useCallback(() => {
     opponentRef.current?.cancel();
     setIsBotThinking(false);
@@ -150,7 +145,6 @@ export function useBotTurnController({
     botRetrying,
     botError,
     retryBotTurn,
-    clearBotError,
     cancelBotTurn,
     terminateBot,
   };

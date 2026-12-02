@@ -35,6 +35,7 @@ import {
   type BoardMap,
 } from '../game/customPosition';
 import { createChess960Position, getChess960BackRank } from '../game/chess960';
+import { getUserMatchAccuracy } from '../game/matchSummary';
 import { useI18n } from '../i18n/LanguageContext';
 import { AppLogoIcon } from './AppIcons';
 import { ChessPiece } from './ChessPieces';
@@ -535,33 +536,36 @@ export const MainHub: React.FC<MainHubProps> = ({
                     </div>
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--app-border)]">
-                      {savedMatches.slice(0, 5).map((m) => (
-                        <div key={m.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-bold text-[var(--app-text)] truncate">
-                              {m.whiteName} vs {m.blackName}
+                      {savedMatches.slice(0, 5).map((m) => {
+                        const userAcc = getUserMatchAccuracy(m);
+                        return (
+                          <div key={m.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-bold text-[var(--app-text)] truncate">
+                                {m.whiteName} vs {m.blackName}
+                              </div>
+                              <div className="text-[11px] text-[var(--app-text-muted)] flex items-center gap-1.5 font-mono tabular-nums mt-0.5">
+                                <span className="font-bold text-[var(--app-text)]">{m.result}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-sans truncate">{m.openingName}</span>
+                                {userAcc !== null && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{userAcc.toFixed(0)}%</span>
+                                  </>
+                                )}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-[var(--app-text-muted)] flex items-center gap-1.5 font-mono tabular-nums mt-0.5">
-                              <span className="font-bold text-[var(--app-text)]">{m.result}</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-sans truncate">{m.openingName}</span>
-                              {typeof m.whiteAccuracy === 'number' && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span>{m.whiteAccuracy.toFixed(0)}%</span>
-                                </>
-                              )}
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onOpenMatchRating(m.pgn, `${m.whiteName} vs ${m.blackName}`)}
+                              className="px-3.5 py-2 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-accent)] hover:text-[var(--app-accent-fg)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-text)] transition-colors whitespace-nowrap shrink-0 cursor-pointer anim-interactive"
+                            >
+                              {t('rateMatch')}
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => onOpenMatchRating(m.pgn, `${m.whiteName} vs ${m.blackName}`)}
-                            className="px-3.5 py-2 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-accent)] hover:text-[var(--app-accent-fg)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-text)] transition-colors whitespace-nowrap shrink-0 cursor-pointer anim-interactive"
-                          >
-                            {t('rateMatch')}
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </section>

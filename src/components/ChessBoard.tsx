@@ -9,7 +9,7 @@ import {
 } from '../types/chess';
 import type { PieceStyleId } from '../types/preferences';
 import { getChess960LegalTargets, type Chess960CastlingRights } from '../game/chess960';
-import { stripCastlingRights } from '../game/chessLogic';
+import { isLightSquare, stripCastlingRights } from '../game/chessLogic';
 import {
   computeMoveAnimation,
   resolveBoardOutcomeAnimation,
@@ -309,7 +309,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       return;
     }
 
-    const piece = chess.get(sq);
+    const piece = boardPieceMap.get(sq);
     if (piece && canControlPiece(piece.color)) {
       if (selectedSquare !== sq) {
         onSelectPiece?.(sq);
@@ -418,6 +418,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
   const boardColumnStart = (showEvalBar ? 1 : 0) + (coordLabels.visible ? 1 : 0) + 1;
 
+  const handleBoardPointerCancel = () => {
+    rightDragStartRef.current = null;
+    boardRectRef.current = null;
+    if (draggingFrom) {
+      setDraggingFrom(null);
+    }
+  };
+
+  const trailGradId =
+    moveAnim && moveAnim.trail.length > 0
+      ? `move-trail-grad-${moveAnim.key.replace(/[^a-zA-Z0-9_-]/g, '')}`
+      : null;
+
   return (
     <div
       className="grid w-full select-none"
@@ -465,26 +478,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
         onContextMenu={(e) => e.preventDefault()}
         onPointerMove={handleBoardPointerMove}
         onPointerUp={handleBoardPointerUp}
-        onPointerLeave={() => {
-          rightDragStartRef.current = null;
-          boardRectRef.current = null;
-          if (draggingFrom) {
-            setDraggingFrom(null);
-          }
-        }}
-        onPointerCancel={() => {
-          rightDragStartRef.current = null;
-          boardRectRef.current = null;
-          if (draggingFrom) {
-            setDraggingFrom(null);
-          }
-        }}
+        onPointerLeave={handleBoardPointerCancel}
+        onPointerCancel={handleBoardPointerCancel}
       >
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
           {orderedRanks.map((rank) =>
             orderedFiles.map((file) => {
               const sq = `${file}${rank}` as Square;
-              const isLight = (FILES.indexOf(file) + parseInt(rank, 10)) % 2 === 1;
+              const isLight = isLightSquare(file, rank);
               const piece = boardPieceMap.get(sq);
               const isSelected = selectedSquare === sq || draggingFrom === sq;
               const isLastFrom = lastMove?.from === sq;
@@ -763,7 +764,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           )}
         </div>
 
-        {moveAnim && moveAnim.trail.length > 0 && (
+        {moveAnim && moveAnim.trail.length > 0 && trailGradId && (
           <svg
             key={`trail-${moveAnim.key}`}
             viewBox="0 0 800 800"
@@ -772,7 +773,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           >
             <defs>
               <linearGradient
-                id={`move-trail-grad-${moveAnim.key.replace(/[^a-zA-Z0-9_-]/g, '')}`}
+                id={trailGradId}
                 gradientUnits="userSpaceOnUse"
                 x1={moveAnim.trail.x1}
                 y1={moveAnim.trail.y1}
@@ -807,7 +808,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
               y1={moveAnim.trail.y1}
               x2={moveAnim.trail.x2}
               y2={moveAnim.trail.y2}
-              stroke={`url(#move-trail-grad-${moveAnim.key.replace(/[^a-zA-Z0-9_-]/g, '')})`}
+              stroke={`url(#${trailGradId})`}
               strokeWidth={moveAnim.isCapture ? '24' : '18'}
               strokeLinecap="round"
             />

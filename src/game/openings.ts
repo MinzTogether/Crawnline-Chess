@@ -67,11 +67,17 @@ export const ECO_OPENINGS: OpeningInfo[] = [
   { eco: 'A40', name: "Queen's Pawn Opening", moves: ['d4'] },
 ];
 
+export const MAX_OPENING_PLIES = ECO_OPENINGS.reduce(
+  (max, opening) => (opening.moves.length > max ? opening.moves.length : max),
+  0
+);
+
 export function detectOpening(sanMoves: string[]): OpeningInfo | null {
   if (sanMoves.length === 0) return null;
   let bestMatch: OpeningInfo | null = null;
   for (const opening of ECO_OPENINGS) {
     if (opening.moves.length > sanMoves.length) continue;
+    if (bestMatch && opening.moves.length <= bestMatch.moves.length) continue;
     let matches = true;
     for (let i = 0; i < opening.moves.length; i++) {
       if (opening.moves[i] !== sanMoves[i]) {
@@ -79,7 +85,7 @@ export function detectOpening(sanMoves: string[]): OpeningInfo | null {
         break;
       }
     }
-    if (matches && (!bestMatch || opening.moves.length > bestMatch.moves.length)) {
+    if (matches) {
       bestMatch = opening;
     }
   }

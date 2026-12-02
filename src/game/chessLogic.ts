@@ -156,15 +156,17 @@ export function isTacticalPieceSacrifice(move: MoveRecord): boolean {
   const moverMaterialDelta = move.color === 'w' ? after - before : before - after;
   if (moverMaterialDelta >= 2) return false;
 
+  const sacrificedVal = PIECE_VALUES[move.piece] ?? 0;
+  const capturedVal = move.captured ? PIECE_VALUES[move.captured] ?? 0 : 0;
+  if (sacrificedVal - capturedVal < 2) return false;
+
   try {
     const nextChess = new Chess(move.fenAfter);
+    if (!nextChess.isAttacked(move.to, nextChess.turn())) return false;
     const opponentCaptures = nextChess
       .moves({ verbose: true })
-      .filter((m) => m.to === move.to && Boolean(m.captured));
-    if (opponentCaptures.length === 0) return false;
-    const sacrificedVal = PIECE_VALUES[move.piece] ?? 0;
-    const capturedVal = move.captured ? PIECE_VALUES[move.captured] ?? 0 : 0;
-    return sacrificedVal - capturedVal >= 2;
+      .some((m) => m.to === move.to && Boolean(m.captured));
+    return opponentCaptures;
   } catch {
     return false;
   }
@@ -300,7 +302,8 @@ function getRepetitionKey(fen: string): string {
 
 export function hasThreefoldRepetitionInHistory(
   initialFen: string,
-  moves: MoveRecord[]
+  moves: MoveRecord[],
+  extraFen?: string
 ): boolean {
   const counts = new Map<string, number>();
   const bump = (fen: string): number => {
@@ -315,6 +318,9 @@ export function hasThreefoldRepetitionInHistory(
     if (bump(m.engineFenAfter ?? m.fenAfter) >= 3) {
       return true;
     }
+  }
+  if (extraFen !== undefined && bump(extraFen) >= 3) {
+    return true;
   }
   return false;
 }
@@ -386,27 +392,10 @@ export function applyRuleMove(params: {
   const capturedPiece: PieceSymbol | undefined =
     played.captured ?? (played.flags.includes('e') ? 'p' : undefined);
 
-  const nextMovesForCheck: MoveRecord[] = [
-    ...moves,
-    {
-      ply: moves.length + 1,
-      moveNumber,
-      color: played.color,
-      san: played.san,
-      uci: `${played.from}${played.to}${played.promotion ?? ''}`,
-      from: played.from,
-      to: played.to,
-      piece: played.piece,
-      captured: capturedPiece,
-      promotion: played.promotion,
-      fenBefore: sanitizedBaseFen,
-      fenAfter,
-    },
-  ];
-
   const isRepetitionDraw = hasThreefoldRepetitionInHistory(
     allowCastling ? initialFen : stripCastlingRights(initialFen, 'both'),
-    nextMovesForCheck
+    moves,
+    fenAfter
   );
 
   return {
@@ -666,4 +655,8 @@ export function formatClock(seconds: number): string {
   const mins = Math.floor(clamped / 60);
   const secs = Math.floor(clamped % 60);
   return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function isLightSquare(file: string, rank: string | number): boolean {
+  return (file.charCodeAt(0) - 97 + Number(rank)) % 2 === 0;
 }

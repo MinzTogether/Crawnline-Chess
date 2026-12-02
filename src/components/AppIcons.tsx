@@ -314,7 +314,7 @@ const FrostedMarbleFallbackSvg: React.FC<{
   );
 };
 
-export const AppLogoIcon: React.FC<AppLogoIconProps> = ({ iconId, className = 'w-9 h-9' }) => {
+export const AppLogoIcon: React.FC<AppLogoIconProps> = React.memo(({ iconId, className = 'w-9 h-9' }) => {
   const meta = getAppIconMeta(iconId);
   const src = resolvePublicAssetUrl(meta.imagePath);
   const [imageFailed, setImageFailed] = useState(false);
@@ -361,7 +361,9 @@ export const AppLogoIcon: React.FC<AppLogoIconProps> = ({ iconId, className = 'w
       />
     </span>
   );
-};
+});
+
+AppLogoIcon.displayName = 'AppLogoIcon';
 
 export function syncBrowserFavicon(iconId: AppIconId): void {
   if (typeof document === 'undefined') return;

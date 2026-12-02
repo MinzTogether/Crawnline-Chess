@@ -63,6 +63,26 @@ const PREVIEW_ROW_PIECES: Array<{ type: 'r' | 'n' | 'b' | 'q' | 'k' | 'p'; color
   { type: 'p', color: 'b' },
 ];
 
+const WHITE_APP_ICONS = APP_ICONS.filter((item) => item.tone === 'white');
+const BLACK_APP_ICONS = APP_ICONS.filter((item) => item.tone === 'black');
+const CHESSCOM_THEMES = APP_THEMES.filter((item) => item.isChessCom);
+const DARK_THEMES = APP_THEMES.filter((item) => !item.isLight && !item.isChessCom);
+const LIGHT_THEMES = APP_THEMES.filter((item) => item.isLight && !item.isChessCom);
+const ALL_DARK_THEMES = APP_THEMES.filter((item) => !item.isLight);
+const ALL_LIGHT_THEMES = APP_THEMES.filter((item) => item.isLight);
+const ALL_BOARDS = [
+  ...Object.values(BOARD_THEMES).filter((b) => b.category === 'Chess.com'),
+  ...Object.values(BOARD_THEMES).filter((b) => b.category !== 'Chess.com'),
+];
+const BOARD_CATEGORY_COUNTS: Record<'All' | BoardThemeCategory, number> = {
+  All: ALL_BOARDS.length,
+  'Chess.com': ALL_BOARDS.filter((b) => b.category === 'Chess.com').length,
+  Classic: ALL_BOARDS.filter((b) => b.category === 'Classic').length,
+  Wood: ALL_BOARDS.filter((b) => b.category === 'Wood').length,
+  Stone: ALL_BOARDS.filter((b) => b.category === 'Stone').length,
+  Modern: ALL_BOARDS.filter((b) => b.category === 'Modern').length,
+};
+
 export const SettingsSection: React.FC<SettingsSectionProps> = ({
   subPage,
   onChangeSubPage,
@@ -77,8 +97,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   const activeTheme = APP_THEMES.find((item) => item.id === preferences.appTheme) ?? APP_THEMES[0];
   const activeIcon = APP_ICONS.find((item) => item.id === preferences.appIcon) ?? APP_ICONS[0];
-  const whiteAppIcons = APP_ICONS.filter((item) => item.tone === 'white');
-  const blackAppIcons = APP_ICONS.filter((item) => item.tone === 'black');
   const activeIconToneLabel = activeIcon.tone === 'white' ? t('iconToneWhite') : t('iconToneBlack');
   const activeIconPieceLabel = t(activeIcon.pieceLabelKey);
   const activeBoard = BOARD_THEMES[preferences.boardTheme] ?? BOARD_THEMES.tournament;
@@ -105,19 +123,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   };
   const activePieceAnimLabel = pieceAnimTypeLabels[preferences.pieceAnimationType] ?? t('animTypeArc');
 
-  const chessComThemes = APP_THEMES.filter((item) => item.isChessCom);
-  const darkThemes = APP_THEMES.filter((item) => !item.isLight && !item.isChessCom);
-  const lightThemes = APP_THEMES.filter((item) => item.isLight && !item.isChessCom);
-  const allDarkCount = APP_THEMES.filter((item) => !item.isLight).length;
-  const allLightCount = APP_THEMES.filter((item) => item.isLight).length;
-  const allBoards = [
-    ...Object.values(BOARD_THEMES).filter((b) => b.category === 'Chess.com'),
-    ...Object.values(BOARD_THEMES).filter((b) => b.category !== 'Chess.com'),
-  ];
   const filteredBoards =
     boardCategoryFilter === 'All'
-      ? allBoards
-      : allBoards.filter((b) => b.category === boardCategoryFilter);
+      ? ALL_BOARDS
+      : ALL_BOARDS.filter((b) => b.category === boardCategoryFilter);
 
   if (subPage === 'root') {
     return (
@@ -354,7 +363,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             type="button"
             data-testid="settings-row-gameplay"
             onClick={() => onChangeSubPage('gameplay')}
-            style={{ '--stagger': 6 } as React.CSSProperties}
+            style={{ '--stagger': 7 } as React.CSSProperties}
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
@@ -407,7 +416,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             <p className="text-sm text-[var(--app-text-muted)] mt-1">
               {subPage === 'app-theme' && t('catAppThemeSub', { count: APP_THEMES.length })}
               {subPage === 'app-icon' && t('catAppIconSub')}
-              {subPage === 'board-theme' && t('catBoardThemeSub', { count: allBoards.length })}
+              {subPage === 'board-theme' && t('catBoardThemeSub', { count: ALL_BOARDS.length })}
               {subPage === 'piece-style' && t('catPieceStyleSub')}
               {subPage === 'animations' && t('catAnimationsSub')}
               {subPage === 'sound' && t('catSoundSub')}
@@ -428,9 +437,9 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             {(
               [
                 { id: 'all', label: `${t('filterAll')} (${APP_THEMES.length})` },
-                { id: 'chesscom', label: `Chess.com (${chessComThemes.length})` },
-                { id: 'dark', label: `${t('filterDark')} (${allDarkCount})` },
-                { id: 'light', label: `${t('filterLight')} (${allLightCount})` },
+                { id: 'chesscom', label: `Chess.com (${CHESSCOM_THEMES.length})` },
+                { id: 'dark', label: `${t('filterDark')} (${ALL_DARK_THEMES.length})` },
+                { id: 'light', label: `${t('filterLight')} (${ALL_LIGHT_THEMES.length})` },
               ] as const
             ).map((opt) => (
               <button
@@ -452,10 +461,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           {(themeFilter === 'all' || themeFilter === 'chesscom') && (
             <section className="flex flex-col gap-3">
               <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
-                {t('chessComThemesHeading')} ({chessComThemes.length})
+                {t('chessComThemesHeading')} ({CHESSCOM_THEMES.length})
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {chessComThemes.map((item) => {
+                {CHESSCOM_THEMES.map((item) => {
                   const active = preferences.appTheme === item.id;
                   return (
                     <button
@@ -490,10 +499,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           {(themeFilter === 'all' || themeFilter === 'dark') && (
             <section className="flex flex-col gap-3">
               <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
-                {t('darkThemesHeading')} ({themeFilter === 'dark' ? allDarkCount : darkThemes.length})
+                {t('darkThemesHeading')} ({themeFilter === 'dark' ? ALL_DARK_THEMES.length : DARK_THEMES.length})
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {(themeFilter === 'dark' ? APP_THEMES.filter((item) => !item.isLight) : darkThemes).map((item) => {
+                {(themeFilter === 'dark' ? ALL_DARK_THEMES : DARK_THEMES).map((item) => {
                   const active = preferences.appTheme === item.id;
                   return (
                     <button
@@ -528,10 +537,10 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           {(themeFilter === 'all' || themeFilter === 'light') && (
             <section className="flex flex-col gap-3">
               <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
-                {t('lightThemesHeading')} ({themeFilter === 'light' ? allLightCount : lightThemes.length})
+                {t('lightThemesHeading')} ({themeFilter === 'light' ? ALL_LIGHT_THEMES.length : LIGHT_THEMES.length})
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {(themeFilter === 'light' ? APP_THEMES.filter((item) => item.isLight) : lightThemes).map((item) => {
+                {(themeFilter === 'light' ? ALL_LIGHT_THEMES : LIGHT_THEMES).map((item) => {
                   const active = preferences.appTheme === item.id;
                   return (
                     <button
@@ -612,8 +621,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             {(
               [
                 { id: 'all', label: `${t('filterAll')} (${APP_ICONS.length})` },
-                { id: 'white', label: `${t('iconSetWhiteHeading')} (${whiteAppIcons.length})` },
-                { id: 'black', label: `${t('iconSetBlackHeading')} (${blackAppIcons.length})` },
+                { id: 'white', label: `${t('iconSetWhiteHeading')} (${WHITE_APP_ICONS.length})` },
+                { id: 'black', label: `${t('iconSetBlackHeading')} (${BLACK_APP_ICONS.length})` },
               ] as const
             ).map((opt) => (
               <button
@@ -637,11 +646,11 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             <section className="flex flex-col gap-3" data-testid="icon-set-white">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
-                  {t('iconSetWhiteHeading')} ({whiteAppIcons.length})
+                  {t('iconSetWhiteHeading')} ({WHITE_APP_ICONS.length})
                 </h2>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                {whiteAppIcons.map((ic) => {
+                {WHITE_APP_ICONS.map((ic) => {
                   const active = preferences.appIcon === ic.id;
                   const pieceTitle = t(ic.pieceLabelKey);
                   return (
@@ -690,11 +699,11 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             <section className="flex flex-col gap-3" data-testid="icon-set-black">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
-                  {t('iconSetBlackHeading')} ({blackAppIcons.length})
+                  {t('iconSetBlackHeading')} ({BLACK_APP_ICONS.length})
                 </h2>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                {blackAppIcons.map((ic) => {
+                {BLACK_APP_ICONS.map((ic) => {
                   const active = preferences.appIcon === ic.id;
                   const pieceTitle = t(ic.pieceLabelKey);
                   return (
@@ -782,7 +791,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)] self-start"
           >
             {(['All', 'Chess.com', 'Classic', 'Wood', 'Stone', 'Modern'] as const).map((cat) => {
-              const count = cat === 'All' ? allBoards.length : allBoards.filter((b) => b.category === cat).length;
+              const count = BOARD_CATEGORY_COUNTS[cat];
               return (
                 <button
                   key={cat}

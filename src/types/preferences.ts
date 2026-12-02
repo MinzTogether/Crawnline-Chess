@@ -813,10 +813,6 @@ export const MATCHES_STORAGE_KEY = 'crownline_matches_v1';
 export const MAX_AVATAR_DATA_URL_LENGTH = 512_000;
 export const MAX_SAVED_MATCHES = 25;
 
-const PREFS_KEY = PREFERENCES_STORAGE_KEY;
-const PROFILE_KEY = PROFILE_STORAGE_KEY;
-const MATCHES_KEY = MATCHES_STORAGE_KEY;
-
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export type StorageLoadStatus = 'ok' | 'missing' | 'corrupted' | 'unavailable';
 export type StorageWriteError = 'unavailable' | 'quota_exceeded' | 'serialization' | 'empty_blocked';
@@ -1191,7 +1187,7 @@ export function loadPreferencesWithStatus(storage?: StorageLike | null): Storage
     return { data: { ...DEFAULT_PREFERENCES }, status: 'unavailable', migrated: false };
   }
   try {
-    const raw = store.getItem(PREFS_KEY);
+    const raw = store.getItem(PREFERENCES_STORAGE_KEY);
     if (raw === null) {
       return { data: { ...DEFAULT_PREFERENCES }, status: 'missing', migrated: false };
     }
@@ -1213,7 +1209,7 @@ export function loadPreferences(storage?: StorageLike | null): AppPreferences {
 export function savePreferences(prefs: AppPreferences, storage?: StorageLike | null): StorageWriteResult {
   const store = resolveStorage(storage);
   const sanitized = sanitizePreferences(prefs);
-  return safeWriteItem(store, PREFS_KEY, sanitized);
+  return safeWriteItem(store, PREFERENCES_STORAGE_KEY, sanitized);
 }
 
 export function resetStoredPreferences(storage?: Pick<Storage, 'removeItem'> | null): void {
@@ -1231,7 +1227,7 @@ export function loadProfileWithStatus(storage?: StorageLike | null): StorageLoad
     return { data: { ...DEFAULT_PROFILE }, status: 'unavailable', migrated: false };
   }
   try {
-    const raw = store.getItem(PROFILE_KEY);
+    const raw = store.getItem(PROFILE_STORAGE_KEY);
     if (raw === null) {
       return { data: { ...DEFAULT_PROFILE }, status: 'missing', migrated: false };
     }
@@ -1253,7 +1249,7 @@ export function loadProfile(storage?: StorageLike | null): UserProfile {
 export function saveProfile(profile: UserProfile, storage?: StorageLike | null): StorageWriteResult {
   const store = resolveStorage(storage);
   const sanitized = sanitizeProfile(profile);
-  return safeWriteItem(store, PROFILE_KEY, sanitized);
+  return safeWriteItem(store, PROFILE_STORAGE_KEY, sanitized);
 }
 
 export function loadSavedMatchesWithStatus(storage?: StorageLike | null): StorageLoadResult<SavedMatch[]> {
@@ -1262,7 +1258,7 @@ export function loadSavedMatchesWithStatus(storage?: StorageLike | null): Storag
     return { data: SEEDED_MATCHES.map((m) => ({ ...m })), status: 'unavailable', migrated: false };
   }
   try {
-    const raw = store.getItem(MATCHES_KEY);
+    const raw = store.getItem(MATCHES_STORAGE_KEY);
     if (raw === null) {
       return { data: SEEDED_MATCHES.map((m) => ({ ...m })), status: 'missing', migrated: false };
     }
@@ -1292,5 +1288,5 @@ export function saveMatches(matches: SavedMatch[], storage?: StorageLike | null)
     return { ok: false, error: 'empty_blocked' };
   }
 
-  return safeWriteItem(store, MATCHES_KEY, valid.slice(0, MAX_SAVED_MATCHES));
+  return safeWriteItem(store, MATCHES_STORAGE_KEY, valid.slice(0, MAX_SAVED_MATCHES));
 }

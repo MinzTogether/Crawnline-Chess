@@ -11,13 +11,14 @@ import {
   formatPvSanWithNumbers,
   getMaterialSummary,
   getPieceInventoryFromFen,
+  hasThreefoldRepetitionInHistory,
   isTacticalPieceSacrifice,
   parsePgnOrFen,
   stripCastlingRights,
   uciLineToSan,
 } from './chessLogic';
 import type { MoveRecord } from '../types/chess';
-import { detectOpening } from './openings';
+import { detectOpening, MAX_OPENING_PLIES } from './openings';
 
 test('uciLineToSan and formatPvSanWithNumbers convert Stockfish UCI PV lines accurately', () => {
   const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -792,4 +793,113 @@ test('malformed FEN strings never throw in uciLineToSan, buildChessWithHistory, 
 
   const term = evaluateGameTermination({ fen: invalidFen });
   assert.equal(term.isOver, false);
+});
+
+test('hasThreefoldRepetitionInHistory evaluates extraFen without cloning history', () => {
+  const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const seq: Array<[Square, Square]> = [
+    ['g1', 'f3'],
+    ['g8', 'f6'],
+    ['f3', 'g1'],
+    ['f6', 'g8'],
+    ['g1', 'f3'],
+    ['g8', 'f6'],
+    ['f3', 'g1'],
+  ];
+  const moves: MoveRecord[] = [];
+  for (const [from, to] of seq) {
+    const res = applyRuleMove({ initialFen: startFen, moves, from, to, allowCastling: true });
+    assert.ok(res);
+    moves.push({
+      ply: moves.length + 1,
+      moveNumber: res.moveNumber,
+      color: res.color,
+      san: res.san,
+      uci: res.uci,
+      from: res.from,
+      to: res.to,
+      piece: res.piece,
+      captured: res.captured,
+      promotion: res.promotion,
+      fenBefore: res.fenBefore,
+      fenAfter: res.fenAfter,
+    });
+  }
+  assert.equal(hasThreefoldRepetitionInHistory(startFen, moves), false);
+  const eighth = applyRuleMove({ initialFen: startFen, moves, from: 'f6', to: 'g8', allowCastling: true });
+  assert.ok(eighth);
+  assert.equal(eighth.isDraw, true);
+  assert.equal(hasThreefoldRepetitionInHistory(startFen, moves, eighth.fenAfter), true);
+});
+
+test('isTacticalPieceSacrifice returns false when sole attacker is pinned and cannot legally capture', () => {
+  const pinnedFen = '4k3/4r3/8/8/8/8/4R3/4Q1K1 w - - 0 1';
+  const moved = applyRuleMove({
+    initialFen: pinnedFen,
+    moves: [],
+    from: 'e1',
+    to: 'c3',
+    allowCastling: true,
+  });
+  assert.ok(moved);
+  const unattackedMove: MoveRecord = {
+    ply: 1,
+    moveNumber: moved.moveNumber,
+    color: moved.color,
+    san: moved.san,
+    uci: moved.uci,
+    from: moved.from,
+    to: moved.to,
+    piece: moved.piece,
+    captured: moved.captured,
+    promotion: moved.promotion,
+    fenBefore: moved.fenBefore,
+    fenAfter: moved.fenAfter,
+  };
+  assert.equal(isTacticalPieceSacrifice(unattackedMove), false);
+
+  const pinAttackFen = '4k3/4r3/8/8/8/1Q6/4R3/6K1 w - - 0 1';
+  const pinMoved = applyRuleMove({
+    initialFen: pinAttackFen,
+    moves: [],
+    from: 'b3',
+    to: 'b7',
+    allowCastling: true,
+  });
+  assert.ok(pinMoved);
+  const pinAttackRecord: MoveRecord = {
+    ply: 1,
+    moveNumber: pinMoved.moveNumber,
+    color: pinMoved.color,
+    san: pinMoved.san,
+    uci: pinMoved.uci,
+    from: pinMoved.from,
+    to: pinMoved.to,
+    piece: pinMoved.piece,
+    captured: pinMoved.captured,
+    promotion: pinMoved.promotion,
+    fenBefore: pinMoved.fenBefore,
+    fenAfter: pinMoved.fenAfter,
+  };
+  assert.equal(isTacticalPieceSacrifice(pinAttackRecord), false);
+});
+
+test('detectOpening respects MAX_OPENING_PLIES and selects longest matching line', () => {
+  assert.equal(MAX_OPENING_PLIES, 10);
+  const najdorf = detectOpening([
+    'e4',
+    'c5',
+    'Nf3',
+    'd6',
+    'd4',
+    'cxd4',
+    'Nxd4',
+    'Nf6',
+    'Nc3',
+    'a6',
+    'Be3',
+    'e5',
+  ]);
+  assert.ok(najdorf);
+  assert.equal(najdorf.eco, 'B90');
 });

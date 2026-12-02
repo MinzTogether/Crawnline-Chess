@@ -1,4 +1,5 @@
 import type { GameTermination, MoveRecord } from '../types/chess';
+import type { SavedMatch } from '../types/preferences';
 import { buildMatchRatingReport } from '../engine/matchRating';
 import { getMaterialSummary } from './chessLogic';
 
@@ -100,4 +101,11 @@ export function buildGameOverSummary(
       errors: bCounts.inaccuracy + bCounts.mistake + bCounts.blunder,
     },
   };
+}
+
+export function getUserMatchAccuracy(
+  match: Pick<SavedMatch, 'userSide' | 'whiteAccuracy' | 'blackAccuracy'>
+): number | null {
+  const value = match.userSide === 'b' ? match.blackAccuracy : match.whiteAccuracy;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }

@@ -293,7 +293,6 @@ export function useRealtimeAnalysis({
     engineAnalysis,
     setEngineAnalysis,
     latestAnalysisRef,
-    evalCacheRef,
     stabilizedEval,
     resetDisplayedEval,
   };
