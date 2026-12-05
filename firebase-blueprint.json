@@ -1,0 +1,422 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated player profile and synchronized application preferences stored per user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in profile and matches.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "description": "Custom player title badge.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatarColor": {
+          "type": "string",
+          "description": "Hex color string for fallback initials avatar.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "avatarImage": {
+          "type": "string",
+          "description": "Optional compressed data URL or HTTPS avatar URL (empty string when unset).",
+          "minLength": 0,
+          "maxLength": 512000
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short player biography.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "appTheme": {
+          "type": "string",
+          "description": "Active application color theme identifier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "appIcon": {
+          "type": "string",
+          "description": "Active application emblem identifier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "boardTheme": {
+          "type": "string",
+          "description": "Active chessboard surface theme identifier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "pieceStyle": {
+          "type": "string",
+          "description": "Active chess piece silhouette or finish identifier.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "language": {
+          "type": "string",
+          "description": "Interface language code.",
+          "enum": ["en", "vi", "zh-TW", "ja"],
+          "minLength": 2,
+          "maxLength": 8
+        },
+        "animationLevel": {
+          "type": "string",
+          "description": "Motion intensity preset.",
+          "enum": ["off", "subtle", "smooth", "expressive"],
+          "minLength": 3,
+          "maxLength": 16
+        },
+        "pieceAnimationType": {
+          "type": "string",
+          "description": "Piece movement trajectory style.",
+          "enum": ["glide", "arc", "snap", "slam", "hop", "warp"],
+          "minLength": 3,
+          "maxLength": 16
+        },
+        "captureEffect": {
+          "type": "string",
+          "description": "Visual effect played on piece capture.",
+          "enum": ["ring", "shatter", "knockback", "vaporize", "none"],
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "pieceSpeedMs": {
+          "type": "integer",
+          "description": "Piece slide duration in milliseconds."
+        },
+        "uiSpeedMultiplier": {
+          "type": "number",
+          "description": "UI transition duration multiplier."
+        },
+        "pieceArcHeight": {
+          "type": "integer",
+          "description": "Parabolic arc height percentage."
+        },
+        "impactIntensity": {
+          "type": "integer",
+          "description": "Capture and checkmate effect intensity percentage."
+        },
+        "animationEasing": {
+          "type": "string",
+          "description": "Motion easing curve identifier.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "pieceLiftEffect": {
+          "type": "boolean",
+          "description": "Whether moving pieces cast a lifted shadow."
+        },
+        "pieceMoveAnimation": {
+          "type": "boolean",
+          "description": "Whether pieces animate across squares."
+        },
+        "moveTrailEffect": {
+          "type": "boolean",
+          "description": "Whether a luminous move path trail is rendered."
+        },
+        "landingRippleEffect": {
+          "type": "boolean",
+          "description": "Whether a landing pulse is rendered."
+        },
+        "castleRookAnimation": {
+          "type": "boolean",
+          "description": "Whether rook and king glide together during castling."
+        },
+        "promotionEffect": {
+          "type": "boolean",
+          "description": "Whether pawn promotion shows a crown burst."
+        },
+        "checkmateAnimation": {
+          "type": "boolean",
+          "description": "Whether checkmate topple and shockwave effects are enabled."
+        },
+        "badgePopAnimation": {
+          "type": "boolean",
+          "description": "Whether move classification badges spring-pop."
+        },
+        "boardHighlightsAnimation": {
+          "type": "boolean",
+          "description": "Whether legal dots and check pulse animate."
+        },
+        "evalBarAnimation": {
+          "type": "boolean",
+          "description": "Whether the evaluation bar smoothly interpolates."
+        },
+        "uiTransitions": {
+          "type": "boolean",
+          "description": "Whether view and modal transitions are animated."
+        },
+        "showCoordinates": {
+          "type": "boolean",
+          "description": "Whether board file and rank coordinates are visible."
+        },
+        "showLegalMoves": {
+          "type": "boolean",
+          "description": "Whether legal destination move dots are shown."
+        },
+        "showEvalBar": {
+          "type": "boolean",
+          "description": "Whether the Stockfish evaluation bar is shown."
+        },
+        "showMaterialDifference": {
+          "type": "boolean",
+          "description": "Whether captured piece material balance is shown."
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "Master audio mute state."
+        },
+        "soundPack": {
+          "type": "string",
+          "description": "Selected acoustic sound theme pack.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "soundVolume": {
+          "type": "integer",
+          "description": "Master sound volume percentage (0-100)."
+        },
+        "soundMoveCapture": {
+          "type": "boolean",
+          "description": "Whether move and capture sounds play."
+        },
+        "soundCheckAlerts": {
+          "type": "boolean",
+          "description": "Whether check alert sounds play."
+        },
+        "soundMatchEvents": {
+          "type": "boolean",
+          "description": "Whether match start and game-over sounds play."
+        },
+        "soundClockAlerts": {
+          "type": "boolean",
+          "description": "Whether low-time clock warning ticks play."
+        },
+        "soundUiCues": {
+          "type": "boolean",
+          "description": "Whether piece selection and hint cues play."
+        },
+        "analysisDepth": {
+          "type": "integer",
+          "description": "Default Stockfish analysis depth (8-22)."
+        },
+        "multiPv": {
+          "type": "integer",
+          "description": "Number of Stockfish MultiPV lines (1-3)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account document was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "title",
+        "avatarColor",
+        "avatarImage",
+        "bio",
+        "appTheme",
+        "appIcon",
+        "boardTheme",
+        "pieceStyle",
+        "language",
+        "animationLevel",
+        "pieceAnimationType",
+        "captureEffect",
+        "pieceSpeedMs",
+        "uiSpeedMultiplier",
+        "pieceArcHeight",
+        "impactIntensity",
+        "animationEasing",
+        "pieceLiftEffect",
+        "pieceMoveAnimation",
+        "moveTrailEffect",
+        "landingRippleEffect",
+        "castleRookAnimation",
+        "promotionEffect",
+        "checkmateAnimation",
+        "badgePopAnimation",
+        "boardHighlightsAnimation",
+        "evalBarAnimation",
+        "uiTransitions",
+        "showCoordinates",
+        "showLegalMoves",
+        "showEvalBar",
+        "showMaterialDifference",
+        "muted",
+        "soundPack",
+        "soundVolume",
+        "soundMoveCapture",
+        "soundCheckAlerts",
+        "soundMatchEvents",
+        "soundClockAlerts",
+        "soundUiCues",
+        "analysisDepth",
+        "multiPv",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedMatchRecord": {
+      "title": "SavedMatchRecord",
+      "description": "Completed or rated chess match belonging to a user account.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the match owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "description": "Unique match document identifier.",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "Display date label for the match.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "whiteName": {
+          "type": "string",
+          "description": "White player name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "blackName": {
+          "type": "string",
+          "description": "Black player name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "result": {
+          "type": "string",
+          "description": "PGN result token.",
+          "enum": ["1-0", "0-1", "1/2-1/2", "*"],
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "reason": {
+          "type": "string",
+          "description": "Termination reason label.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "openingName": {
+          "type": "string",
+          "description": "Detected opening name or variant label.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "movesCount": {
+          "type": "integer",
+          "description": "Number of full moves in the match (0-500)."
+        },
+        "pgn": {
+          "type": "string",
+          "description": "Complete PGN move text.",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "whiteAccuracy": {
+          "type": "number",
+          "description": "White accuracy percentage (0-100, or -1 when unrated)."
+        },
+        "blackAccuracy": {
+          "type": "number",
+          "description": "Black accuracy percentage (0-100, or -1 when unrated)."
+        },
+        "whiteGameElo": {
+          "type": "integer",
+          "description": "Estimated White single-game Elo (400-2900, or -1 when unrated)."
+        },
+        "blackGameElo": {
+          "type": "integer",
+          "description": "Estimated Black single-game Elo (400-2900, or -1 when unrated)."
+        },
+        "userSide": {
+          "type": "string",
+          "description": "Which color the user played.",
+          "enum": ["w", "b", "both"],
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Epoch millisecond timestamp used for descending match ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the match record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the match record was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "id",
+        "date",
+        "whiteName",
+        "blackName",
+        "result",
+        "reason",
+        "openingName",
+        "movesCount",
+        "pgn",
+        "whiteAccuracy",
+        "blackAccuracy",
+        "whiteGameElo",
+        "blackGameElo",
+        "userSide",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "Stores each authenticated user's profile and synchronized preferences."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/SavedMatchRecord"
+      },
+      "description": "Subcollection storing each authenticated user's saved and Stockfish-rated chess matches."
+    }
+  }
+}

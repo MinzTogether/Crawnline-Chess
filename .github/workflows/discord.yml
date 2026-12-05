@@ -6,7 +6,6 @@ on:
       - "**"
     tags:
       - "**"
-  create:
   delete:
 
   pull_request_target:
@@ -179,10 +178,19 @@ jobs:
           fi
 
       - name: Send notification
+        if: github.event_name != 'push'
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
           CRAWN_BUILD_RESULT: ${{ needs.build.result }}
         run: python .github/scripts/discord_notify.py
+
+      - name: Save push event for the post-build notification
+        if: github.event_name == 'push' && !github.event.created && !github.event.deleted
+        uses: actions/upload-artifact@v4
+        with:
+          name: push-event
+          path: ${{ github.event_path }}
+          retention-days: 7
 
   notify-release:
     if: >-
@@ -190,8 +198,61 @@ jobs:
       github.event.workflow_run.name == 'Build & Release' &&
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Check out trusted default-branch notifier
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Send push notification
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          CRAWN_BUILD_RESULT: success
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          FOUND=""
+          DEADLINE=$((SECONDS + 480))
+          while :; do
+            PENDING=0
+            while IFS=$'\t' read -r RUN_ID RUN_STATUS; do
+              [ -n "$RUN_ID" ] || continue
+              if gh run download "$RUN_ID" --name push-event --dir push-event > /dev/null 2>&1; then
+                FOUND="$RUN_ID"
+                break
+              fi
+              [ "$RUN_STATUS" = "completed" ] || PENDING=1
+            done < <(gh run list --workflow "$GITHUB_WORKFLOW" --event push --commit "$HEAD_SHA" --limit 20 \
+              --json databaseId,status --jq '.[] | [.databaseId, .status] | @tsv')
+            [ -z "$FOUND" ] || break
+            [ "$PENDING" = "1" ] && [ "$SECONDS" -lt "$DEADLINE" ] || break
+            sleep 10
+          done
+
+          if [ -z "$FOUND" ]; then
+            echo "No saved push event for ${HEAD_SHA}; push notification skipped."
+            exit 0
+          fi
+
+          GITHUB_EVENT_NAME=push GITHUB_EVENT_PATH="$PWD/push-event/event.json" \
+            python .github/scripts/discord_notify.py
+          sleep 3
+
       - name: Send release notification
         env:
           GH_TOKEN: ${{ github.token }}

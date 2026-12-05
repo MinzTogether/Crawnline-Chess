@@ -6,13 +6,18 @@ import {
   clampImpactIntensity,
   clampPieceArcHeight,
   clampPieceSpeedMs,
+  clampUiMicroLiftPx,
   clampUiSpeedMultiplier,
+  clampUiStaggerMs,
+  isValidAnimationLevel,
   isValidCaptureEffect,
   isValidPieceAnimationType,
+  isValidUiTransitionStyle,
   type AnimationEasingId,
   type AnimationLevelId,
   type CaptureEffectId,
   type PieceAnimationTypeId,
+  type UiTransitionStyleId,
 } from '../utils/animationConfig';
 import { resolveAppIconId, type AppIconId } from '../utils/appIconCatalog';
 import {
@@ -31,6 +36,7 @@ export type {
   CaptureEffectId,
   PieceAnimationTypeId,
   SoundPackId,
+  UiTransitionStyleId,
 };
 
 export type AppThemeId =
@@ -738,6 +744,15 @@ export interface AppPreferences {
   boardHighlightsAnimation: boolean;
   evalBarAnimation: boolean;
   uiTransitions: boolean;
+  uiAnimationLevel: AnimationLevelId;
+  uiTransitionStyle: UiTransitionStyleId;
+  uiStaggerDelayMs: number;
+  uiMicroLiftPx: number;
+  uiPageTransition: boolean;
+  uiStaggerAnimation: boolean;
+  uiModalAnimation: boolean;
+  uiHoverMicroMotion: boolean;
+  uiThemeTransition: boolean;
   showCoordinates: boolean;
   showLegalMoves: boolean;
   showEvalBar: boolean;
@@ -779,6 +794,15 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   boardHighlightsAnimation: true,
   evalBarAnimation: true,
   uiTransitions: true,
+  uiAnimationLevel: 'smooth',
+  uiTransitionStyle: 'slide',
+  uiStaggerDelayMs: 36,
+  uiMicroLiftPx: 2,
+  uiPageTransition: true,
+  uiStaggerAnimation: true,
+  uiModalAnimation: true,
+  uiHoverMicroMotion: true,
+  uiThemeTransition: true,
   showCoordinates: true,
   showLegalMoves: true,
   showEvalBar: true,
@@ -1063,6 +1087,25 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
     ),
     evalBarAnimation: readBool(payload.evalBarAnimation, DEFAULT_PREFERENCES.evalBarAnimation),
     uiTransitions: readBool(payload.uiTransitions, DEFAULT_PREFERENCES.uiTransitions),
+    uiAnimationLevel: isValidAnimationLevel(payload.uiAnimationLevel)
+      ? payload.uiAnimationLevel
+      : animationLevel,
+    uiTransitionStyle: isValidUiTransitionStyle(payload.uiTransitionStyle)
+      ? payload.uiTransitionStyle
+      : DEFAULT_PREFERENCES.uiTransitionStyle,
+    uiStaggerDelayMs:
+      typeof payload.uiStaggerDelayMs === 'number'
+        ? clampUiStaggerMs(payload.uiStaggerDelayMs)
+        : DEFAULT_PREFERENCES.uiStaggerDelayMs,
+    uiMicroLiftPx:
+      typeof payload.uiMicroLiftPx === 'number'
+        ? clampUiMicroLiftPx(payload.uiMicroLiftPx)
+        : DEFAULT_PREFERENCES.uiMicroLiftPx,
+    uiPageTransition: readBool(payload.uiPageTransition, DEFAULT_PREFERENCES.uiPageTransition),
+    uiStaggerAnimation: readBool(payload.uiStaggerAnimation, DEFAULT_PREFERENCES.uiStaggerAnimation),
+    uiModalAnimation: readBool(payload.uiModalAnimation, DEFAULT_PREFERENCES.uiModalAnimation),
+    uiHoverMicroMotion: readBool(payload.uiHoverMicroMotion, DEFAULT_PREFERENCES.uiHoverMicroMotion),
+    uiThemeTransition: readBool(payload.uiThemeTransition, DEFAULT_PREFERENCES.uiThemeTransition),
     showCoordinates: readBool(payload.showCoordinates, DEFAULT_PREFERENCES.showCoordinates),
     showLegalMoves: readBool(payload.showLegalMoves, DEFAULT_PREFERENCES.showLegalMoves),
     showEvalBar: readBool(payload.showEvalBar, DEFAULT_PREFERENCES.showEvalBar),
@@ -1101,7 +1144,11 @@ export function sanitizeProfile(raw: unknown): UserProfile {
     typeof payload.avatarColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(payload.avatarColor)
       ? payload.avatarColor
       : DEFAULT_PROFILE.avatarColor;
-  const avatarImage = isValidAvatarDataUrl(rawAvatar) ? rawAvatar : null;
+  const isGoogleAvatar =
+    typeof rawAvatar === 'string' &&
+    rawAvatar.length <= MAX_AVATAR_DATA_URL_LENGTH &&
+    /^https:\/\/lh[0-9]*\.googleusercontent\.com\/[^\s"'<>]+$/i.test(rawAvatar);
+  const avatarImage = isValidAvatarDataUrl(rawAvatar) || isGoogleAvatar ? rawAvatar : null;
   const bio = readString(payload.bio, DEFAULT_PROFILE.bio, 240);
 
   return {

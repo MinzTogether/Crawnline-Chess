@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, ChevronRight, Trash2, Upload } from 'lucide-react';
+import { Camera, CheckCircle2, ChevronRight, Cloud, CloudOff, LogIn, LogOut, RefreshCw, Trash2, Upload, UserPlus } from 'lucide-react';
 import {
   isValidAvatarDataUrl,
   MAX_AVATAR_DATA_URL_LENGTH,
@@ -7,6 +7,8 @@ import {
   type StorageWriteResult,
   type UserProfile,
 } from '../types/preferences';
+import type { AuthAccountSummary, CloudSyncStatus } from '../hooks/usePreferencesController';
+import type { AuthModalMode } from './AuthModal';
 import { useI18n } from '../i18n/LanguageContext';
 
 const AVATAR_COLORS = ['#81B64C', '#5C9CE6', '#D99B3C', '#26C2A3', '#D96666', '#9C7EE6'];
@@ -84,6 +86,13 @@ interface ProfileSectionProps {
   savedMatches: SavedMatch[];
   onUpdateProfile: (patch: Partial<UserProfile>) => StorageWriteResult | void;
   onOpenMatchRating: (pgn?: string, title?: string) => void;
+  authUser?: AuthAccountSummary | null;
+  authBusy?: boolean;
+  authError?: string | null;
+  cloudSyncStatus?: CloudSyncStatus;
+  onOpenAuthModal?: (mode: AuthModalMode) => void;
+  onSignInWithGoogle?: () => void;
+  onSignOutGoogle?: () => void;
 }
 
 export const ProfileSection: React.FC<ProfileSectionProps> = ({
@@ -94,6 +103,13 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   savedMatches,
   onUpdateProfile,
   onOpenMatchRating,
+  authUser = null,
+  authBusy = false,
+  authError = null,
+  cloudSyncStatus = 'local',
+  onOpenAuthModal,
+  onSignInWithGoogle,
+  onSignOutGoogle,
 }) => {
   const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -131,6 +147,15 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     }
   };
 
+  const syncStatusLabel =
+    cloudSyncStatus === 'synced'
+      ? t('cloudStatusSynced')
+      : cloudSyncStatus === 'syncing'
+        ? t('cloudStatusSyncing')
+        : cloudSyncStatus === 'error'
+          ? t('cloudStatusError')
+          : t('cloudStatusLocal');
+
   return (
     <div
       key="hub-profile"
@@ -144,7 +169,119 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         <p className="text-sm text-[var(--app-text-muted)] mt-1">{t('profileSubtitle')}</p>
       </div>
 
-      <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col md:flex-row gap-6 items-start">
+      <section
+        data-testid="cloud-account-card"
+        style={{ '--stagger': 0 } as React.CSSProperties}
+        className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 anim-card-stagger"
+      >
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-extrabold text-[var(--app-text)]">{t('cloudAccountHeading')}</h2>
+            <span
+              data-testid="cloud-sync-status"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                cloudSyncStatus === 'synced'
+                  ? 'bg-[var(--app-accent)]/15 text-[var(--app-accent)] border-[var(--app-accent)]/35'
+                  : cloudSyncStatus === 'syncing'
+                    ? 'bg-[#5C9CE6]/15 text-[#5C9CE6] border-[#5C9CE6]/35'
+                    : cloudSyncStatus === 'error'
+                      ? 'bg-[#E04F4F]/15 text-[#E04F4F] border-[#E04F4F]/35'
+                      : 'bg-[var(--app-surface-2)] text-[var(--app-text-muted)] border-[var(--app-border-strong)]'
+              }`}
+            >
+              {cloudSyncStatus === 'synced' ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              ) : cloudSyncStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+              ) : cloudSyncStatus === 'error' ? (
+                <CloudOff className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{syncStatusLabel}</span>
+            </span>
+          </div>
+
+          <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+            {authUser ? t('cloudAccountSignedInDesc') : t('cloudAccountSignedOutDesc')}
+          </p>
+
+          {authUser && (
+            <div
+              data-testid="google-user-email"
+              className="text-xs font-mono font-semibold text-[var(--app-text)] truncate"
+            >
+              {authUser.email ?? authUser.displayName ?? authUser.uid}
+            </div>
+          )}
+
+          {authError && (
+            <p data-testid="google-auth-error" className="text-xs text-[#E04F4F] font-semibold anim-soft-pop">
+              {authError}
+            </p>
+          )}
+        </div>
+
+        <div className="shrink-0 flex flex-wrap items-center gap-2">
+          {authUser ? (
+            <button
+              type="button"
+              data-testid="google-signout-btn"
+              disabled={authBusy}
+              onClick={() => onSignOutGoogle?.()}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-extrabold text-[var(--app-text)] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+            >
+              <LogOut className="w-3.5 h-3.5 text-[var(--app-text-muted)]" />
+              <span>{t('signOutGoogle')}</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-testid="profile-open-signin-btn"
+                disabled={authBusy}
+                onClick={() => onOpenAuthModal?.('signin')}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{t('authSignInBtn')}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="profile-open-signup-btn"
+                disabled={authBusy}
+                onClick={() => onOpenAuthModal?.('signup')}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-extrabold text-[var(--app-text)] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-[var(--app-accent)]" />
+                <span>{t('authSignUpBtn')}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="google-signin-btn"
+                disabled={authBusy}
+                onClick={() => onSignInWithGoogle?.()}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-extrabold text-[var(--app-text)] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+              >
+                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3 14.7 2 12 2 6.5 2 2 6.5 2 12s4.5 10 10 10c5.8 0 9.6-4.1 9.6-9.8 0-.7-.1-1.2-.2-1.7H12z"
+                  />
+                </svg>
+                <span>{authBusy ? t('signingIn') : t('signInWithGoogle')}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </section>
+
+      <section
+        style={{ '--stagger': 1 } as React.CSSProperties}
+        className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col md:flex-row gap-6 items-start anim-card-stagger"
+      >
         <div className="flex flex-col items-center gap-3 shrink-0 w-full md:w-auto">
           <input
             ref={fileInputRef}
@@ -208,7 +345,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           </div>
 
           {avatarUploadError && (
-            <p className="text-[11px] text-[#E04F4F] text-center max-w-[160px]">{avatarUploadError}</p>
+            <p className="text-[11px] text-[#E04F4F] text-center max-w-[160px] anim-soft-pop">{avatarUploadError}</p>
           )}
 
           {!profile.avatarImage && (
@@ -261,7 +398,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   onUpdateProfile({ displayName: 'Player' });
                 }
               }}
-              className="rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none px-3 py-2 text-sm font-semibold text-[var(--app-text)]"
+              className="rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none px-3 py-2 text-sm font-semibold text-[var(--app-text)] anim-input"
             />
           </div>
 
@@ -274,7 +411,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               type="text"
               value={profile.title}
               onChange={(e) => onUpdateProfile({ title: e.target.value })}
-              className="rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none px-3 py-2 text-sm text-[var(--app-text)]"
+              className="rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none px-3 py-2 text-sm text-[var(--app-text)] anim-input"
             />
           </div>
 
@@ -287,13 +424,17 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               type="text"
               value={profile.bio}
               onChange={(e) => onUpdateProfile({ bio: e.target.value })}
-              className="rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none px-3 py-2 text-sm text-[var(--app-text)]"
+              className="rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none px-3 py-2 text-sm text-[var(--app-text)] anim-input"
             />
           </div>
 
           <div className="sm:col-span-2 flex items-center justify-between">
             <span className="text-xs text-[var(--app-accent)] font-semibold">
-              {profileSavedToast ? t('profileSavedLocally') : ''}
+              {profileSavedToast ? (
+                <span className="inline-block anim-soft-pop">{t('profileSavedLocally')}</span>
+              ) : (
+                ''
+              )}
             </span>
             <button
               type="submit"
@@ -323,7 +464,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         ].map((stat, idx) => (
           <div
             key={stat.label}
-            style={{ '--stagger': idx } as React.CSSProperties}
+            style={{ '--stagger': idx + 2 } as React.CSSProperties}
             className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-4 anim-card-stagger"
           >
             <div className="text-xs text-[var(--app-text-muted)]">{stat.label}</div>
@@ -334,7 +475,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         ))}
       </div>
 
-      <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-3">
+      <section
+        style={{ '--stagger': 6 } as React.CSSProperties}
+        className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-3 anim-card-stagger"
+      >
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-[var(--app-text)]">{t('matchHistory')}</h2>
           {savedMatches.length > 0 && (
@@ -351,7 +495,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         ) : (
           <div className="flex flex-col divide-y divide-[var(--app-border)]">
             {savedMatches.map((m) => (
-              <div key={m.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div
+                key={m.id}
+                className="py-3 px-2 -mx-2 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 group anim-row-hover"
+              >
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-[var(--app-text)] truncate">
                     {m.whiteName} vs {m.blackName}
@@ -387,7 +534,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   className="px-3.5 py-2 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold transition-colors flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer anim-interactive"
                 >
                   <span>{t('rateMatch')}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-3.5 h-3.5 anim-chevron-nudge" />
                 </button>
               </div>
             ))}

@@ -151,7 +151,12 @@ export function classifyMove(params: {
   const isExactBest = Boolean(params.bestUci && params.playedUci === params.bestUci);
 
   if (isExactBest || winProbLoss <= 1.2) {
-    if (params.isSacrifice && isExactBest && moverProbAfter >= 55 && moverProbBefore < 92) {
+    if (
+      params.isSacrifice &&
+      (isExactBest || winProbLoss <= 0.8) &&
+      moverProbAfter >= 48 &&
+      moverProbBefore < 95
+    ) {
       return { classification: 'brilliant', accuracy: 100, winProbLoss: 0 };
     }
     if (isExactBest && moverProbBefore >= 35 && moverProbBefore <= 68 && moverProbAfter >= moverProbBefore + 8) {

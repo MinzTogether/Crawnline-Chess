@@ -146,9 +146,12 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
         <EvalGraph moves={moves} viewPly={viewPly} onSelectPly={onSelectPly} liveEval={liveEval} />
       )}
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 anim-panel-fade">
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1">
+          <div
+            style={{ '--stagger': 0 } as React.CSSProperties}
+            className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1 anim-card-stagger"
+          >
             <div className="flex items-center justify-between gap-1">
               <span className="text-xs font-semibold text-[var(--app-text)] truncate">{whiteName}</span>
               <span className="text-xs font-mono font-extrabold text-[var(--app-accent)]">
@@ -166,7 +169,10 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
             </div>
           </div>
 
-          <div className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1">
+          <div
+            style={{ '--stagger': 1 } as React.CSSProperties}
+            className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1 anim-card-stagger"
+          >
             <div className="flex items-center justify-between gap-1">
               <span className="text-xs font-semibold text-[var(--app-text)] truncate">{blackName}</span>
               <span className="text-xs font-mono font-extrabold text-[var(--app-accent)]">
@@ -190,7 +196,10 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
       </div>
 
       {report.analyzedPlies > 0 && (
-        <div className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-2">
+        <div
+          style={{ '--stagger': 2 } as React.CSSProperties}
+          className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-2 anim-card-stagger"
+        >
           <span className="text-xs font-bold text-[var(--app-text)]">{t('phaseAccuracy')}</span>
           <div className="grid grid-cols-3 gap-2 text-center font-mono tabular-nums text-xs">
             {(
@@ -214,7 +223,10 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
       )}
 
       {report.analyzedPlies > 0 && (
-        <div className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1">
+        <div
+          style={{ '--stagger': 3 } as React.CSSProperties}
+          className="bg-[var(--app-surface-2)] border border-[var(--app-border)] rounded-xl p-3 flex flex-col gap-1 anim-card-stagger"
+        >
           <div className="grid grid-cols-[1fr_44px_44px] text-[11px] text-[var(--app-text-muted)] pb-1.5 border-b border-[var(--app-border)]">
             <span>{t('moveQuality')}</span>
             <span className="text-right">{t('white')}</span>
@@ -223,12 +235,15 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
           {rows.map((key) => {
             const wCount = report.white.counts[key];
             const bCount = report.black.counts[key];
-            if (wCount === 0 && bCount === 0 && (key === 'brilliant' || key === 'great')) return null;
             const meta = CLASSIFICATION_META[key];
+            const isHighlightedBrilliant = key === 'brilliant' && (wCount > 0 || bCount > 0);
             return (
               <div
                 key={key}
-                className="grid grid-cols-[1fr_44px_44px] items-center text-xs py-1 font-mono tabular-nums"
+                data-testid={`move-quality-row-${key}`}
+                className={`grid grid-cols-[1fr_44px_44px] items-center text-xs py-1 font-mono tabular-nums ${
+                  isHighlightedBrilliant ? 'bg-[#1BADA6]/12 rounded-md px-1.5 -mx-1.5' : ''
+                }`}
               >
                 <span className="font-sans font-semibold flex items-center gap-2 text-[var(--app-text)]">
                   <MoveBadge classification={key} variant="legend" showTitle={false} />
@@ -243,7 +258,10 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
       )}
 
       {report.keyMoments.length > 0 && (
-        <div className="flex flex-col gap-1.5">
+        <div
+          style={{ '--stagger': 4 } as React.CSSProperties}
+          className="flex flex-col gap-1.5 anim-card-stagger"
+        >
           <h3 className="text-xs font-bold text-[var(--app-text)]">{t('keyTurningPoints')}</h3>
           {report.keyMoments.map((km) => {
             const meta = CLASSIFICATION_META[km.classification];
@@ -253,7 +271,7 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
                 key={km.ply}
                 type="button"
                 onClick={() => onSelectPly(km.ply)}
-                className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2 cursor-pointer anim-interactive ${
+                className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2 cursor-pointer group anim-interactive ${
                   active
                     ? 'bg-[var(--app-accent-soft)] border-[var(--app-accent)]'
                     : 'bg-[var(--app-surface-2)] border-[var(--app-border)] hover:bg-[var(--app-surface-hover)]'
@@ -274,7 +292,7 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
                     <p className="text-[11px] text-[var(--app-text-muted)] truncate mt-0.5">{km.headline}</p>
                   </div>
                 </div>
-                <ChevronRight className="w-3.5 h-3.5 text-[var(--app-text-subtle)] shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-[var(--app-text-subtle)] group-hover:text-[var(--app-accent)] shrink-0 anim-chevron-nudge" />
               </button>
             );
           })}
@@ -292,7 +310,7 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
             <span>{t('pastePgnAnother')}</span>
           </button>
         ) : (
-          <form onSubmit={handlePgnRateSubmit} className="flex flex-col gap-2">
+          <form onSubmit={handlePgnRateSubmit} className="flex flex-col gap-2 anim-soft-pop">
             <label htmlFor="rate-pgn-input" className="text-xs font-bold text-[var(--app-text)]">
               {t('pasteMatchPgn')}
             </label>
@@ -305,7 +323,7 @@ export const MatchRatingPanel: React.FC<MatchRatingPanelProps> = React.memo(({
                 if (pgnError) setPgnError(null);
               }}
               placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6..."
-              className="w-full rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none p-2 text-xs font-mono text-[var(--app-text)] resize-none"
+              className="w-full rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none p-2 text-xs font-mono text-[var(--app-text)] resize-none anim-input"
             />
             {pgnError && <p className="text-xs text-[#E04F4F]">{pgnError}</p>}
             <div className="grid grid-cols-2 gap-2">

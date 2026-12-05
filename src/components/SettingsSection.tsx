@@ -4,6 +4,7 @@ import {
   Check,
   ChevronRight,
   Crown,
+  ExternalLink,
   Globe,
   Grid2x2,
   Palette,
@@ -24,10 +25,11 @@ import {
 } from '../types/preferences';
 import { LANGUAGE_OPTIONS } from '../i18n/translations';
 import { useI18n } from '../i18n/LanguageContext';
+import { APP_CREDITS } from '../config/credits';
 import { AnimationSettingsPanel } from './AnimationSettingsPanel';
 import { SoundSettingsPanel } from './SoundSettingsPanel';
 import { getSoundPackMeta } from '../utils/soundConfig';
-import { APP_ICONS, AppLogoIcon } from './AppIcons';
+import { APP_ICONS, AppLogoIcon, filterAppIconsByCollection } from './AppIcons';
 import { ChessPiece } from './ChessPieces';
 
 export type SettingsSubPage =
@@ -63,8 +65,6 @@ const PREVIEW_ROW_PIECES: Array<{ type: 'r' | 'n' | 'b' | 'q' | 'k' | 'p'; color
   { type: 'p', color: 'b' },
 ];
 
-const WHITE_APP_ICONS = APP_ICONS.filter((item) => item.tone === 'white');
-const BLACK_APP_ICONS = APP_ICONS.filter((item) => item.tone === 'black');
 const CHESSCOM_THEMES = APP_THEMES.filter((item) => item.isChessCom);
 const DARK_THEMES = APP_THEMES.filter((item) => !item.isLight && !item.isChessCom);
 const LIGHT_THEMES = APP_THEMES.filter((item) => item.isLight && !item.isChessCom);
@@ -82,6 +82,48 @@ const BOARD_CATEGORY_COUNTS: Record<'All' | BoardThemeCategory, number> = {
   Stone: ALL_BOARDS.filter((b) => b.category === 'Stone').length,
   Modern: ALL_BOARDS.filter((b) => b.category === 'Modern').length,
 };
+const PASTEL_APP_ICONS = filterAppIconsByCollection('pastel');
+const MARBLE_APP_ICONS = filterAppIconsByCollection('marble');
+
+const SettingsCreditsFooter: React.FC = React.memo(() => {
+  const { t } = useI18n();
+
+  return (
+    <footer
+      data-testid="settings-credits-footer"
+      aria-label={`${t('creditsDevLabel')}: ${APP_CREDITS.developer}`}
+      className="mt-auto w-full border-t border-[var(--app-border)] bg-[var(--app-surface)] shrink-0"
+    >
+      <div className="settings-credits-inner max-w-[920px] mx-auto px-4 sm:px-6 lg:px-8 pt-3.5 pb-[72px] md:py-3.5">
+        <div className="w-full flex flex-col gap-1.5 text-xs">
+          <div data-testid="credits-dev" className="flex items-center gap-1.5 text-[var(--app-text-muted)]">
+            <span className="font-medium">{t('creditsDevLabel')}:</span>
+            <strong className="font-bold text-[var(--app-text)]">{APP_CREDITS.developer}</strong>
+          </div>
+
+          {APP_CREDITS.links.map((link) => (
+            <div key={link.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4">
+              <span className="font-semibold text-[var(--app-text)] truncate">{t(link.labelKey)}</span>
+              <a
+                data-testid={link.id === 'discordProfile' ? 'credits-discord-link' : 'credits-discord-server-link'}
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`${t('creditsOpenButton')} ${t(link.labelKey)}`}
+                className="inline-flex items-center justify-center gap-1.5 min-w-[78px] px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-accent)] text-[var(--app-text)] hover:text-[var(--app-accent-fg)] border border-[var(--app-border)] hover:border-[var(--app-accent)] text-xs font-semibold transition-colors anim-interactive shrink-0"
+              >
+                <span>{t('creditsOpenButton')}</span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
+            </div>
+          ))}
+        </div>
+      </div>
+    </footer>
+  );
+});
+
+SettingsCreditsFooter.displayName = 'SettingsCreditsFooter';
 
 export const SettingsSection: React.FC<SettingsSectionProps> = ({
   subPage,
@@ -91,13 +133,23 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 }) => {
   const { t } = useI18n();
   const [themeFilter, setThemeFilter] = useState<'all' | 'chesscom' | 'dark' | 'light'>('all');
-  const [iconToneFilter, setIconToneFilter] = useState<'all' | 'white' | 'black'>('all');
   const [boardCategoryFilter, setBoardCategoryFilter] = useState<'All' | BoardThemeCategory>('All');
   const [pieceGroupFilter, setPieceGroupFilter] = useState<'all' | 'design' | 'finish'>('all');
 
   const activeTheme = APP_THEMES.find((item) => item.id === preferences.appTheme) ?? APP_THEMES[0];
   const activeIcon = APP_ICONS.find((item) => item.id === preferences.appIcon) ?? APP_ICONS[0];
-  const activeIconToneLabel = activeIcon.tone === 'white' ? t('iconToneWhite') : t('iconToneBlack');
+  const activeIconToneLabel =
+    activeIcon.tone === 'pastel'
+      ? t('iconTonePastel')
+      : activeIcon.tone === 'white'
+        ? t('iconToneWhite')
+        : t('iconToneBlack');
+  const activeIconShortBadge =
+    activeIcon.tone === 'pastel'
+      ? t('iconSetPastelBadge')
+      : activeIcon.tone === 'white'
+        ? t('white')
+        : t('black');
   const activeIconPieceLabel = t(activeIcon.pieceLabelKey);
   const activeBoard = BOARD_THEMES[preferences.boardTheme] ?? BOARD_THEMES.tournament;
   const activePiece = PIECE_STYLES[preferences.pieceStyle] ?? PIECE_STYLES.classic;
@@ -130,11 +182,12 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
   if (subPage === 'root') {
     return (
-      <div
-        key="settings-root"
-        className="hub-content-pad max-w-[920px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6 anim-view-enter"
-        data-testid="settings-view"
-      >
+      <div className="settings-root-shell min-h-screen -mb-20 md:-mb-8 flex flex-col">
+        <div
+          key="settings-root"
+          className="hub-content-pad flex-1 w-full max-w-[920px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-8 flex flex-col gap-6 anim-view-enter"
+          data-testid="settings-view"
+        >
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--app-text)]">
             {t('settingsTitle')}
@@ -151,7 +204,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
                 <Palette className="w-5 h-5 text-[var(--app-accent)]" />
               </div>
               <div className="min-w-0">
@@ -169,7 +222,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 <span className="w-4 h-4 rounded border border-black/25" style={{ backgroundColor: activeTheme.swatchSurface }} />
                 <span className="w-4 h-4 rounded border border-black/20" style={{ backgroundColor: activeTheme.swatchAccent }} />
               </div>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
             </div>
           </button>
 
@@ -181,13 +234,13 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <AppLogoIcon iconId={preferences.appIcon} className="w-12 h-12 shrink-0" />
+              <AppLogoIcon iconId={preferences.appIcon} className="w-12 h-12 shrink-0 anim-icon-float" />
               <div className="min-w-0">
                 <div className="text-base font-bold text-[var(--app-text)]">{t('catAppIcon')}</div>
                 <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
                   {t('currentLabel')}:{' '}
                   <span className="font-semibold text-[var(--app-text)]">
-                    {activeIconPieceLabel} ({activeIcon.tone === 'white' ? t('white') : t('black')})
+                    {activeIconPieceLabel} ({activeIconShortBadge})
                   </span>{' '}
                   · {APP_ICONS.length} {t('catAppIconUnit')}
                 </div>
@@ -197,7 +250,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               <span className="hidden sm:inline text-xs font-medium text-[var(--app-text-muted)]">
                 {activeIconToneLabel}
               </span>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
             </div>
           </button>
 
@@ -208,7 +261,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <span className="w-12 h-12 rounded-xl overflow-hidden grid grid-cols-2 grid-rows-2 shrink-0 border border-black/25 shadow-sm">
+              <span className="w-12 h-12 rounded-xl overflow-hidden grid grid-cols-2 grid-rows-2 shrink-0 border border-black/25 shadow-sm anim-icon-float">
                 <span style={{ backgroundColor: activeBoard.light }} />
                 <span style={{ backgroundColor: activeBoard.dark }} />
                 <span style={{ backgroundColor: activeBoard.dark }} />
@@ -225,7 +278,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Grid2x2 className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
             </div>
           </button>
 
@@ -237,7 +290,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center -space-x-2 shrink-0 px-1">
+              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center -space-x-2 shrink-0 px-1 anim-icon-float">
                 <div className="w-7 h-7">
                   <ChessPiece type="n" color="w" pieceStyle={preferences.pieceStyle} />
                 </div>
@@ -256,7 +309,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Crown className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
             </div>
           </button>
 
@@ -268,7 +321,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
                 <Wand2 className="w-5 h-5 text-[var(--app-accent)]" />
               </div>
               <div className="min-w-0">
@@ -282,12 +335,16 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                       · <span className="font-sans">{activePieceAnimLabel}</span> · {preferences.pieceSpeedMs}ms
                     </>
                   )}
+                  {' · UI: '}
+                  <span className="font-sans font-semibold text-[var(--app-accent)]">
+                    {(animationPresets.find((p) => p.id === preferences.uiAnimationLevel) ?? activeAnimPreset).name}
+                  </span>
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Sparkles className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
             </div>
           </button>
 
@@ -299,7 +356,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
                 {preferences.muted ? (
                   <VolumeX className="w-5 h-5 text-[var(--app-text-muted)]" />
                 ) : (
@@ -325,7 +382,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-2)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-accent)]">
                 {preferences.muted ? 'OFF' : activeSoundPack.badge}
               </span>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
             </div>
           </button>
 
@@ -337,7 +394,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
                 <Globe className="w-5 h-5 text-[var(--app-accent)]" />
               </div>
               <div className="min-w-0">
@@ -355,7 +412,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-2)] border border-[var(--app-border)] text-xs font-mono font-bold text-[var(--app-accent)]">
                 {activeLangOption.code}
               </span>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors" />
+              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
             </div>
           </button>
 
@@ -367,7 +424,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
                 <SlidersHorizontal className="w-5 h-5 text-[var(--app-accent)]" />
               </div>
               <div className="min-w-0">
@@ -378,19 +435,22 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 </div>
               </div>
             </div>
-            <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors shrink-0" />
+            <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors shrink-0 anim-chevron-nudge" />
           </button>
         </div>
+        </div>
+        <SettingsCreditsFooter />
       </div>
     );
   }
 
   return (
-    <div
-      key={`settings-subpage-${subPage}`}
-      className="hub-content-pad max-w-[960px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6 anim-view-enter"
-      data-testid={`settings-subpage-${subPage}`}
-    >
+    <div className="min-h-screen -mb-4 md:-mb-8 flex flex-col">
+      <div
+        key={`settings-subpage-${subPage}`}
+        className="hub-content-pad flex-1 w-full max-w-[960px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-8 flex flex-col gap-6 anim-view-enter"
+        data-testid={`settings-subpage-${subPage}`}
+      >
       <div className="flex flex-col gap-2">
         <button
           type="button"
@@ -447,7 +507,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 type="button"
                 aria-pressed={themeFilter === opt.id}
                 onClick={() => setThemeFilter(opt.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap anim-interactive ${
                   themeFilter === opt.id
                     ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
                     : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
@@ -458,6 +518,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             ))}
           </div>
 
+          <div key={themeFilter} className="flex flex-col gap-5 anim-panel-fade">
           {(themeFilter === 'all' || themeFilter === 'chesscom') && (
             <section className="flex flex-col gap-3">
               <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
@@ -571,6 +632,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
               </div>
             </section>
           )}
+          </div>
         </div>
       )}
 
@@ -585,7 +647,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   data-testid="active-app-icon-title"
                   className="text-lg font-extrabold text-[var(--app-text)] leading-tight mt-0.5 truncate"
                 >
-                  {activeIconPieceLabel} · {activeIcon.tone === 'white' ? t('white') : t('black')}
+                  {activeIconPieceLabel} · {activeIconShortBadge}
                 </div>
                 <div className="text-xs text-[var(--app-text-muted)] mt-0.5">{activeIconToneLabel}</div>
               </div>
@@ -613,140 +675,111 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             </div>
           </div>
 
-          <div
-            role="group"
-            aria-label="Filter app icons by frosted marble tone"
-            className="self-start inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)]"
-          >
-            {(
-              [
-                { id: 'all', label: `${t('filterAll')} (${APP_ICONS.length})` },
-                { id: 'white', label: `${t('iconSetWhiteHeading')} (${WHITE_APP_ICONS.length})` },
-                { id: 'black', label: `${t('iconSetBlackHeading')} (${BLACK_APP_ICONS.length})` },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                data-testid={`icon-filter-${opt.id}`}
-                aria-pressed={iconToneFilter === opt.id}
-                onClick={() => setIconToneFilter(opt.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  iconToneFilter === opt.id
-                    ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
-                    : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {(iconToneFilter === 'all' || iconToneFilter === 'white') && (
-            <section className="flex flex-col gap-3" data-testid="icon-set-white">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
-                  {t('iconSetWhiteHeading')} ({WHITE_APP_ICONS.length})
-                </h2>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                {WHITE_APP_ICONS.map((ic) => {
-                  const active = preferences.appIcon === ic.id;
-                  const pieceTitle = t(ic.pieceLabelKey);
-                  return (
-                    <button
-                      key={ic.id}
-                      type="button"
-                      data-testid={`app-icon-${ic.id}`}
-                      aria-pressed={active}
-                      onClick={() => onUpdatePreferences({ appIcon: ic.id })}
-                      className={`p-3.5 rounded-xl border flex flex-col items-center gap-2.5 transition-all cursor-pointer relative anim-interactive ${
-                        active
-                          ? 'border-[var(--app-accent)] bg-[var(--app-accent-soft)]'
-                          : 'border-[var(--app-border)] bg-[var(--app-surface)] hover:border-[var(--app-border-strong)]'
-                      }`}
+          <section className="flex flex-col gap-3" data-testid="icon-set-pastel">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
+                {t('iconSetPastelHeading')} ({PASTEL_APP_ICONS.length})
+              </h2>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {PASTEL_APP_ICONS.map((ic) => {
+                const active = preferences.appIcon === ic.id;
+                const pieceTitle = t(ic.pieceLabelKey);
+                return (
+                  <button
+                    key={ic.id}
+                    type="button"
+                    data-testid={`app-icon-${ic.id}`}
+                    aria-pressed={active}
+                    onClick={() => onUpdatePreferences({ appIcon: ic.id })}
+                    className={`p-3.5 rounded-xl border flex flex-col items-center gap-2.5 transition-all cursor-pointer relative anim-interactive ${
+                      active
+                        ? 'border-[var(--app-accent)] bg-[var(--app-accent-soft)]'
+                        : 'border-[var(--app-border)] bg-[var(--app-surface)] hover:border-[var(--app-border-strong)]'
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute top-2 right-2 text-[var(--app-accent)]">
+                        <Check className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    <div
+                      className="w-full py-3 rounded-lg flex items-center justify-center border border-[#9EB0F0]/25"
+                      style={{
+                        background:
+                          'radial-gradient(circle at 32% 24%, rgba(212,222,255,0.34) 0%, rgba(135,156,235,0.2) 56%, rgba(76,94,168,0.16) 100%)',
+                      }}
                     >
-                      {active && (
-                        <span className="absolute top-2 right-2 text-[var(--app-accent)]">
-                          <Check className="w-3.5 h-3.5" />
-                        </span>
-                      )}
-                      <div
-                        className="w-full py-3 rounded-lg flex items-center justify-center border border-white/10"
-                        style={{
-                          background:
-                            'radial-gradient(circle at 32% 24%, rgba(226,230,242,0.18) 0%, rgba(34,38,48,0.84) 56%, rgba(16,19,26,0.94) 100%)',
-                        }}
-                      >
-                        <AppLogoIcon iconId={ic.id} className="w-16 h-16" />
+                      <AppLogoIcon iconId={ic.id} className="w-16 h-16" />
+                    </div>
+                    <div className="text-center min-w-0 w-full">
+                      <div className="text-xs font-bold text-[var(--app-text)] leading-tight truncate">
+                        {pieceTitle}
                       </div>
-                      <div className="text-center min-w-0 w-full">
-                        <div className="text-xs font-bold text-[var(--app-text)] leading-tight truncate">
-                          {pieceTitle}
-                        </div>
-                        <div className="text-[10px] text-[var(--app-text-muted)] mt-0.5 truncate">
-                          {t('white')}
-                        </div>
+                      <div className="text-[10px] text-[var(--app-text-muted)] mt-0.5 truncate">
+                        {t('iconSetPastelBadge')}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
-          {(iconToneFilter === 'all' || iconToneFilter === 'black') && (
-            <section className="flex flex-col gap-3" data-testid="icon-set-black">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
-                  {t('iconSetBlackHeading')} ({BLACK_APP_ICONS.length})
-                </h2>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                {BLACK_APP_ICONS.map((ic) => {
-                  const active = preferences.appIcon === ic.id;
-                  const pieceTitle = t(ic.pieceLabelKey);
-                  return (
-                    <button
-                      key={ic.id}
-                      type="button"
-                      data-testid={`app-icon-${ic.id}`}
-                      aria-pressed={active}
-                      onClick={() => onUpdatePreferences({ appIcon: ic.id })}
-                      className={`p-3.5 rounded-xl border flex flex-col items-center gap-2.5 transition-all cursor-pointer relative anim-interactive ${
-                        active
-                          ? 'border-[var(--app-accent)] bg-[var(--app-accent-soft)]'
-                          : 'border-[var(--app-border)] bg-[var(--app-surface)] hover:border-[var(--app-border-strong)]'
+          <section className="flex flex-col gap-3" data-testid="icon-set-unified">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
+                {t('iconSetUnifiedHeading')} ({MARBLE_APP_ICONS.length})
+              </h2>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {MARBLE_APP_ICONS.map((ic) => {
+                const active = preferences.appIcon === ic.id;
+                const pieceTitle = t(ic.pieceLabelKey);
+                const isWhiteTone = ic.tone === 'white';
+                return (
+                  <button
+                    key={ic.id}
+                    type="button"
+                    data-testid={`app-icon-${ic.id}`}
+                    aria-pressed={active}
+                    onClick={() => onUpdatePreferences({ appIcon: ic.id })}
+                    className={`p-3.5 rounded-xl border flex flex-col items-center gap-2.5 transition-all cursor-pointer relative anim-interactive ${
+                      active
+                        ? 'border-[var(--app-accent)] bg-[var(--app-accent-soft)]'
+                        : 'border-[var(--app-border)] bg-[var(--app-surface)] hover:border-[var(--app-border-strong)]'
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute top-2 right-2 text-[var(--app-accent)]">
+                        <Check className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    <div
+                      className={`w-full py-3 rounded-lg flex items-center justify-center border ${
+                        isWhiteTone ? 'border-white/10' : 'border-white/15'
                       }`}
+                      style={{
+                        background: isWhiteTone
+                          ? 'radial-gradient(circle at 32% 24%, rgba(226,230,242,0.18) 0%, rgba(34,38,48,0.84) 56%, rgba(16,19,26,0.94) 100%)'
+                          : 'radial-gradient(circle at 32% 24%, rgba(240,243,250,0.44) 0%, rgba(176,182,196,0.24) 56%, rgba(110,116,132,0.16) 100%)',
+                      }}
                     >
-                      {active && (
-                        <span className="absolute top-2 right-2 text-[var(--app-accent)]">
-                          <Check className="w-3.5 h-3.5" />
-                        </span>
-                      )}
-                      <div
-                        className="w-full py-3 rounded-lg flex items-center justify-center border border-white/15"
-                        style={{
-                          background:
-                            'radial-gradient(circle at 32% 24%, rgba(240,243,250,0.44) 0%, rgba(176,182,196,0.24) 56%, rgba(110,116,132,0.16) 100%)',
-                        }}
-                      >
-                        <AppLogoIcon iconId={ic.id} className="w-16 h-16" />
+                      <AppLogoIcon iconId={ic.id} className="w-16 h-16" />
+                    </div>
+                    <div className="text-center min-w-0 w-full">
+                      <div className="text-xs font-bold text-[var(--app-text)] leading-tight truncate">
+                        {pieceTitle}
                       </div>
-                      <div className="text-center min-w-0 w-full">
-                        <div className="text-xs font-bold text-[var(--app-text)] leading-tight truncate">
-                          {pieceTitle}
-                        </div>
-                        <div className="text-[10px] text-[var(--app-text-muted)] mt-0.5 truncate">
-                          {t('black')}
-                        </div>
+                      <div className="text-[10px] text-[var(--app-text-muted)] mt-0.5 truncate">
+                        {isWhiteTone ? t('white') : t('black')}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         </div>
       )}
 
@@ -798,7 +831,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   type="button"
                   aria-pressed={boardCategoryFilter === cat}
                   onClick={() => setBoardCategoryFilter(cat)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap anim-interactive ${
                     boardCategoryFilter === cat
                       ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
                       : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
@@ -810,7 +843,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             })}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div key={boardCategoryFilter} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 anim-panel-fade">
             {filteredBoards.map((b) => {
               const active = preferences.boardTheme === b.id;
               return (
@@ -905,7 +938,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                   data-testid={`piece-filter-${tab.id}`}
                   aria-pressed={pieceGroupFilter === tab.id}
                   onClick={() => setPieceGroupFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap anim-interactive ${
                     pieceGroupFilter === tab.id
                       ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
                       : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
@@ -917,7 +950,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
             })}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div key={pieceGroupFilter} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 anim-panel-fade">
             {(Object.keys(PIECE_STYLES) as PieceStyleId[])
               .filter((pid) => pieceGroupFilter === 'all' || PIECE_STYLES[pid].styleGroup === pieceGroupFilter)
               .map((pid) => {
@@ -1066,10 +1099,14 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
                 <span className="text-xs font-semibold text-[var(--app-text)]">{opt.label}</span>
                 <span
                   className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                    opt.checked ? 'bg-[var(--app-accent)] justify-end' : 'bg-black/30 justify-start'
+                    opt.checked ? 'bg-[var(--app-accent)]' : 'bg-black/30'
                   }`}
                 >
-                  <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                  <span
+                    className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                      opt.checked ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
                 </span>
               </button>
             ))}
@@ -1119,6 +1156,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           </div>
         </section>
       )}
+      </div>
+      <SettingsCreditsFooter />
     </div>
   );
 };

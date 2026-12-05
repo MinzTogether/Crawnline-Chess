@@ -81,7 +81,7 @@ export const SoundSettingsPanel: React.FC<SoundSettingsPanelProps> = ({
                 previewSoundEvent('move', preferences.soundPack, preferences.soundVolume);
               }
             }}
-            className="flex items-center justify-between gap-4 px-4 py-3 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer sm:min-w-[260px]"
+            className="flex items-center justify-between gap-4 px-4 py-3 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer sm:min-w-[260px] anim-interactive"
           >
             <span className="inline-flex items-center gap-2.5 text-xs font-bold text-[var(--app-text)]">
               {preferences.muted ? (
@@ -93,10 +93,14 @@ export const SoundSettingsPanel: React.FC<SoundSettingsPanelProps> = ({
             </span>
             <span
               className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                !preferences.muted ? 'bg-[var(--app-accent)] justify-end' : 'bg-black/30 justify-start'
+                !preferences.muted ? 'bg-[var(--app-accent)]' : 'bg-black/30'
               }`}
             >
-              <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+              <span
+                className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                  !preferences.muted ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
             </span>
           </button>
 
@@ -210,12 +214,14 @@ export const SoundSettingsPanel: React.FC<SoundSettingsPanelProps> = ({
               <span className="text-xs font-semibold text-[var(--app-text)] text-left">{opt.label}</span>
               <span
                 className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                  opt.checked && !preferences.muted
-                    ? 'bg-[var(--app-accent)] justify-end'
-                    : 'bg-black/30 justify-start'
+                  opt.checked && !preferences.muted ? 'bg-[var(--app-accent)]' : 'bg-black/30'
                 }`}
               >
-                <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                <span
+                  className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                    opt.checked && !preferences.muted ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
               </span>
             </button>
           ))}

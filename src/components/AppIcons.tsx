@@ -2,16 +2,18 @@ import React, { useEffect, useId, useState } from 'react';
 import type { PieceSymbol } from 'chess.js';
 import {
   APP_ICONS,
+  filterAppIconsByCollection,
   getAppIconMeta,
   resolveAppIconId,
+  type AppIconCollection,
   type AppIconId,
   type AppIconMeta,
   type AppIconTone,
 } from '../utils/appIconCatalog';
 import { resolvePublicAssetUrl } from '../utils/assetUrl';
 
-export { APP_ICONS, getAppIconMeta, resolveAppIconId };
-export type { AppIconId, AppIconMeta, AppIconTone };
+export { APP_ICONS, filterAppIconsByCollection, getAppIconMeta, resolveAppIconId };
+export type { AppIconCollection, AppIconId, AppIconMeta, AppIconTone };
 
 interface AppLogoIconProps {
   iconId: AppIconId;
@@ -216,17 +218,22 @@ const FrostedMarbleFallbackSvg: React.FC<{
 }> = ({ piece, tone, className }) => {
   const uid = useId().replace(/:/g, '');
   const isWhite = tone === 'white';
+  const isPastel = tone === 'pastel';
 
   const bgId = `fm-bg-${uid}`;
   const bodyId = `fm-body-${uid}`;
   const orbitId = `fm-orbit-${uid}`;
-  const rimStroke = isWhite ? '#FFFFFF' : '#DDE5F5';
-  const veinStroke = isWhite ? 'rgba(130, 140, 158, 0.36)' : 'rgba(206, 218, 240, 0.28)';
+  const rimStroke = isPastel ? '#2A2136' : isWhite ? '#FFFFFF' : '#DDE5F5';
+  const veinStroke = isPastel
+    ? 'rgba(135, 156, 235, 0.4)'
+    : isWhite
+      ? 'rgba(130, 140, 158, 0.36)'
+      : 'rgba(206, 218, 240, 0.28)';
   const sheenColor = '#FFFFFF';
-  const sheenOpacity = isWhite ? 0.85 : 0.45;
-  const plinthLight = isWhite ? '#F7F9FC' : '#586073';
-  const plinthDark = isWhite ? '#C4CAD8' : '#262B37';
-  const plinthEdge = isWhite ? '#AEB6C6' : '#181C26';
+  const sheenOpacity = isPastel ? 0.9 : isWhite ? 0.85 : 0.45;
+  const plinthLight = isPastel ? '#DCE3FC' : isWhite ? '#F7F9FC' : '#586073';
+  const plinthDark = isPastel ? '#93A7EC' : isWhite ? '#C4CAD8' : '#262B37';
+  const plinthEdge = isPastel ? '#748CE0' : isWhite ? '#AEB6C6' : '#181C26';
 
   return (
     <svg
@@ -238,7 +245,13 @@ const FrostedMarbleFallbackSvg: React.FC<{
     >
       <defs>
         <linearGradient id={bgId} x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
-          {isWhite ? (
+          {isPastel ? (
+            <>
+              <stop offset="0%" stopColor="#879CEB" />
+              <stop offset="56%" stopColor="#A9B9F5" />
+              <stop offset="100%" stopColor="#C8D4FC" />
+            </>
+          ) : isWhite ? (
             <>
               <stop offset="0%" stopColor="#B4B8C4" />
               <stop offset="56%" stopColor="#D6DAE4" />
@@ -254,7 +267,13 @@ const FrostedMarbleFallbackSvg: React.FC<{
         </linearGradient>
 
         <linearGradient id={bodyId} x1="20" y1="12" x2="44" y2="46" gradientUnits="userSpaceOnUse">
-          {isWhite ? (
+          {isPastel ? (
+            <>
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="65%" stopColor="#F4F6FF" />
+              <stop offset="100%" stopColor="#D4DCF8" />
+            </>
+          ) : isWhite ? (
             <>
               <stop offset="0%" stopColor="#FFFFFF" />
               <stop offset="55%" stopColor="#E6E9F2" />
@@ -324,17 +343,22 @@ export const AppLogoIcon: React.FC<AppLogoIconProps> = React.memo(({ iconId, cla
   }, [src]);
 
   const isWhite = meta.tone === 'white';
+  const isPastel = meta.tone === 'pastel';
 
   return (
     <span
       className={`relative inline-flex items-center justify-center overflow-hidden rounded-[24%] shrink-0 select-none ${className}`}
       style={{
-        boxShadow: isWhite
-          ? '0 4px 12px rgba(15, 20, 30, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.65)'
-          : '0 4px 12px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(220, 232, 255, 0.28)',
-        background: isWhite
-          ? 'linear-gradient(180deg, #B6BAC6 0%, #D9DDE6 58%, #F2F4F8 100%)'
-          : 'linear-gradient(180deg, #242833 0%, #383E4C 58%, #636B7E 100%)',
+        boxShadow: isPastel
+          ? '0 4px 12px rgba(84, 102, 186, 0.28), inset 0 0 0 1px rgba(196, 208, 250, 0.72)'
+          : isWhite
+            ? '0 4px 12px rgba(15, 20, 30, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.65)'
+            : '0 4px 12px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(220, 232, 255, 0.28)',
+        background: isPastel
+          ? 'linear-gradient(180deg, #8EA2EE 0%, #B4C3F7 58%, #CFD9FC 100%)'
+          : isWhite
+            ? 'linear-gradient(180deg, #B6BAC6 0%, #D9DDE6 58%, #F2F4F8 100%)'
+            : 'linear-gradient(180deg, #242833 0%, #383E4C 58%, #636B7E 100%)',
       }}
     >
       {imageFailed ? (
@@ -347,16 +371,18 @@ export const AppLogoIcon: React.FC<AppLogoIconProps> = React.memo(({ iconId, cla
           draggable={false}
           referrerPolicy="no-referrer"
           onError={() => setImageFailed(true)}
-          className="w-full h-full object-cover block"
+          className={`w-full h-full object-cover block ${isPastel ? 'scale-[1.035]' : ''}`}
         />
       )}
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-[24%]"
         style={{
-          boxShadow: isWhite
-            ? 'inset 0 1px 1px rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(120, 128, 146, 0.28)'
-            : 'inset 0 1px 1px rgba(235, 242, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.14)',
+          boxShadow: isPastel
+            ? 'inset 0 1px 1px rgba(255, 255, 255, 0.65), inset 0 0 0 1px rgba(110, 128, 210, 0.32)'
+            : isWhite
+              ? 'inset 0 1px 1px rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(120, 128, 146, 0.28)'
+              : 'inset 0 1px 1px rgba(235, 242, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.14)',
         }}
       />
     </span>

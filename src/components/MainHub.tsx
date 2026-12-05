@@ -3,11 +3,14 @@ import type { Color } from 'chess.js';
 import {
   ArrowLeft,
   Award,
+  CheckCircle2,
   ChevronRight,
   Cpu,
   Globe,
   Home,
   Lock,
+  LogIn,
+  RefreshCw,
   Settings,
   Shuffle,
   SlidersHorizontal,
@@ -27,6 +30,7 @@ import {
   type StorageWriteResult,
   type UserProfile,
 } from '../types/preferences';
+import type { AuthAccountSummary, CloudSyncStatus } from '../hooks/usePreferencesController';
 import {
   BOARD_FILES,
   STANDARD_START_FEN,
@@ -48,6 +52,7 @@ import {
 } from './MatchSetupControls';
 import { ProfileSection } from './ProfileSection';
 import { SettingsSection, type SettingsSubPage } from './SettingsSection';
+import { AuthModal, type AuthModalMode } from './AuthModal';
 
 export type HubSection = 'home' | 'settings' | 'profile';
 type HomeStep =
@@ -82,6 +87,16 @@ interface MainHubProps {
   onChangeMatchSettings: (next: MatchSettings) => void;
   onStartMatch: (overrideSettings?: MatchSettings) => void;
   onOpenMatchRating: (pgn?: string, title?: string) => void;
+  authUser?: AuthAccountSummary | null;
+  authBusy?: boolean;
+  authError?: string | null;
+  cloudSyncStatus?: CloudSyncStatus;
+  onSignInWithGoogle?: () => Promise<boolean>;
+  onSignInWithEmail?: (email: string, password: string) => Promise<boolean>;
+  onRegisterWithEmail?: (displayName: string, email: string, password: string) => Promise<boolean>;
+  onResetPassword?: (email: string) => Promise<boolean>;
+  onClearAuthError?: () => void;
+  onSignOutGoogle?: () => void;
 }
 
 export const MainHub: React.FC<MainHubProps> = ({
@@ -96,12 +111,29 @@ export const MainHub: React.FC<MainHubProps> = ({
   onChangeMatchSettings,
   onStartMatch,
   onOpenMatchRating,
+  authUser = null,
+  authBusy = false,
+  authError = null,
+  cloudSyncStatus = 'local',
+  onSignInWithGoogle,
+  onSignInWithEmail,
+  onRegisterWithEmail,
+  onResetPassword,
+  onClearAuthError,
+  onSignOutGoogle,
 }) => {
   const { t } = useI18n();
   const [pgnQuickInput, setPgnQuickInput] = useState('');
   const [pgnQuickError, setPgnQuickError] = useState<string | null>(null);
   const [settingsSubPage, setSettingsSubPage] = useState<SettingsSubPage>('root');
   const [homeStep, setHomeStep] = useState<HomeStep>('root');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
+
+  const openAuthModal = (mode: AuthModalMode = 'signin') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
   const [customBoard, setCustomBoard] = useState<BoardMap>(() => fenToBoardMap(STANDARD_START_FEN));
   const [customTurn, setCustomTurn] = useState<Color>('w');
   const [variantOpponent, setVariantOpponent] = useState<'stockfish' | 'local'>('stockfish');
@@ -194,93 +226,106 @@ export const MainHub: React.FC<MainHubProps> = ({
 
   return (
     <div className="min-h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col">
-      <header
-        data-testid="hub-topbar"
-        className="hub-topbar sticky top-0 z-30 flex items-center justify-between gap-3 px-4 md:px-5 h-14 shrink-0 bg-[var(--app-rail)] border-b border-[var(--app-border)]"
-      >
-        <button
-          type="button"
-          onClick={() => handleSelectNavSection('home')}
-          className="flex items-center gap-2.5 shrink-0 text-left cursor-pointer anim-interactive"
-        >
-          <AppLogoIcon iconId={preferences.appIcon} className="w-8 h-8 md:w-9 md:h-9 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-base font-extrabold tracking-tight text-[var(--app-text)] leading-none whitespace-nowrap">
-              Crownline
-            </div>
-            <div className="hidden md:block text-[11px] text-[var(--app-text-muted)] mt-0.5 truncate">
-              {t('brandSubtitle')}
-            </div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleSelectNavSection('profile')}
-          aria-label={safeDisplayName}
-          className="flex items-center gap-2.5 px-2 py-1.5 rounded-xl hover:bg-[var(--app-surface-hover)] border border-transparent hover:border-[var(--app-border)] transition-colors min-w-0 cursor-pointer anim-interactive"
-        >
-          {profile.avatarImage ? (
-            <img
-              src={profile.avatarImage}
-              alt={safeDisplayName}
-              className="w-7 h-7 rounded-lg object-cover border border-[var(--app-border-strong)] shrink-0"
-            />
-          ) : (
-            <div
-              className="w-7 h-7 rounded-lg shrink-0 flex items-center justify-center font-extrabold text-xs text-[#12160D]"
-              style={{ backgroundColor: profile.avatarColor }}
-            >
-              {profileInitials}
-            </div>
-          )}
-          <div className="min-w-0 text-left">
-            <div className="text-xs font-bold text-[var(--app-text)] truncate max-w-[160px] leading-tight">
-              {safeDisplayName}
-            </div>
-            <div className="hidden sm:block text-[10px] text-[var(--app-text-muted)] truncate max-w-[160px] leading-tight">
-              {safeTitle}
-            </div>
-          </div>
-        </button>
-      </header>
-
       <div className="hub-shell flex-1 w-full flex flex-col md:flex-row min-h-0">
         <aside
           aria-label="Main navigation"
-          className="hub-rail hidden md:flex md:flex-col md:w-[208px] lg:w-[244px] shrink-0 bg-[var(--app-rail)] border-r border-[var(--app-border)] p-4 justify-between sticky top-14 h-[calc(100vh-3.5rem)]"
+          data-testid="hub-aside"
+          className="hub-rail hidden md:flex md:flex-col md:w-[208px] lg:w-[244px] shrink-0 bg-[var(--app-rail)] border-r border-[var(--app-border)] p-4 justify-between fixed top-0 left-0 bottom-0 h-[100dvh] z-30 overflow-hidden overscroll-none"
         >
-          <nav className="flex flex-col gap-1" aria-label="Primary sections">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  aria-label={item.label}
-                  title={item.label}
-                  onClick={() => handleSelectNavSection(item.id)}
-                  className={`hub-rail-nav-btn flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap anim-interactive ${
-                    active
-                      ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-sm border border-[var(--app-border)]'
-                      : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-hover)] border border-transparent'
-                  }`}
-                >
-                  <Icon
-                    className={`w-5 h-5 shrink-0 ${
-                      active ? 'text-[var(--app-accent)]' : 'text-[var(--app-text-muted)]'
+          <div className="hub-rail-top flex flex-col gap-4 min-w-0">
+            <button
+              type="button"
+              data-testid="aside-brand-btn"
+              onClick={() => handleSelectNavSection('home')}
+              className="hub-rail-brand-btn flex items-center gap-2.5 px-2 py-1.5 rounded-xl hover:bg-[var(--app-surface-hover)] transition-colors text-left cursor-pointer anim-interactive min-w-0"
+            >
+              <AppLogoIcon iconId={preferences.appIcon} className="w-8 h-8 md:w-9 md:h-9 shrink-0" />
+              <div className="hub-rail-text min-w-0">
+                <div className="text-base font-extrabold tracking-tight text-[var(--app-text)] leading-none truncate">
+                  Crownline
+                </div>
+              </div>
+            </button>
+
+            <nav className="flex flex-col gap-1" aria-label="Primary sections">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    aria-label={item.label}
+                    title={item.label}
+                    onClick={() => handleSelectNavSection(item.id)}
+                    className={`hub-rail-nav-btn flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap anim-nav-item ${
+                      active
+                        ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-sm border border-[var(--app-border)]'
+                        : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-hover)] border border-transparent'
                     }`}
-                  />
-                  <span className="hub-rail-text">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+                  >
+                    <Icon
+                      className={`w-5 h-5 shrink-0 ${
+                        active ? 'text-[var(--app-accent)]' : 'text-[var(--app-text-muted)]'
+                      }`}
+                    />
+                    <span className="hub-rail-text">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="hub-rail-user-footer pt-3 mt-3 border-t border-[var(--app-border)] shrink-0 flex flex-col gap-1.5">
+            {!authUser && (
+              <button
+                type="button"
+                data-testid="aside-auth-btn"
+                onClick={() => openAuthModal('signin')}
+                className="hub-rail-auth-btn w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap anim-interactive"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span className="hub-rail-text truncate">{t('authSignInAndUpBtn')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="aside-user-btn"
+              onClick={() => handleSelectNavSection('profile')}
+              aria-label={safeDisplayName}
+              title={safeDisplayName}
+              className="hub-rail-user-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-[var(--app-surface-hover)] border border-transparent hover:border-[var(--app-border)] transition-colors min-w-0 cursor-pointer anim-interactive"
+            >
+              {profile.avatarImage ? (
+                <img
+                  src={profile.avatarImage}
+                  alt={safeDisplayName}
+                  className="w-8 h-8 rounded-lg object-cover border border-[var(--app-border-strong)] shrink-0"
+                />
+              ) : (
+                <div
+                  className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-extrabold text-xs text-[#12160D]"
+                  style={{ backgroundColor: profile.avatarColor }}
+                >
+                  {profileInitials}
+                </div>
+              )}
+              <div className="hub-rail-text min-w-0 text-left">
+                <div className="text-xs font-bold text-[var(--app-text)] truncate leading-tight">
+                  {safeDisplayName}
+                </div>
+                {authUser?.email && (
+                  <div className="text-[10px] text-[var(--app-text-muted)] truncate leading-tight">
+                    {authUser.email}
+                  </div>
+                )}
+              </div>
+            </button>
+          </div>
         </aside>
 
-        <main className="hub-main flex-1 min-w-0 pb-20 md:pb-8">
+        <main className="hub-main flex-1 min-w-0 pb-20 md:pb-8 md:ml-[208px] lg:ml-[244px]">
         {section === 'home' && (
           <div
             key="hub-home"
@@ -323,7 +368,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 text-xs text-[var(--app-text-muted)] font-mono tabular-nums shrink-0">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--app-text-muted)] font-mono tabular-nums shrink-0">
                 <span>
                   {profileStats.total} {t('matchesCount')}
                 </span>
@@ -338,6 +383,34 @@ export const MainHub: React.FC<MainHubProps> = ({
                       {t('peakElo')}: {profileStats.bestElo}
                     </span>
                   </>
+                )}
+                {authUser ? (
+                  <button
+                    type="button"
+                    data-testid="home-cloud-sync-badge"
+                    onClick={() => handleSelectNavSection('profile')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[11px] font-sans font-bold text-[var(--app-accent)] transition-colors cursor-pointer anim-interactive"
+                  >
+                    {cloudSyncStatus === 'syncing' ? (
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {cloudSyncStatus === 'syncing' ? t('cloudStatusSyncing') : t('cloudStatusSynced')}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="home-google-signin-btn"
+                    disabled={authBusy}
+                    onClick={() => openAuthModal('signin')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[11px] font-sans font-extrabold text-[var(--app-accent-fg)] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+                  >
+                    <LogIn className="w-3.5 h-3.5 shrink-0" />
+                    <span>{authBusy ? t('signingIn') : t('authSignInAndUpBtn')}</span>
+                  </button>
                 )}
               </div>
             </div>
@@ -476,7 +549,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                         >
                           <div className="flex items-center gap-4 min-w-0">
                             <div
-                              className="w-13 h-13 rounded-xl flex items-center justify-center shrink-0 border border-white/10"
+                              className="w-13 h-13 rounded-xl flex items-center justify-center shrink-0 border border-white/10 anim-icon-float"
                               style={{ backgroundColor: card.iconBg }}
                             >
                               {Icon ? (
@@ -504,7 +577,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                           </div>
 
                           <div className="shrink-0 flex items-center justify-center w-8 h-8 rounded-lg">
-                            <ChevronRight className="w-5 h-5 text-[var(--app-text-subtle)] group-hover:text-[var(--app-accent)] group-hover:translate-x-0.5 transition-all" />
+                            <ChevronRight className="w-5 h-5 text-[var(--app-text-subtle)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
                           </div>
                         </button>
                       );
@@ -539,7 +612,10 @@ export const MainHub: React.FC<MainHubProps> = ({
                       {savedMatches.slice(0, 5).map((m) => {
                         const userAcc = getUserMatchAccuracy(m);
                         return (
-                          <div key={m.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                          <div
+                            key={m.id}
+                            className="py-3 px-2 -mx-2 rounded-lg first:pt-2 last:pb-2 flex items-center justify-between gap-3 anim-row-hover"
+                          >
                             <div className="min-w-0">
                               <div className="text-xs sm:text-sm font-bold text-[var(--app-text)] truncate">
                                 {m.whiteName} vs {m.blackName}
@@ -690,12 +766,12 @@ export const MainHub: React.FC<MainHubProps> = ({
                     <div className="flex flex-col gap-3.5">
                       <div className="flex items-center justify-between gap-3">
                         <div
-                          className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border border-white/10"
+                          className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border border-white/10 anim-icon-float"
                           style={{ backgroundColor: 'rgba(80, 137, 198, 0.16)' }}
                         >
                           <Users className="w-6 h-6 text-[#5089C6]" />
                         </div>
-                        <ChevronRight className="w-5 h-5 text-[var(--app-text-subtle)] group-hover:text-[var(--app-accent)] group-hover:translate-x-0.5 transition-all" />
+                        <ChevronRight className="w-5 h-5 text-[var(--app-text-subtle)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
                       </div>
                       <div>
                         <div className="text-lg font-extrabold text-[var(--app-text)]">
@@ -862,9 +938,9 @@ export const MainHub: React.FC<MainHubProps> = ({
                         if (pgnQuickError) setPgnQuickError(null);
                       }}
                       placeholder="1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5..."
-                      className="w-full rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none p-3 text-xs font-mono text-[var(--app-text)] resize-none"
+                      className="w-full rounded-lg bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] focus:border-[var(--app-accent)] focus:outline-none p-3 text-xs font-mono text-[var(--app-text)] resize-none anim-input"
                     />
-                    {pgnQuickError && <p className="text-xs text-[#E04F4F]">{pgnQuickError}</p>}
+                    {pgnQuickError && <p className="text-xs text-[#E04F4F] anim-soft-pop">{pgnQuickError}</p>}
 
                     <div className="flex flex-col gap-2.5 pt-1">
                       <button
@@ -1236,7 +1312,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                                   setChess960PreviewId(Math.max(0, Math.min(959, parsed)));
                                 }
                               }}
-                              className="w-16 px-2 py-1 rounded-md bg-[var(--app-surface)] border border-[var(--app-border-strong)] text-xs font-mono font-bold text-[var(--app-text)] text-center focus:outline-none focus:border-[var(--app-accent)]"
+                              className="w-16 px-2 py-1 rounded-md bg-[var(--app-surface)] border border-[var(--app-border-strong)] text-xs font-mono font-bold text-[var(--app-text)] text-center focus:outline-none focus:border-[var(--app-accent)] anim-input"
                             />
                           )}
                           <button
@@ -1251,7 +1327,10 @@ export const MainHub: React.FC<MainHubProps> = ({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-8 rounded-md overflow-hidden ring-1 ring-white/10">
+                      <div
+                        key={chess960PreviewId}
+                        className="grid grid-cols-8 rounded-md overflow-hidden ring-1 ring-white/10 anim-panel-fade"
+                      >
                         {chess960PreviewRank.map((piece, idx) => {
                           const isLight = idx % 2 === 1;
                           return (
@@ -1347,10 +1426,38 @@ export const MainHub: React.FC<MainHubProps> = ({
             savedMatches={savedMatches}
             onUpdateProfile={onUpdateProfile}
             onOpenMatchRating={onOpenMatchRating}
+            authUser={authUser}
+            authBusy={authBusy}
+            authError={authError}
+            cloudSyncStatus={cloudSyncStatus}
+            onOpenAuthModal={openAuthModal}
+            onSignInWithGoogle={() => {
+              void onSignInWithGoogle?.();
+            }}
+            onSignOutGoogle={onSignOutGoogle}
           />
         )}
         </main>
       </div>
+
+      <AuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        appIcon={preferences.appIcon}
+        defaultDisplayName={safeDisplayName}
+        authBusy={authBusy}
+        authError={authError}
+        onClearError={() => onClearAuthError?.()}
+        onClose={() => setAuthModalOpen(false)}
+        onSignInWithGoogle={async () => (onSignInWithGoogle ? onSignInWithGoogle() : false)}
+        onSignInWithEmail={async (email, pwd) =>
+          onSignInWithEmail ? onSignInWithEmail(email, pwd) : false
+        }
+        onRegisterWithEmail={async (name, email, pwd) =>
+          onRegisterWithEmail ? onRegisterWithEmail(name, email, pwd) : false
+        }
+        onResetPassword={async (email) => (onResetPassword ? onResetPassword(email) : false)}
+      />
 
       <nav
         aria-label="Mobile navigation"
@@ -1365,7 +1472,7 @@ export const MainHub: React.FC<MainHubProps> = ({
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => handleSelectNavSection(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors cursor-pointer anim-nav-item ${
                 active ? 'text-[var(--app-accent)]' : 'text-[var(--app-text-muted)]'
               }`}
             >

@@ -177,3 +177,49 @@ test('resolveAnimationTokens scales arc lift and tilt smoothly with pieceArcHeig
   assert.equal(highArc.cssVars['--anim-arc-lift'], '-36px');
   assert.equal(highArc.cssVars['--anim-tilt-max'], '13deg');
 });
+
+test('UI animation presets, transition styles, and granular UI channel tokens resolve independently', () => {
+  const customUi = resolveAnimationTokens({
+    ...getAnimationPresetPatch('smooth'),
+    uiAnimationLevel: 'expressive',
+    uiTransitionStyle: 'pop',
+    uiSpeedMultiplier: 1.35,
+    uiStaggerDelayMs: 52,
+    uiMicroLiftPx: 4,
+    uiPageTransition: true,
+    uiStaggerAnimation: true,
+    uiModalAnimation: false,
+    uiHoverMicroMotion: true,
+    uiThemeTransition: false,
+  });
+
+  assert.equal(customUi.cssVars['--anim-mult'], '1.35');
+  assert.equal(customUi.cssVars['--anim-stagger-ms'], '52ms');
+  assert.equal(customUi.cssVars['--anim-lift-px'], '-4px');
+  assert.equal(customUi.cssVars['--anim-press-scale'], '0.985');
+  assert.equal(customUi.dataset.uiAnimationLevel, 'expressive');
+  assert.equal(customUi.dataset.uiTransitionStyle, 'pop');
+  assert.equal(customUi.dataset.uiPageMotion, 'on');
+  assert.equal(customUi.dataset.uiStagger, 'on');
+  assert.equal(customUi.dataset.uiModalMotion, 'off');
+  assert.equal(customUi.dataset.uiMicroMotion, 'on');
+  assert.equal(customUi.dataset.uiThemeMotion, 'off');
+
+  const uiDisabled = resolveAnimationTokens({
+    ...getAnimationPresetPatch('smooth'),
+    uiAnimationLevel: 'off',
+  });
+
+  assert.equal(uiDisabled.cssVars['--anim-mult'], '0');
+  assert.equal(uiDisabled.cssVars['--anim-stagger-ms'], '0ms');
+  assert.equal(uiDisabled.cssVars['--anim-lift-px'], '0px');
+  assert.equal(uiDisabled.cssVars['--anim-press-scale'], '1');
+  assert.equal(uiDisabled.dataset.uiTransitions, 'off');
+  assert.equal(uiDisabled.dataset.uiPageMotion, 'off');
+  assert.equal(uiDisabled.dataset.uiStagger, 'off');
+  assert.equal(uiDisabled.dataset.uiModalMotion, 'off');
+  assert.equal(uiDisabled.dataset.uiMicroMotion, 'off');
+  assert.equal(uiDisabled.dataset.uiThemeMotion, 'off');
+  assert.equal(uiDisabled.dataset.pieceMotion, 'on');
+});
+

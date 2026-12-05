@@ -298,7 +298,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           type="button"
           aria-label={t('close')}
           onClick={onDismiss}
-          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 w-8 h-8 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer anim-interactive"
         >
           <X className="w-4 h-4" />
         </button>
@@ -327,7 +327,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 </div>
               )}
               {summary.white.outcome === 'win' && (
-                <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-[#81B64C] text-[#12160D] flex items-center justify-center shadow">
+                <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-[#81B64C] text-[#12160D] flex items-center justify-center shadow anim-soft-pop">
                   <Crown className="w-3 h-3" />
                 </span>
               )}
@@ -360,7 +360,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 </div>
               )}
               {summary.black.outcome === 'win' && (
-                <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-[#81B64C] text-[#12160D] flex items-center justify-center shadow">
+                <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-[#81B64C] text-[#12160D] flex items-center justify-center shadow anim-soft-pop">
                   <Crown className="w-3 h-3" />
                 </span>
               )}
@@ -495,7 +495,7 @@ export const NewMatchModal: React.FC<NewMatchModalProps> = ({
               key={m.id}
               type="button"
               onClick={() => onChangeSettings({ ...settings, mode: m.id })}
-              className={`py-2 px-1 text-xs font-semibold rounded-md cursor-pointer truncate ${
+              className={`py-2 px-1 text-xs font-semibold rounded-md cursor-pointer truncate transition-colors anim-interactive ${
                 settings.mode === m.id
                   ? 'bg-[var(--app-surface)] text-[var(--app-text)] shadow-sm'
                   : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
@@ -507,7 +507,7 @@ export const NewMatchModal: React.FC<NewMatchModalProps> = ({
         </div>
 
         {settings.mode === 'stockfish' && (
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5 anim-panel-fade">
             {STOCKFISH_LEVELS.map((lvl) => (
               <button
                 key={lvl.id}
@@ -662,7 +662,7 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
             type="button"
             aria-label={t('close')}
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0 anim-interactive"
           >
             <X className="w-4 h-4" />
           </button>
@@ -682,10 +682,14 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
               <span className="text-xs font-semibold text-[var(--app-text)]">{opt.label}</span>
               <span
                 className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                  opt.checked ? 'bg-[var(--app-accent)] justify-end' : 'bg-black/30 justify-start'
+                  opt.checked ? 'bg-[var(--app-accent)]' : 'bg-black/30'
                 }`}
               >
-                <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                <span
+                  className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                    opt.checked ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
               </span>
             </button>
           ))}
@@ -711,7 +715,7 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
                     onUpdatePreferences({ soundPack: pack.id as SoundPackId, muted: false });
                     previewSoundPack(pack.id, preferences.soundVolume);
                   }}
-                  className={`px-2.5 py-2 rounded-lg text-xs font-semibold text-left border transition-colors cursor-pointer truncate ${
+                  className={`px-2.5 py-2 rounded-lg text-xs font-semibold text-left border transition-colors cursor-pointer truncate anim-interactive ${
                     active
                       ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)] border-[var(--app-accent)]'
                       : 'bg-[var(--app-surface-2)] text-[var(--app-text)] border-[var(--app-border)] hover:border-[var(--app-border-strong)]'

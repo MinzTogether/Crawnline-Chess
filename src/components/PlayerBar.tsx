@@ -41,15 +41,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = React.memo(({
           <img
             src={avatarImage}
             alt={name}
-            className="arena-player-avatar w-9 h-9 rounded-md shrink-0 object-cover border border-[var(--app-border-strong)]"
+            className={`arena-player-avatar w-9 h-9 rounded-md shrink-0 object-cover border transition-all duration-200 ${
+              isActiveTurn
+                ? 'border-[var(--app-accent)] ring-2 ring-[var(--app-accent)]/30'
+                : 'border-[var(--app-border-strong)]'
+            }`}
           />
         ) : (
           <div
-            className={`arena-player-avatar w-9 h-9 rounded-md shrink-0 flex items-center justify-center border font-bold text-sm ${
+            className={`arena-player-avatar w-9 h-9 rounded-md shrink-0 flex items-center justify-center border font-bold text-sm transition-all duration-200 ${
               color === 'w'
                 ? 'bg-[#ECEAE4] text-[#181817] border-black/15'
                 : 'bg-[#2A2926] text-[#F1EFEA] border-white/15'
-            }`}
+            } ${isActiveTurn ? 'ring-2 ring-[var(--app-accent)]/40' : ''}`}
             aria-hidden="true"
           >
             {color === 'w' ? '♔' : '♚'}
@@ -66,7 +70,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = React.memo(({
               </span>
             )}
             {isEngineThinking && (
-              <span className="text-xs text-[#E6A832] whitespace-nowrap">· Thinking…</span>
+              <span className="text-xs text-[#E6A832] whitespace-nowrap anim-soft-pop">· Thinking…</span>
             )}
           </div>
 
@@ -101,7 +105,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = React.memo(({
 
       {clockSeconds !== null && (
         <div
-          className={`arena-player-clock px-3.5 py-1.5 rounded-md font-mono font-bold text-lg tabular-nums tracking-tight shrink-0 transition-colors border ${
+          className={`arena-player-clock px-3.5 py-1.5 rounded-md font-mono font-bold text-lg tabular-nums tracking-tight shrink-0 transition-all duration-200 border ${
             isFlagged
               ? 'bg-[#C94A4A] text-white border-[#E06A6A]'
               : isActiveTurn

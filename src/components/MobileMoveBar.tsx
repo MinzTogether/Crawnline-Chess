@@ -45,7 +45,7 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
     <div
       data-testid="mobile-move-bar"
       aria-label="Mobile move history strip"
-      className="arena-mobile-move-bar lg:hidden mb-1.5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] flex items-center h-11 overflow-hidden shadow-xs"
+      className="arena-mobile-move-bar lg:hidden mb-1.5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] flex items-center h-11 overflow-hidden shadow-xs anim-panel-fade"
     >
       <div
         ref={scrollerRef}
@@ -61,7 +61,7 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
               type="button"
               onClick={() => onSelectPly(0)}
               aria-label="Start position"
-              className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
+              className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-colors cursor-pointer anim-interactive ${
                 viewPly === 0
                   ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)] font-bold'
                   : 'text-[var(--app-text-subtle)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-hover)]'
@@ -84,7 +84,7 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
                     ref={isActive ? activeChipRef : null}
                     type="button"
                     onClick={() => onSelectPly(m.ply)}
-                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 min-h-[30px] rounded-md font-mono text-xs transition-colors cursor-pointer ${
+                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 min-h-[30px] rounded-md font-mono text-xs transition-colors cursor-pointer anim-interactive ${
                       isActive
                         ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)] font-extrabold shadow-xs'
                         : 'text-[var(--app-text)] hover:bg-[var(--app-surface-hover)]'
@@ -108,7 +108,7 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
           aria-label="Previous move"
           disabled={viewPly === 0}
           onClick={() => onSelectPly(Math.max(0, viewPly - 1))}
-          className="w-9 h-full flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface-hover)] disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed"
+          className="w-9 h-full flex items-center justify-center text-[var(--app-text)] hover:bg-[var(--app-surface-hover)] disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed anim-interactive"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -117,7 +117,7 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
           aria-label="Next move"
           disabled={viewPly >= moves.length}
           onClick={() => onSelectPly(Math.min(moves.length, viewPly + 1))}
-          className="w-9 h-full flex items-center justify-center border-l border-[var(--app-border)] text-[var(--app-text)] hover:bg-[var(--app-surface-hover)] disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed"
+          className="w-9 h-full flex items-center justify-center border-l border-[var(--app-border)] text-[var(--app-text)] hover:bg-[var(--app-surface-hover)] disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed anim-interactive"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -127,7 +127,7 @@ export const MobileMoveBar: React.FC<MobileMoveBarProps> = React.memo(({
             aria-label="Open full move history"
             title="Full Move History"
             onClick={onJumpToMoveList}
-            className="w-9 h-full flex items-center justify-center border-l border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+            className="w-9 h-full flex items-center justify-center border-l border-[var(--app-border)] text-[var(--app-text-muted)] hover:text-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer anim-interactive"
           >
             <ListOrdered className="w-4 h-4" />
           </button>

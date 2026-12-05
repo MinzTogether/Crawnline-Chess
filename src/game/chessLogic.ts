@@ -150,13 +150,14 @@ export function formatMaterialDifference(
 }
 
 export function isTacticalPieceSacrifice(move: MoveRecord): boolean {
-  if (move.piece === 'p' || move.piece === 'k') return false;
+  const effectivePiece = move.promotion ?? move.piece;
+  if (effectivePiece === 'p' || effectivePiece === 'k') return false;
   const before = getMaterialSummary(move.fenBefore).advantage;
   const after = getMaterialSummary(move.fenAfter).advantage;
   const moverMaterialDelta = move.color === 'w' ? after - before : before - after;
-  if (moverMaterialDelta >= 2) return false;
+  if (!move.promotion && moverMaterialDelta >= 2) return false;
 
-  const sacrificedVal = PIECE_VALUES[move.piece] ?? 0;
+  const sacrificedVal = PIECE_VALUES[effectivePiece] ?? 0;
   const capturedVal = move.captured ? PIECE_VALUES[move.captured] ?? 0 : 0;
   if (sacrificedVal - capturedVal < 2) return false;
 

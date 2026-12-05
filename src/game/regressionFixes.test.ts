@@ -25,6 +25,8 @@ import {
   MAX_OPENING_PLIES,
 } from './openings';
 import { calculateSideAccuracies } from '../engine/uciParser';
+import { APP_CREDITS, isSafeExternalHttpUrl } from '../config/credits';
+import { APP_ICONS } from '../utils/appIconCatalog';
 import {
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
@@ -385,13 +387,42 @@ describe('Regression suite: fixed bugs, optimizations, and dead-code cleanup', (
     assert.equal(getUserMatchAccuracy(loadedMatches[0]), 94.2);
   });
 
-  test('SettingsSection root rows have strictly unique sequential stagger indices and hoisted static catalogs', () => {
+  test('SettingsSection uses Pastel Sketch and unified Frosted Marble icon sets, sequential stagger indices, hoisted catalogs, and pinned credits footer', () => {
+    assert.equal(APP_ICONS.length, 18);
     const src = readSource('src/components/SettingsSection.tsx');
     const staggerMatches = [...src.matchAll(/'--stagger':\s*(\d+)/g)].map((m) => Number(m[1]));
     assert.equal(staggerMatches.length, 8);
     assert.deepEqual(staggerMatches, [0, 1, 2, 3, 4, 5, 6, 7]);
-    assert.ok(src.includes('const WHITE_APP_ICONS ='));
+    assert.ok(src.includes('const CHESSCOM_THEMES ='));
     assert.ok(src.includes('const BOARD_CATEGORY_COUNTS:'));
+    assert.ok(src.includes('data-testid="icon-set-pastel"'));
+    assert.ok(src.includes('data-testid="icon-set-unified"'));
+    assert.equal(src.includes('data-testid="icon-set-white"'), false);
+    assert.equal(src.includes('data-testid="icon-set-black"'), false);
+    assert.equal(src.includes('iconToneFilter'), false);
+    assert.ok(src.includes("from '../config/credits'"));
+    assert.ok(src.includes('data-testid="settings-credits-footer"'));
+    assert.ok(src.includes('mt-auto w-full border-t'));
+    assert.equal(src.includes('sticky bottom-14'), false);
+    assert.equal(src.includes("t('creditsHeading')"), false);
+    assert.ok(src.includes('href={link.url}'));
+    assert.equal(src.match(/link\.url/g)?.length, 1);
+    assert.ok(src.includes("t('creditsOpenButton')"));
+    assert.ok(src.includes('grid-cols-[minmax(0,1fr)_auto]'));
+    assert.equal(src.includes('max-w-[260px]'), false);
+    assert.ok(src.includes('settings-credits-inner'));
+    assert.ok(src.includes('settings-root-shell'));
+  });
+
+  test('APP_CREDITS exposes developer and verified Discord URLs from dedicated credits module', () => {
+    assert.equal(APP_CREDITS.developer, 'Minzy');
+    assert.equal(APP_CREDITS.discordProfileUrl, 'https://discord.com/users/1159365031629176863');
+    assert.equal(APP_CREDITS.discordServerUrl, 'https://discord.gg/vsVQQUH4s');
+    assert.equal(APP_CREDITS.links.length, 2);
+    for (const link of APP_CREDITS.links) {
+      assert.equal(isSafeExternalHttpUrl(link.url), true);
+    }
+    assert.equal(isSafeExternalHttpUrl('javascript:alert(1)'), false);
   });
 
   test('hooks, components, and engine retain all leak, memoization, and dead-code fixes', () => {
@@ -446,4 +477,79 @@ describe('Regression suite: fixed bugs, optimizations, and dead-code cleanup', (
     assert.ok(boardOutcomeIdx !== -1 && earlyTitleReturnIdx !== -1);
     assert.ok(boardOutcomeIdx < earlyTitleReturnIdx);
   });
+
+  test('Brilliant move evaluation icon is always shown in MatchRatingPanel and renders crisp badge glyph', () => {
+    const moveBadgeSrc = readSource('src/components/MoveBadge.tsx');
+    assert.ok(moveBadgeSrc.includes("case 'brilliant':"));
+    assert.ok(moveBadgeSrc.includes('data-testid={`move-badge-${classification}`}'));
+    assert.ok(moveBadgeSrc.includes('#1BADA6'));
+
+    const matchRatingSrc = readSource('src/components/MatchRatingPanel.tsx');
+    assert.ok(matchRatingSrc.includes("'brilliant'"));
+    assert.equal(matchRatingSrc.includes("key === 'brilliant' || key === 'great'"), false);
+    assert.ok(matchRatingSrc.includes('data-testid={`move-quality-row-${key}`}'));
+
+    const chess = new Chess('4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 1 16');
+    const fenBefore = chess.fen();
+    const played = chess.move('Qb8+');
+    assert.ok(played);
+    const sacrificeRecord: MoveRecord = {
+      ply: 31,
+      moveNumber: 16,
+      color: 'w',
+      san: played.san,
+      uci: `${played.from}${played.to}`,
+      from: played.from,
+      to: played.to,
+      piece: played.piece,
+      fenBefore,
+      fenAfter: chess.fen(),
+    };
+    assert.equal(isTacticalPieceSacrifice(sacrificeRecord), true);
+  });
+
+  test('RightPanel hides analysis tabs, advantage graph, and move history during live matches and shows them only in analysis mode', () => {
+    const rightPanelSrc = readSource('src/components/RightPanel.tsx');
+    assert.ok(rightPanelSrc.includes("const isAnalysisMode = mode === 'analysis';"));
+    assert.ok(rightPanelSrc.includes('data-panel-mode={isAnalysisMode ? \'analysis\' : \'match\'}'));
+    assert.ok(rightPanelSrc.includes('data-testid="match-controls-compact"'));
+
+    const compactIdx = rightPanelSrc.indexOf('data-testid="match-controls-compact"');
+    const tablistIdx = rightPanelSrc.indexOf('role="tablist"');
+    const evalGraphIdx = rightPanelSrc.indexOf('<EvalGraph');
+    const moveHistoryIdx = rightPanelSrc.indexOf('data-testid="move-history"');
+    assert.ok(compactIdx !== -1 && tablistIdx > compactIdx);
+    assert.ok(evalGraphIdx > tablistIdx);
+    assert.ok(moveHistoryIdx > tablistIdx);
+
+    const appSrc = readSource('src/App.tsx');
+    assert.ok(appSrc.includes("onJumpToMoveList={activeMode === 'analysis' ? handleJumpToMoveList : undefined}"));
+    assert.ok(appSrc.includes('onRunGameReview={handleRunOrEnterGameReview}'));
+  });
+
+  test('MainHub renders app icon and name at top of aside and pins user avatar and name at bottom of aside without top header bar', () => {
+    const mainHubSrc = readSource('src/components/MainHub.tsx');
+    assert.equal(mainHubSrc.includes('data-testid="hub-topbar"'), false);
+
+    const asideIdx = mainHubSrc.indexOf('data-testid="hub-aside"');
+    const brandIdx = mainHubSrc.indexOf('data-testid="aside-brand-btn"');
+    const navIdx = mainHubSrc.indexOf('aria-label="Primary sections"');
+    const userIdx = mainHubSrc.indexOf('data-testid="aside-user-btn"');
+    const mainIdx = mainHubSrc.indexOf('<main className="hub-main');
+
+    assert.ok(asideIdx !== -1);
+    assert.ok(brandIdx > asideIdx);
+    assert.ok(navIdx > brandIdx);
+    assert.ok(userIdx > navIdx);
+    assert.ok(mainIdx > userIdx);
+    assert.ok(mainHubSrc.includes('fixed top-0 left-0 bottom-0 h-[100dvh] z-30 overflow-hidden overscroll-none'));
+    assert.ok(mainHubSrc.includes('md:ml-[208px] lg:ml-[244px]'));
+
+    const indexCss = readSource('src/index.css');
+    assert.equal(indexCss.includes('overflow-y: auto;'), false);
+    assert.ok(indexCss.includes('overflow: hidden !important;'));
+  });
 });
+
+
+

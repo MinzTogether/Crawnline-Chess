@@ -39,7 +39,6 @@ EVENT_ALIASES = {"pull_request_target": "pull_request"}
 
 EVENT_TITLES = {
     "push": "🚀 Repository Push",
-    "create": "🆕 Branch or Tag Created",
     "delete": "🗑️ Branch or Tag Deleted",
     "pull_request": "🔀 Pull Request Activity",
     "pull_request_review": "📝 Pull Request Review",
@@ -67,7 +66,7 @@ EVENT_TITLES = {
 }
 
 EVENT_COLORS = {
-    "push": BLURPLE, "create": GREEN, "delete": RED, "pull_request": BLURPLE,
+    "push": BLURPLE, "delete": RED, "pull_request": BLURPLE,
     "issues": BLUE, "issue_comment": BLUE, "pull_request_review": BLUE,
     "pull_request_review_comment": BLUE, "branch_protection_rule": PURPLE,
     "release": GOLD, "fork": PURPLE,
@@ -332,11 +331,6 @@ def handle_push(n, event):
     after = event.get("after") or n.env.get("GITHUB_SHA", "")
     n.line("Branch / Tag", f"`{ref_name}` ({ref_kind})")
 
-    if event.get("created"):
-        n.link = safe_url(dig(event, "head_commit", "url"), n.repo_url)
-        n.add("File Changes", "No file list for a newly created reference.")
-        return
-
     if event.get("deleted"):
         n.color, n.link = RED, n.repo_url
         return
@@ -378,15 +372,12 @@ def handle_push(n, event):
     if not any_changes:
         n.add("File Changes", "No file changes detected.")
 
-@handles("create", "delete")
-def handle_create_delete(n, event):
+@handles("delete")
+def handle_delete(n, event):
     ref, kind = event.get("ref"), event.get("ref_type")
     n.add("Reference Type", kind, inline=True)
     n.add("Reference", ref, inline=True)
-    n.color = GREEN if n.event_name == "create" else RED
-    if n.event_name == "create" and ref:
-        quoted = urllib.parse.quote(ref, safe="/")
-        n.link = f"{n.repo_url}/releases/tag/{quoted}" if kind == "tag" else f"{n.repo_url}/tree/{quoted}"
+    n.color = RED
 
 @handles("pull_request")
 def handle_pull_request(n, event):
@@ -643,7 +634,7 @@ def skip_reason(event_name, event, env):
         if event.get("deleted"):
             return "Skipping push deletion: the delete event reports this ref change."
         if event.get("created"):
-            return "Skipping initial ref push: the create event reports this ref change."
+            return "Skipping push that creates a new branch or tag: creation notifications are disabled."
         if event.get("ref") == "refs/heads/main":
             build_result = (env.get("CRAWN_BUILD_RESULT") or "").lower()
             if build_result != "success":

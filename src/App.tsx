@@ -73,6 +73,7 @@ import {
   NewMatchModal,
   PauseModal,
 } from './components/GameModals';
+import { FirestoreErrorBoundary } from './firebase/FirestoreErrorBoundary';
 
 const INITIAL_FEN = new Chess().fen();
 
@@ -98,6 +99,16 @@ export default function App() {
     updatePreferences,
     updateProfile,
     flushPendingPreferencesSave,
+    authUser,
+    authBusy,
+    authError,
+    cloudSyncStatus,
+    signInWithGoogle,
+    signInWithEmail,
+    registerWithEmail,
+    resetPasswordForEmail,
+    clearAuthError,
+    signOutAccount,
   } = usePreferencesController();
 
   const [hubSection, setHubSection] = useState<HubSection>('home');
@@ -1167,6 +1178,27 @@ export default function App() {
     document.getElementById('right-panel-dock')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
+  const handleRunOrEnterGameReview = useCallback(() => {
+    if (moves.length === 0 || isReviewing) return;
+    if (activeMode !== 'analysis') {
+      setGameOverDismissed(true);
+      terminateBot();
+      clearMatchClock();
+      setActiveMode('analysis');
+      setAppState('playing');
+      setShowBestArrow(true);
+    }
+    setRightTab('rating');
+    handleRunGameReview();
+  }, [
+    moves.length,
+    isReviewing,
+    activeMode,
+    terminateBot,
+    clearMatchClock,
+    handleRunGameReview,
+  ]);
+
   const handleFlipBoard = useCallback(() => {
     setOrientation((o) => (o === 'w' ? 'b' : 'w'));
   }, []);
@@ -1237,21 +1269,33 @@ export default function App() {
 
   if (appState === 'title') {
     return (
-      <LanguageProvider lang={preferences.language}>
-        <MainHub
-          section={hubSection}
-          onChangeSection={setHubSection}
-          preferences={preferences}
-          onUpdatePreferences={updatePreferences}
-          profile={profile}
-          onUpdateProfile={updateProfile}
-          savedMatches={savedMatches}
-          matchSettings={matchSettings}
-          onChangeMatchSettings={setMatchSettings}
-          onStartMatch={startMatch}
-          onOpenMatchRating={handleOpenMatchRating}
-        />
-      </LanguageProvider>
+      <FirestoreErrorBoundary>
+        <LanguageProvider lang={preferences.language}>
+          <MainHub
+            section={hubSection}
+            onChangeSection={setHubSection}
+            preferences={preferences}
+            onUpdatePreferences={updatePreferences}
+            profile={profile}
+            onUpdateProfile={updateProfile}
+            savedMatches={savedMatches}
+            matchSettings={matchSettings}
+            onChangeMatchSettings={setMatchSettings}
+            onStartMatch={startMatch}
+            onOpenMatchRating={handleOpenMatchRating}
+            authUser={authUser}
+            authBusy={authBusy}
+            authError={authError}
+            cloudSyncStatus={cloudSyncStatus}
+            onSignInWithGoogle={signInWithGoogle}
+            onSignInWithEmail={signInWithEmail}
+            onRegisterWithEmail={registerWithEmail}
+            onResetPassword={resetPasswordForEmail}
+            onClearAuthError={clearAuthError}
+            onSignOutGoogle={signOutAccount}
+          />
+        </LanguageProvider>
+      </FirestoreErrorBoundary>
     );
   }
 
@@ -1270,7 +1314,8 @@ export default function App() {
   const allowedBoardTurn: Color | 'both' = activeMode === 'stockfish' ? humanColor : 'both';
 
   return (
-    <LanguageProvider lang={preferences.language}>
+    <FirestoreErrorBoundary>
+      <LanguageProvider lang={preferences.language}>
       <div className="arena-shell min-h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] flex flex-col anim-view-enter">
         <div className="arena-topbar w-full max-w-[1320px] mx-auto px-4 sm:px-6 pt-3 pb-1 flex items-center justify-between gap-4 shrink-0">
           <button
@@ -1439,7 +1484,7 @@ export default function App() {
             opening={opening}
             showMoveBadges={showMoveEvaluationBadges}
             onSelectPly={handleSelectPly}
-            onJumpToMoveList={handleJumpToMoveList}
+            onJumpToMoveList={activeMode === 'analysis' ? handleJumpToMoveList : undefined}
           />
 
           <PlayerBar
@@ -1640,7 +1685,7 @@ export default function App() {
           onOfferDraw={handleOfferDraw}
           onResign={handleResign}
           onNewMatch={handleOpenNewMatchModal}
-          onRunGameReview={handleRunGameReview}
+          onRunGameReview={handleRunOrEnterGameReview}
           onCancelGameReview={cancelOngoingReview}
           onPlayEngineMove={handlePlayEngineMove}
           onImportPgnOrFen={handleImportPlain}
@@ -1728,7 +1773,8 @@ export default function App() {
             onCancel={() => setShowNewMatchModal(false)}
           />
         )}
-      </div>
-    </LanguageProvider>
+        </div>
+      </LanguageProvider>
+    </FirestoreErrorBoundary>
   );
 }

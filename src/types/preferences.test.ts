@@ -119,6 +119,27 @@ test('sanitizePreferences validates new animation types, capture effects, arc/im
   assert.equal(valid.impactIntensity, 135);
   assert.equal(valid.moveTrailEffect, false);
   assert.equal(valid.checkmateAnimation, false);
+
+  const uiPrefs = sanitizePreferences({
+    uiAnimationLevel: 'expressive',
+    uiTransitionStyle: 'scale',
+    uiStaggerDelayMs: 999,
+    uiMicroLiftPx: -5,
+    uiPageTransition: false,
+    uiStaggerAnimation: false,
+    uiModalAnimation: false,
+    uiHoverMicroMotion: false,
+    uiThemeTransition: false,
+  });
+  assert.equal(uiPrefs.uiAnimationLevel, 'expressive');
+  assert.equal(uiPrefs.uiTransitionStyle, 'scale');
+  assert.equal(uiPrefs.uiStaggerDelayMs, 90);
+  assert.equal(uiPrefs.uiMicroLiftPx, 0);
+  assert.equal(uiPrefs.uiPageTransition, false);
+  assert.equal(uiPrefs.uiStaggerAnimation, false);
+  assert.equal(uiPrefs.uiModalAnimation, false);
+  assert.equal(uiPrefs.uiHoverMicroMotion, false);
+  assert.equal(uiPrefs.uiThemeTransition, false);
 });
 
 test('sanitizeProfile enforces valid strings, hex color, and data:image avatar URLs', () => {

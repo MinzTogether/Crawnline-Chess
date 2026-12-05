@@ -129,3 +129,47 @@ test('evalToWhiteWinProbability and calculateAverageAccuracy guard NaN, Infinity
   assert.equal(calculateAverageAccuracy([Number.NaN, 150, -20, 80]), 60);
 });
 
+test('classifyMove awards brilliant for equalizing and near-zero-loss tactical sacrifices but not trivial wins or non-sacrifices', () => {
+  const equalizingSac = classifyMove({
+    evalBefore: { type: 'cp', value: -140 },
+    evalAfter: { type: 'cp', value: 0 },
+    mover: 'w',
+    playedUci: 'd1h5',
+    bestUci: 'd1h5',
+    isSacrifice: true,
+  });
+  assert.equal(equalizingSac.classification, 'brilliant');
+  assert.equal(equalizingSac.accuracy, 100);
+
+  const liveTiedSac = classifyMove({
+    evalBefore: { type: 'cp', value: 120 },
+    evalAfter: { type: 'cp', value: 118 },
+    mover: 'w',
+    playedUci: 'b3b8',
+    bestUci: null,
+    isSacrifice: true,
+  });
+  assert.equal(liveTiedSac.classification, 'brilliant');
+
+  const alreadyCrushingSac = classifyMove({
+    evalBefore: { type: 'cp', value: 900 },
+    evalAfter: { type: 'cp', value: 920 },
+    mover: 'w',
+    playedUci: 'd1d8',
+    bestUci: 'd1d8',
+    isSacrifice: true,
+  });
+  assert.equal(alreadyCrushingSac.classification, 'best');
+
+  const losingSac = classifyMove({
+    evalBefore: { type: 'cp', value: -300 },
+    evalAfter: { type: 'cp', value: -290 },
+    mover: 'w',
+    playedUci: 'f3e5',
+    bestUci: 'f3e5',
+    isSacrifice: true,
+  });
+  assert.equal(losingSac.classification, 'best');
+});
+
+

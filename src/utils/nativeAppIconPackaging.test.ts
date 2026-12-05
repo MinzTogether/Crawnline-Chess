@@ -75,7 +75,7 @@ test('shared native icon manifest stays strictly 1-to-1 synchronized with APP_IC
   }>;
 
   assert.equal(manifest.length, APP_ICONS.length);
-  assert.equal(manifest.length, 12);
+  assert.equal(manifest.length, 18);
 
   const seenAliases = new Set<string>();
   const seenResources = new Set<string>();
@@ -112,7 +112,7 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
       appId: 'com.minztogether.crownlinechess',
     });
 
-    assert.equal(result.iconCount, 12);
+    assert.equal(result.iconCount, 18);
 
     for (const entry of manifestMod.APP_ICON_MANIFEST) {
       const artPath = path.join(appMainDir, 'res', 'drawable-nodpi', `${entry.androidResourceName}_art.png`);
@@ -130,6 +130,12 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
     );
     assert.match(defaultAdaptive, /@drawable\/ic_launcher_white_king_art/);
 
+    const pastelAdaptive = fs.readFileSync(
+      path.join(appMainDir, 'res', 'mipmap-anydpi-v26', 'ic_launcher_pastel_knight.xml'),
+      'utf8'
+    );
+    assert.match(pastelAdaptive, /@color\/crownline_icon_bg_pastel/);
+
     const manifestXml = fs.readFileSync(path.join(appMainDir, 'AndroidManifest.xml'), 'utf8');
     const mainActivityMatch = manifestXml.match(/<activity\b[^>]*android:name="\.MainActivity"[^>]*>([\s\S]*?)<\/activity>/);
     assert.ok(mainActivityMatch, 'MainActivity should remain declared');
@@ -139,16 +145,16 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
     );
 
     const aliasMatches = [...manifestXml.matchAll(/<activity-alias\b[\s\S]*?<\/activity-alias>/g)];
-    assert.equal(aliasMatches.length, 12);
+    assert.equal(aliasMatches.length, 18);
 
     const enabledAliases = aliasMatches.filter((m) => m[0].includes('android:enabled="true"'));
     const disabledAliases = aliasMatches.filter((m) => m[0].includes('android:enabled="false"'));
     assert.equal(enabledAliases.length, 1);
-    assert.equal(disabledAliases.length, 11);
+    assert.equal(disabledAliases.length, 17);
     assert.ok(enabledAliases[0][0].includes('android:name=".MainActivityWhiteKing"'));
 
     const reTransformed = androidMod.transformAndroidManifest(manifestXml);
-    assert.equal([...reTransformed.matchAll(/<activity-alias\b/g)].length, 12);
+    assert.equal([...reTransformed.matchAll(/<activity-alias\b/g)].length, 18);
 
     const javaDir = path.join(appMainDir, 'java', 'com', 'minztogether', 'crownlinechess');
     const managerJava = fs.readFileSync(path.join(javaDir, 'AppIconManager.java'), 'utf8');
@@ -185,7 +191,7 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
       owner: 'Crownline',
     });
 
-    assert.equal(result.iconCount, 12);
+    assert.equal(result.iconCount, 18);
 
     const pkg = JSON.parse(fs.readFileSync(path.join(shellDir, 'package.json'), 'utf8'));
     assert.ok(pkg.build.files.includes('preload.cjs'));

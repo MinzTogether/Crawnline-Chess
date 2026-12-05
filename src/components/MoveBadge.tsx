@@ -73,11 +73,21 @@ function renderChessComGlyph(classification: MoveClassification, color: string) 
   switch (classification) {
     case 'brilliant':
       return (
-        <g fill={color}>
-          <path d="M6.4 4.8h3.4l-.65 9.1H7.05L6.4 4.8z" />
-          <circle cx="8.1" cy="17.1" r="1.75" />
-          <path d="M14.2 4.8h3.4l-.65 9.1h-2.1L14.2 4.8z" />
-          <circle cx="15.9" cy="17.1" r="1.75" />
+        <g>
+          <path
+            d="M5.4 7.4a8.6 8.6 0 0 1 13.2 0"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeOpacity="0.28"
+            strokeWidth="1.25"
+            strokeLinecap="round"
+          />
+          <g fill={color}>
+            <path d="M6.45 5.1c0-.38.3-.68.68-.68h2.04c.39 0 .7.33.67.72l-.62 8.45a.65.65 0 0 1-.65.6H7.73a.65.65 0 0 1-.65-.6l-.63-8.49z" />
+            <circle cx="8.15" cy="17.2" r="1.75" />
+            <path d="M14.15 5.1c0-.38.3-.68.68-.68h2.04c.39 0 .7.33.67.72l-.62 8.45a.65.65 0 0 1-.65.6h-.84a.65.65 0 0 1-.65-.6l-.63-8.49z" />
+            <circle cx="15.85" cy="17.2" r="1.75" />
+          </g>
         </g>
       );
 
@@ -194,6 +204,7 @@ export const MoveBadge: React.FC<MoveBadgeProps> = React.memo(({
   const meta = CLASSIFICATION_META[classification];
   const localizedLabel = getClassificationLabel(classification);
   const isBoard = variant === 'board';
+  const isBrilliant = classification === 'brilliant';
 
   return (
     <span
@@ -204,7 +215,9 @@ export const MoveBadge: React.FC<MoveBadgeProps> = React.memo(({
       style={
         isBoard
           ? {
-              filter: 'drop-shadow(0 2px 2.5px rgba(0,0,0,0.45))',
+              filter: isBrilliant
+                ? 'drop-shadow(0 2px 2.5px rgba(0,0,0,0.45)) drop-shadow(0 0 6px rgba(27,173,166,0.7))'
+                : 'drop-shadow(0 2px 2.5px rgba(0,0,0,0.45))',
             }
           : undefined
       }
