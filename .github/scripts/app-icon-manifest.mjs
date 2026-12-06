@@ -85,48 +85,6 @@ export const APP_ICON_MANIFEST = Object.freeze([
     androidAlias: '.MainActivityBlackPawn',
     androidResourceName: 'ic_launcher_black_pawn',
   }),
-  Object.freeze({
-    id: 'pastel-king',
-    tone: 'pastel',
-    imagePath: 'app-icons/pastel-king.png',
-    androidAlias: '.MainActivityPastelKing',
-    androidResourceName: 'ic_launcher_pastel_king',
-  }),
-  Object.freeze({
-    id: 'pastel-queen',
-    tone: 'pastel',
-    imagePath: 'app-icons/pastel-queen.png',
-    androidAlias: '.MainActivityPastelQueen',
-    androidResourceName: 'ic_launcher_pastel_queen',
-  }),
-  Object.freeze({
-    id: 'pastel-rook',
-    tone: 'pastel',
-    imagePath: 'app-icons/pastel-rook.png',
-    androidAlias: '.MainActivityPastelRook',
-    androidResourceName: 'ic_launcher_pastel_rook',
-  }),
-  Object.freeze({
-    id: 'pastel-bishop',
-    tone: 'pastel',
-    imagePath: 'app-icons/pastel-bishop.png',
-    androidAlias: '.MainActivityPastelBishop',
-    androidResourceName: 'ic_launcher_pastel_bishop',
-  }),
-  Object.freeze({
-    id: 'pastel-knight',
-    tone: 'pastel',
-    imagePath: 'app-icons/pastel-knight.png',
-    androidAlias: '.MainActivityPastelKnight',
-    androidResourceName: 'ic_launcher_pastel_knight',
-  }),
-  Object.freeze({
-    id: 'pastel-pawn',
-    tone: 'pastel',
-    imagePath: 'app-icons/pastel-pawn.png',
-    androidAlias: '.MainActivityPastelPawn',
-    androidResourceName: 'ic_launcher_pastel_pawn',
-  }),
 ]);
 
 export const APP_ICON_MANIFEST_BY_ID = Object.freeze(

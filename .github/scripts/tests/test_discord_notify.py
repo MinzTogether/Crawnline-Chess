@@ -193,7 +193,7 @@ class PayloadTests(unittest.TestCase):
         event = {"workflow_run": {"name": "Build & Release", "conclusion": "success"}}
         self.assertIsNotNone(notifier.skip_reason("workflow_run", event, self.env))
 
-    def test_created_push_is_suppressed(self):
+    def test_created_push_is_suppressed_to_avoid_duplicate_ref_notice(self):
         event = {"created": True, "ref": "refs/heads/feature"}
         self.assertIsNotNone(notifier.skip_reason("push", event, self.env))
 

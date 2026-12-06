@@ -24,12 +24,7 @@ function resolveConfined(baseDir, relativePath) {
 }
 
 function buildAdaptiveIconXml(tone, artDrawableName) {
-  const bgColor =
-    tone === 'black'
-      ? 'crownline_icon_bg_black'
-      : tone === 'pastel'
-        ? 'crownline_icon_bg_pastel'
-        : 'crownline_icon_bg_white';
+  const bgColor = tone === 'black' ? 'crownline_icon_bg_black' : 'crownline_icon_bg_white';
   return [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
@@ -46,7 +41,6 @@ function buildIconColorsXml() {
     '<resources>',
     '    <color name="crownline_icon_bg_white">#D8DCE6</color>',
     '    <color name="crownline_icon_bg_black">#2A2F3B</color>',
-    '    <color name="crownline_icon_bg_pastel">#9FB0EE</color>',
     '</resources>',
     '',
   ].join('\n');
