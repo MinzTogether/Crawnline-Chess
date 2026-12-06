@@ -12,14 +12,16 @@ permissions:
   contents: read
 
 env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
   APP_NAME: Crownline Chess
   APP_SLUG: Crownline-Chess
   APP_ID: com.minztogether.crownlinechess
-  NODE_VERSION: '22'
+  NODE_VERSION: '24'
+  BUN_VERSION: '1.2.5'
   JAVA_VERSION: '21'
-  CAPACITOR_VERSION: '^8'
-  ELECTRON_VERSION: '^45'
-  ELECTRON_BUILDER_VERSION: '^26'
+  CAPACITOR_VERSION: '8.0.0'
+  ELECTRON_VERSION: '35.0.0'
+  ELECTRON_BUILDER_VERSION: '26.0.12'
 
 jobs:
   prepare-app:
@@ -54,35 +56,63 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: ${{ env.BUN_VERSION }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint
         run: bun run lint
 
-      - name: Unit tests
-        run: npx tsx --test "src/**/*.test.ts"
+      - name: Unit & integration tests
+        run: bun run test
 
       - name: Build embedded app assets
         run: bun run build
 
-      - name: Verify app assets
+      - name: Write traceable build metadata
         run: |
           set -euo pipefail
           test -s dist/index.html || {
             echo "::error::Không tìm thấy dist/index.html sau khi build ứng dụng."
             exit 1
           }
-          echo "App assets are ready for Android and Windows packaging."
+          cat > dist/build-metadata.json <<EOF
+          {
+            "appName": "${APP_NAME}",
+            "appSlug": "${APP_SLUG}",
+            "appId": "${APP_ID}",
+            "version": "${{ steps.meta.outputs.version }}",
+            "commitSha": "${GITHUB_SHA}",
+            "refName": "${GITHUB_REF_NAME}",
+            "runId": "${GITHUB_RUN_ID}",
+            "runNumber": "${GITHUB_RUN_NUMBER}",
+            "nodeVersion": "${NODE_VERSION}",
+            "bunVersion": "${BUN_VERSION}",
+            "capacitorVersion": "${CAPACITOR_VERSION}",
+            "electronVersion": "${ELECTRON_VERSION}",
+            "electronBuilderVersion": "${ELECTRON_BUILDER_VERSION}"
+          }
+          EOF
+          echo "App assets and build-metadata.json are ready for Android and Windows packaging."
 
-      - name: Upload app assets for packaging only
+      - name: Upload app assets for packaging
         uses: actions/upload-artifact@v4
         with:
           name: app-assets
           path: dist/
-          retention-days: 1
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload build metadata manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-metadata
+          path: dist/build-metadata.json
+          retention-days: 90
           if-no-files-found: error
 
   android:
@@ -124,7 +154,7 @@ jobs:
           cp -r dist android-shell/dist
           cd android-shell
           npm init -y > /dev/null
-          npm install "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
+          npm install --save-exact "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
           cat > capacitor.config.json <<EOF
           {
             "appId": "${APP_ID}",
@@ -198,6 +228,7 @@ jobs:
         with:
           name: release-android
           path: out/*.apk
+          retention-days: 30
           if-no-files-found: error
 
   windows:
@@ -225,7 +256,7 @@ jobs:
           name: app-assets
           path: dist
 
-      - name: Create Electron shell
+      - name: Create Electron shell with pinned dependencies & lockfile
         run: |
           set -euo pipefail
           node "$GITHUB_WORKSPACE/.github/scripts/configure-windows-shell.mjs" \
@@ -235,11 +266,15 @@ jobs:
             --app-name "${APP_NAME}" \
             --app-id "${APP_ID}" \
             --version "${VERSION}" \
-            --owner "${OWNER}"
+            --owner "${OWNER}" \
+            --electron-version "${ELECTRON_VERSION}" \
+            --electron-builder-version "${ELECTRON_BUILDER_VERSION}"
+          test -s "$GITHUB_WORKSPACE/shell/package-lock.json"
+          test -s "$GITHUB_WORKSPACE/shell/build-metadata.json"
 
-      - name: Install Electron + electron-builder
+      - name: Install pinned Electron + electron-builder from lockfile
         working-directory: shell
-        run: npm install --save-dev "electron@${ELECTRON_VERSION}" "electron-builder@${ELECTRON_BUILDER_VERSION}"
+        run: npm install --package-lock=true --save-exact "electron@${ELECTRON_VERSION}" "electron-builder@${ELECTRON_BUILDER_VERSION}"
 
       - name: Build installer + portable
         working-directory: shell
@@ -270,6 +305,17 @@ jobs:
         with:
           name: release-windows
           path: out/*.exe
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Windows Electron lockfile & build metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-shell-metadata
+          path: |
+            shell/package-lock.json
+            shell/build-metadata.json
+          retention-days: 90
           if-no-files-found: error
 
   release:
@@ -289,6 +335,11 @@ jobs:
         with:
           pattern: release-*
           merge-multiple: true
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-metadata
           path: release
 
       - name: Create or update release

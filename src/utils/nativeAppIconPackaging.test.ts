@@ -197,6 +197,21 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
     assert.ok(pkg.build.files.includes('preload.cjs'));
     assert.ok(pkg.build.files.includes('icon-manager.cjs'));
     assert.equal(pkg.build.win.icon, 'dist/app-icons/white-king.png');
+    assert.equal(pkg.devDependencies.electron, '35.0.0');
+    assert.equal(pkg.devDependencies['electron-builder'], '26.0.12');
+
+    const pkgLock = JSON.parse(fs.readFileSync(path.join(shellDir, 'package-lock.json'), 'utf8'));
+    assert.equal(pkgLock.lockfileVersion, 3);
+    assert.equal(pkgLock.packages[''].devDependencies.electron, '35.0.0');
+    assert.equal(pkgLock.packages[''].devDependencies['electron-builder'], '26.0.12');
+    assert.equal(pkgLock.packages['node_modules/electron'].version, '35.0.0');
+    assert.equal(pkgLock.packages['node_modules/electron-builder'].version, '26.0.12');
+
+    const buildMeta = JSON.parse(fs.readFileSync(path.join(shellDir, 'build-metadata.json'), 'utf8'));
+    assert.equal(buildMeta.version, '1.2.3');
+    assert.equal(buildMeta.electronVersion, '35.0.0');
+    assert.equal(buildMeta.electronBuilderVersion, '26.0.12');
+    assert.equal(buildMeta.iconCount, 18);
 
     const mainCjs = fs.readFileSync(path.join(shellDir, 'main.cjs'), 'utf8');
     assert.match(mainCjs, /contextIsolation:\s*true/);
@@ -240,4 +255,41 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('CI workflows and package.json enforce pinned versions, Node 24 actions runtime, unified scripts, and build metadata retention', () => {
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkgJson.scripts.typecheck, 'tsc --noEmit');
+  assert.ok(pkgJson.scripts.lint.includes('eslint'));
+  assert.equal(pkgJson.scripts.test, 'tsx --test "src/**/*.test.ts"');
+  assert.equal(pkgJson.scripts.build, 'vite build');
+
+  const buildReleaseYml = fs.readFileSync(
+    path.join(REPO_ROOT, '.github/workflows/build-release.yml'),
+    'utf8'
+  );
+  const discordYml = fs.readFileSync(
+    path.join(REPO_ROOT, '.github/workflows/discord.yml'),
+    'utf8'
+  );
+
+  assert.equal(buildReleaseYml.includes('bun-version: latest'), false);
+  assert.equal(discordYml.includes('bun-version: latest'), false);
+  assert.match(buildReleaseYml, /BUN_VERSION:\s*'1\.2\.5'/);
+  assert.match(discordYml, /BUN_VERSION:\s*'1\.2\.5'/);
+  assert.match(buildReleaseYml, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*'true'/);
+  assert.match(discordYml, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*'true'/);
+  assert.match(buildReleaseYml, /CAPACITOR_VERSION:\s*'8\.0\.0'/);
+  assert.match(buildReleaseYml, /ELECTRON_VERSION:\s*'35\.0\.0'/);
+  assert.match(buildReleaseYml, /ELECTRON_BUILDER_VERSION:\s*'26\.0\.12'/);
+  assert.match(buildReleaseYml, /bun run typecheck/);
+  assert.match(buildReleaseYml, /bun run lint/);
+  assert.match(buildReleaseYml, /bun run test/);
+  assert.match(buildReleaseYml, /bun run build/);
+  assert.match(discordYml, /bun run typecheck/);
+  assert.match(discordYml, /bun run lint/);
+  assert.match(discordYml, /bun run test/);
+  assert.match(discordYml, /bun run build/);
+  assert.match(buildReleaseYml, /build-metadata\.json/);
+  assert.match(buildReleaseYml, /package-lock\.json/);
 });

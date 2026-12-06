@@ -1,549 +1,753 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { describe, test } from 'node:test';
+import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EmulatorTimestamp,
+  FirestoreRulesEmulator,
+  type EmulatorAuthContext,
+} from './rulesEmulator';
+import {
+  APP_THEMES,
+  clearGuestPartition,
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
-  type SavedMatch,
+  getGuestMigrationDecision,
+  getPartitionedStorageKey,
+  inspectGuestPartition,
+  loadPreferences,
+  loadProfile,
+  loadSavedMatches,
+  MATCHES_STORAGE_KEY,
+  PIECE_STYLES,
+  PREFERENCES_STORAGE_KEY,
+  PROFILE_STORAGE_KEY,
+  saveMatches,
+  savePreferences,
+  saveProfile,
+  setGuestMigrationDecision,
+  SOUND_PACKS,
+  type StorageLike,
 } from '../types/preferences';
-import {
-  buildSavedMatchPayload,
-  buildUserAccountPayload,
-  mergeGoogleIdentityIntoProfile,
-  parseSavedMatchDocs,
-  parseUserAccountDoc,
-  SAVED_MATCH_KEYS,
-  USER_ACCOUNT_KEYS,
-  VALID_HEX_COLOR_REGEX,
-  VALID_ID_REGEX,
-} from './userSync';
+import { BOARD_THEMES } from '../types/chess';
+import { APP_ICONS } from '../utils/appIconCatalog';
 
-interface SimulatedAuth {
-  uid: string;
+const NOW = new EmulatorTimestamp(1_735_000_000, 0);
+const OTHER_TIME = new EmulatorTimestamp(1_735_000_999, 0);
+
+const VERIFIED_USER_1: EmulatorAuthContext = {
+  uid: 'user_1',
   token: {
-    email_verified: boolean;
+    email: 'user1@example.com',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  },
+};
+
+const UNVERIFIED_USER_1: EmulatorAuthContext = {
+  uid: 'user_1',
+  token: {
+    email: 'user1@example.com',
+    email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  },
+};
+
+const ANONYMOUS_USER_1: EmulatorAuthContext = {
+  uid: 'user_1',
+  token: {
+    email: null,
+    email_verified: false,
+    firebase: { sign_in_provider: 'anonymous' },
+  },
+};
+
+const VERIFIED_USER_2: EmulatorAuthContext = {
+  uid: 'user_2',
+  token: {
+    email: 'user2@example.com',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  },
+};
+
+function makeValidUserAccountPayload(
+  uid = 'user_1',
+  createdAt = NOW,
+  updatedAt = NOW
+): Record<string, unknown> {
+  return {
+    uid,
+    displayName: 'Grandmaster Challenger',
+    title: 'Club Player',
+    avatarColor: '#81B64C',
+    avatarImage: '',
+    bio: 'Studying Sicilian Najdorf lines with Stockfish.',
+    appTheme: 'dark-slate',
+    appIcon: 'white-king',
+    boardTheme: 'tournament',
+    pieceStyle: 'classic',
+    language: 'en',
+    animationLevel: 'smooth',
+    pieceAnimationType: 'arc',
+    captureEffect: 'ring',
+    pieceSpeedMs: 185,
+    uiSpeedMultiplier: 1.0,
+    pieceArcHeight: 100,
+    impactIntensity: 100,
+    animationEasing: 'smooth',
+    pieceLiftEffect: true,
+    pieceMoveAnimation: true,
+    moveTrailEffect: true,
+    landingRippleEffect: true,
+    castleRookAnimation: true,
+    promotionEffect: true,
+    checkmateAnimation: true,
+    badgePopAnimation: true,
+    boardHighlightsAnimation: true,
+    evalBarAnimation: true,
+    uiTransitions: true,
+    showCoordinates: true,
+    showLegalMoves: true,
+    showEvalBar: true,
+    showMaterialDifference: true,
+    muted: false,
+    soundPack: 'classic-wood',
+    soundVolume: 80,
+    soundMoveCapture: true,
+    soundCheckAlerts: true,
+    soundMatchEvents: true,
+    soundClockAlerts: true,
+    soundUiCues: true,
+    analysisDepth: 16,
+    multiPv: 3,
+    createdAt,
+    updatedAt,
   };
 }
 
-interface SimulatedRequest {
-  auth: SimulatedAuth | null;
-  time: number;
-  resource?: {
-    data: Record<string, unknown>;
-  };
-}
-
-function isValidIdRule(id: unknown): boolean {
-  return typeof id === 'string' && id.length >= 1 && id.length <= 128 && VALID_ID_REGEX.test(id);
-}
-
-function isOwnerRule(auth: SimulatedAuth | null, userId: string): boolean {
-  return auth !== null && auth.token.email_verified === true && auth.uid === userId;
-}
-
-function isValidUserAccountRule(
-  data: Record<string, unknown>,
-  auth: SimulatedAuth | null,
-  userId: string
-): boolean {
-  if (!auth) return false;
-  const keys = Object.keys(data);
-  const expectedSet = new Set<string>(USER_ACCOUNT_KEYS);
-  if (keys.length !== expectedSet.size) return false;
-  for (const k of keys) {
-    if (!expectedSet.has(k)) return false;
-  }
-
-  return (
-    typeof data.uid === 'string' &&
-    data.uid.length >= 1 &&
-    data.uid.length <= 128 &&
-    data.uid === auth.uid &&
-    data.uid === userId &&
-    typeof data.displayName === 'string' &&
-    data.displayName.length >= 1 &&
-    data.displayName.length <= 40 &&
-    typeof data.title === 'string' &&
-    data.title.length >= 1 &&
-    data.title.length <= 32 &&
-    typeof data.avatarColor === 'string' &&
-    data.avatarColor.length === 7 &&
-    VALID_HEX_COLOR_REGEX.test(data.avatarColor) &&
-    typeof data.avatarImage === 'string' &&
-    data.avatarImage.length <= 512000 &&
-    typeof data.bio === 'string' &&
-    data.bio.length <= 240 &&
-    typeof data.appTheme === 'string' &&
-    data.appTheme.length >= 1 &&
-    data.appTheme.length <= 40 &&
-    typeof data.appIcon === 'string' &&
-    data.appIcon.length >= 1 &&
-    data.appIcon.length <= 40 &&
-    typeof data.boardTheme === 'string' &&
-    data.boardTheme.length >= 1 &&
-    data.boardTheme.length <= 40 &&
-    typeof data.pieceStyle === 'string' &&
-    data.pieceStyle.length >= 1 &&
-    data.pieceStyle.length <= 40 &&
-    typeof data.language === 'string' &&
-    ['en', 'vi', 'zh-TW', 'ja'].includes(data.language) &&
-    typeof data.animationLevel === 'string' &&
-    ['off', 'subtle', 'smooth', 'expressive'].includes(data.animationLevel) &&
-    typeof data.pieceAnimationType === 'string' &&
-    ['glide', 'arc', 'snap', 'slam', 'hop', 'warp'].includes(data.pieceAnimationType) &&
-    typeof data.captureEffect === 'string' &&
-    ['ring', 'shatter', 'knockback', 'vaporize', 'none'].includes(data.captureEffect) &&
-    typeof data.pieceSpeedMs === 'number' &&
-    Number.isInteger(data.pieceSpeedMs) &&
-    data.pieceSpeedMs >= 60 &&
-    data.pieceSpeedMs <= 600 &&
-    typeof data.uiSpeedMultiplier === 'number' &&
-    data.uiSpeedMultiplier >= 0 &&
-    data.uiSpeedMultiplier <= 3 &&
-    typeof data.pieceArcHeight === 'number' &&
-    Number.isInteger(data.pieceArcHeight) &&
-    data.pieceArcHeight >= 0 &&
-    data.pieceArcHeight <= 200 &&
-    typeof data.impactIntensity === 'number' &&
-    Number.isInteger(data.impactIntensity) &&
-    data.impactIntensity >= 0 &&
-    data.impactIntensity <= 200 &&
-    typeof data.animationEasing === 'string' &&
-    data.animationEasing.length >= 1 &&
-    data.animationEasing.length <= 32 &&
-    typeof data.pieceLiftEffect === 'boolean' &&
-    typeof data.pieceMoveAnimation === 'boolean' &&
-    typeof data.moveTrailEffect === 'boolean' &&
-    typeof data.landingRippleEffect === 'boolean' &&
-    typeof data.castleRookAnimation === 'boolean' &&
-    typeof data.promotionEffect === 'boolean' &&
-    typeof data.checkmateAnimation === 'boolean' &&
-    typeof data.badgePopAnimation === 'boolean' &&
-    typeof data.boardHighlightsAnimation === 'boolean' &&
-    typeof data.evalBarAnimation === 'boolean' &&
-    typeof data.uiTransitions === 'boolean' &&
-    typeof data.showCoordinates === 'boolean' &&
-    typeof data.showLegalMoves === 'boolean' &&
-    typeof data.showEvalBar === 'boolean' &&
-    typeof data.showMaterialDifference === 'boolean' &&
-    typeof data.muted === 'boolean' &&
-    typeof data.soundPack === 'string' &&
-    data.soundPack.length >= 1 &&
-    data.soundPack.length <= 32 &&
-    typeof data.soundVolume === 'number' &&
-    Number.isInteger(data.soundVolume) &&
-    data.soundVolume >= 0 &&
-    data.soundVolume <= 100 &&
-    typeof data.soundMoveCapture === 'boolean' &&
-    typeof data.soundCheckAlerts === 'boolean' &&
-    typeof data.soundMatchEvents === 'boolean' &&
-    typeof data.soundClockAlerts === 'boolean' &&
-    typeof data.soundUiCues === 'boolean' &&
-    typeof data.analysisDepth === 'number' &&
-    Number.isInteger(data.analysisDepth) &&
-    data.analysisDepth >= 8 &&
-    data.analysisDepth <= 22 &&
-    typeof data.multiPv === 'number' &&
-    Number.isInteger(data.multiPv) &&
-    data.multiPv >= 1 &&
-    data.multiPv <= 3 &&
-    typeof data.createdAt === 'number' &&
-    typeof data.updatedAt === 'number'
-  );
-}
-
-function isValidSavedMatchRecordRule(
-  data: Record<string, unknown>,
-  auth: SimulatedAuth | null,
-  userId: string,
-  matchId: string
-): boolean {
-  if (!auth) return false;
-  const keys = Object.keys(data);
-  const expectedSet = new Set<string>(SAVED_MATCH_KEYS);
-  if (keys.length !== expectedSet.size) return false;
-  for (const k of keys) {
-    if (!expectedSet.has(k)) return false;
-  }
-
-  return (
-    typeof data.uid === 'string' &&
-    data.uid.length >= 1 &&
-    data.uid.length <= 128 &&
-    data.uid === auth.uid &&
-    data.uid === userId &&
-    typeof data.id === 'string' &&
-    data.id.length >= 1 &&
-    data.id.length <= 80 &&
-    VALID_ID_REGEX.test(data.id) &&
-    data.id === matchId &&
-    typeof data.date === 'string' &&
-    data.date.length >= 1 &&
-    data.date.length <= 40 &&
-    typeof data.whiteName === 'string' &&
-    data.whiteName.length >= 1 &&
-    data.whiteName.length <= 60 &&
-    typeof data.blackName === 'string' &&
-    data.blackName.length >= 1 &&
-    data.blackName.length <= 60 &&
-    typeof data.result === 'string' &&
-    ['1-0', '0-1', '1/2-1/2', '*'].includes(data.result) &&
-    typeof data.reason === 'string' &&
-    data.reason.length <= 80 &&
-    typeof data.openingName === 'string' &&
-    data.openingName.length >= 1 &&
-    data.openingName.length <= 120 &&
-    typeof data.movesCount === 'number' &&
-    Number.isInteger(data.movesCount) &&
-    data.movesCount >= 0 &&
-    data.movesCount <= 500 &&
-    typeof data.pgn === 'string' &&
-    data.pgn.length >= 1 &&
-    data.pgn.length <= 20000 &&
-    typeof data.whiteAccuracy === 'number' &&
-    data.whiteAccuracy >= -1 &&
-    data.whiteAccuracy <= 100 &&
-    typeof data.blackAccuracy === 'number' &&
-    data.blackAccuracy >= -1 &&
-    data.blackAccuracy <= 100 &&
-    typeof data.whiteGameElo === 'number' &&
-    Number.isInteger(data.whiteGameElo) &&
-    data.whiteGameElo >= -1 &&
-    data.whiteGameElo <= 2900 &&
-    typeof data.blackGameElo === 'number' &&
-    Number.isInteger(data.blackGameElo) &&
-    data.blackGameElo >= -1 &&
-    data.blackGameElo <= 2900 &&
-    typeof data.userSide === 'string' &&
-    ['w', 'b', 'both'].includes(data.userSide) &&
-    typeof data.sortOrder === 'number' &&
-    Number.isInteger(data.sortOrder) &&
-    data.sortOrder >= 0 &&
-    typeof data.createdAt === 'number' &&
-    typeof data.updatedAt === 'number'
-  );
-}
-
-function evaluateUserGet(req: SimulatedRequest, userId: string): boolean {
-  return isOwnerRule(req.auth, userId) && isValidIdRule(userId);
-}
-
-function evaluateUserCreate(req: SimulatedRequest, userId: string): boolean {
-  if (!req.resource) return false;
-  const incoming = req.resource.data;
-  return (
-    isOwnerRule(req.auth, userId) &&
-    isValidIdRule(userId) &&
-    isValidUserAccountRule(incoming, req.auth, userId) &&
-    incoming.createdAt === req.time &&
-    incoming.updatedAt === req.time
-  );
-}
-
-function evaluateUserUpdate(
-  req: SimulatedRequest,
-  userId: string,
-  existing: Record<string, unknown>
-): boolean {
-  if (!req.resource) return false;
-  const incoming = req.resource.data;
-  return (
-    isOwnerRule(req.auth, userId) &&
-    isValidIdRule(userId) &&
-    isValidUserAccountRule(incoming, req.auth, userId) &&
-    incoming.uid === existing.uid &&
-    incoming.createdAt === existing.createdAt &&
-    incoming.updatedAt === req.time
-  );
-}
-
-function evaluateMatchCreate(
-  req: SimulatedRequest,
-  userId: string,
-  matchId: string,
-  parentUserDoc: Record<string, unknown> | null
-): boolean {
-  if (!req.resource || !req.auth) return false;
-  const incoming = req.resource.data;
-  const parentValid = parentUserDoc !== null && parentUserDoc.uid === req.auth.uid;
-  return (
-    isOwnerRule(req.auth, userId) &&
-    isValidIdRule(userId) &&
-    isValidIdRule(matchId) &&
-    isValidSavedMatchRecordRule(incoming, req.auth, userId, matchId) &&
-    incoming.createdAt === req.time &&
-    incoming.updatedAt === req.time &&
-    parentValid
-  );
-}
-
-function evaluateMatchList(
-  req: SimulatedRequest,
-  userId: string,
-  existingMatchDoc: Record<string, unknown>
-): boolean {
-  if (!req.auth) return false;
-  return isOwnerRule(req.auth, userId) && existingMatchDoc.uid === req.auth.uid;
-}
-
-describe('Firestore Security Rules & Payload Sync Suite', () => {
-  const SERVER_TIME = 1765000000000;
-  const USER_1_AUTH: SimulatedAuth = { uid: 'user_1', token: { email_verified: true } };
-  const USER_2_AUTH: SimulatedAuth = { uid: 'user_2', token: { email_verified: true } };
-
-  const validUserDoc = buildUserAccountPayload(
-    'user_1',
-    DEFAULT_PROFILE,
-    DEFAULT_PREFERENCES,
-    SERVER_TIME,
-    SERVER_TIME
-  ) as unknown as Record<string, unknown>;
-
-  const sampleMatch: SavedMatch = {
-    id: 'match-1',
-    date: 'Today',
-    whiteName: 'Minzy',
-    blackName: 'Stockfish 1600',
+function makeValidSavedMatchPayload(
+  uid = 'user_1',
+  id = 'match_1',
+  createdAt = NOW,
+  updatedAt = NOW
+): Record<string, unknown> {
+  return {
+    uid,
+    id,
+    date: 'Dec 5',
+    whiteName: 'Grandmaster Challenger',
+    blackName: 'Stockfish (Club)',
     result: '1-0',
     reason: 'Checkmate',
-    openingName: 'Italian Game',
+    openingName: 'C50 · Italian Game',
     movesCount: 24,
-    pgn: '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5',
-    whiteAccuracy: 92.4,
-    blackAccuracy: 84.1,
+    pgn: '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0',
+    whiteAccuracy: 91.4,
+    blackAccuracy: 84.2,
     whiteGameElo: 1850,
-    blackGameElo: 1600,
+    blackGameElo: 1620,
     userSide: 'w',
+    sortOrder: 1735000000000,
+    createdAt,
+    updatedAt,
   };
+}
 
-  const validMatchDoc = buildSavedMatchPayload(
-    'user_1',
-    sampleMatch,
-    SERVER_TIME,
-    SERVER_TIME,
-    SERVER_TIME
-  ) as unknown as Record<string, unknown>;
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem(key: string): string | null {
+      return map.has(key) ? map.get(key)! : null;
+    },
+    setItem(key: string, value: string): void {
+      map.set(key, value);
+    },
+    removeItem(key: string): void {
+      map.delete(key);
+    },
+  };
+}
 
-  test('firebase-blueprint.json and firestore.rules stay synchronized on collections and required keys', () => {
-    const blueprintRaw = fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8');
-    const blueprint = JSON.parse(blueprintRaw) as {
-      entities: Record<string, { required: string[] }>;
-      firestore: Record<string, unknown>;
-    };
-    const rulesSrc = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+describe('Firestore Security Rules Emulator — Direct AST Execution of firestore.rules', () => {
+  let emulator: FirestoreRulesEmulator;
 
-    assert.ok(blueprint.firestore['/users/{userId}']);
-    assert.ok(blueprint.firestore['/users/{userId}/matches/{matchId}']);
-    assert.deepEqual(blueprint.entities.UserAccount.required, [...USER_ACCOUNT_KEYS]);
-    assert.deepEqual(blueprint.entities.SavedMatchRecord.required, [...SAVED_MATCH_KEYS]);
-
-    assert.ok(rulesSrc.includes('match /{document=**}'));
-    assert.ok(rulesSrc.includes('allow read, write: if false;'));
-    assert.ok(rulesSrc.includes('match /users/{userId}'));
-    assert.ok(rulesSrc.includes('match /matches/{matchId}'));
+  beforeEach(() => {
+    emulator = FirestoreRulesEmulator.fromRulesFile('firestore.rules');
   });
 
-  test('all 12 Dirty Dozen adversarial payloads are rejected with PERMISSION_DENIED (false)', () => {
+  it('denies all reads and writes on unmapped paths via the default-deny safety net', () => {
+    const res = emulator.evaluate({
+      operation: 'get',
+      path: '/unmapped_collection/doc_1',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+    });
+    assert.equal(res.allowed, false);
+  });
+
+  it('Matrix of Auth States: unauthenticated, anonymous, unverified email, cross-UID, and verified owner', () => {
+    const validUserDoc = makeValidUserAccountPayload('user_1');
+
     assert.equal(
-      evaluateUserCreate({ auth: null, time: SERVER_TIME, resource: { data: validUserDoc } }, 'user_1'),
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: null,
+        time: NOW,
+        requestData: validUserDoc,
+      }).allowed,
       false,
-      'dirty_01_unauth_user_create must be denied'
+      'Unauthenticated user must be denied create'
     );
 
     assert.equal(
-      evaluateUserCreate(
-        {
-          auth: { uid: 'user_1', token: { email_verified: false } },
-          time: SERVER_TIME,
-          resource: { data: validUserDoc },
-        },
-        'user_1'
-      ),
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: ANONYMOUS_USER_1,
+        time: NOW,
+        requestData: validUserDoc,
+      }).allowed,
       false,
-      'dirty_02_unverified_email must be denied'
+      'Anonymous user (email_verified: false) must be denied create'
     );
 
     assert.equal(
-      evaluateUserGet({ auth: USER_2_AUTH, time: SERVER_TIME }, 'user_1'),
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: UNVERIFIED_USER_1,
+        time: NOW,
+        requestData: validUserDoc,
+      }).allowed,
       false,
-      'dirty_03_cross_user_read must be denied'
+      'Unverified email user (email_verified: false) must be denied create'
     );
 
     assert.equal(
-      evaluateUserCreate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validUserDoc, uid: 'user_2' } },
-        },
-        'user_1'
-      ),
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_2,
+        time: NOW,
+        requestData: validUserDoc,
+      }).allowed,
       false,
-      'dirty_04_uid_spoof must be denied'
+      'Different verified UID (user_2) must be denied create on /users/user_1'
     );
 
     assert.equal(
-      evaluateUserUpdate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validUserDoc, isAdmin: true } },
-        },
-        'user_1',
-        validUserDoc
-      ),
-      false,
-      'dirty_05_shadow_field must be denied'
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: validUserDoc,
+      }).allowed,
+      true,
+      'Verified owner (user_1) must be allowed to create /users/user_1'
     );
 
     assert.equal(
-      evaluateUserUpdate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validUserDoc, bio: 'x'.repeat(241) } },
-        },
-        'user_1',
-        validUserDoc
-      ),
+      emulator.evaluate({
+        operation: 'get',
+        path: '/users/user_1',
+        auth: UNVERIFIED_USER_1,
+        time: NOW,
+      }).allowed,
       false,
-      'dirty_06_oversized_bio must be denied'
+      'Unverified owner must be denied get on /users/user_1'
     );
 
     assert.equal(
-      evaluateUserUpdate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validUserDoc, avatarColor: 'javascript:1' } },
-        },
-        'user_1',
-        validUserDoc
-      ),
+      emulator.evaluate({
+        operation: 'get',
+        path: '/users/user_1',
+        auth: ANONYMOUS_USER_1,
+        time: NOW,
+      }).allowed,
       false,
-      'dirty_07_invalid_color_regex must be denied'
+      'Anonymous user must be denied get on /users/user_1'
     );
 
     assert.equal(
-      evaluateUserUpdate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validUserDoc, updatedAt: SERVER_TIME + 99999 } },
-        },
-        'user_1',
-        validUserDoc
-      ),
+      emulator.evaluate({
+        operation: 'get',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_2,
+        time: NOW,
+      }).allowed,
       false,
-      'dirty_08_forged_timestamp must be denied'
+      'Cross-UID user_2 must be denied get on /users/user_1'
     );
 
     assert.equal(
-      evaluateUserUpdate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validUserDoc, createdAt: SERVER_TIME - 50000 } },
-        },
-        'user_1',
-        validUserDoc
-      ),
-      false,
-      'dirty_09_mutate_created_at must be denied'
-    );
-
-    assert.equal(
-      evaluateMatchCreate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: validMatchDoc },
-        },
-        'user_1',
-        'match-1',
-        null
-      ),
-      false,
-      'dirty_10_orphan_match must be denied'
-    );
-
-    assert.equal(
-      evaluateMatchCreate(
-        {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validMatchDoc, id: 'match-other' } },
-        },
-        'user_1',
-        'match-1',
-        validUserDoc
-      ),
-      false,
-      'dirty_11_match_id_mismatch must be denied'
-    );
-
-    assert.equal(
-      evaluateMatchList({ auth: USER_2_AUTH, time: SERVER_TIME }, 'user_1', validMatchDoc),
-      false,
-      'dirty_12_cross_user_match_list must be denied'
+      emulator.evaluate({
+        operation: 'get',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+      }).allowed,
+      true,
+      'Verified owner user_1 must be allowed get on /users/user_1'
     );
   });
 
-  test('valid owner operations pass security rule invariants and round-trip cleanly', () => {
+  it('Dirty Dozen 01-12: enforces all 12 adversarial payloads against the real firestore.rules AST', () => {
+    const validUser1 = makeValidUserAccountPayload('user_1');
+
     assert.equal(
-      evaluateUserCreate({ auth: USER_1_AUTH, time: SERVER_TIME, resource: { data: validUserDoc } }, 'user_1'),
-      true
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: null,
+        time: NOW,
+        requestData: validUser1,
+      }).allowed,
+      false,
+      'dirty_01_unauth_user_create'
     );
 
     assert.equal(
-      evaluateUserUpdate(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: UNVERIFIED_USER_1,
+        time: NOW,
+        requestData: validUser1,
+      }).allowed,
+      false,
+      'dirty_02_unverified_email'
+    );
+
+    emulator.seedDocument('/users/user_1', validUser1);
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'get',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_2,
+        time: NOW,
+      }).allowed,
+      false,
+      'dirty_03_cross_user_read'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...validUser1, uid: 'user_2' },
+      }).allowed,
+      false,
+      'dirty_04_uid_spoof'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...validUser1, isAdmin: true },
+      }).allowed,
+      false,
+      'dirty_05_shadow_field'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...validUser1, bio: 'x'.repeat(1000) },
+      }).allowed,
+      false,
+      'dirty_06_oversized_bio'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...validUser1, avatarColor: 'javascript:1' },
+      }).allowed,
+      false,
+      'dirty_07_invalid_color_regex'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...validUser1, updatedAt: OTHER_TIME },
+      }).allowed,
+      false,
+      'dirty_08_forged_timestamp'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...validUser1, createdAt: OTHER_TIME, updatedAt: NOW },
+      }).allowed,
+      false,
+      'dirty_09_mutate_created_at'
+    );
+
+    emulator.clearDatabase();
+    const validMatch1 = makeValidSavedMatchPayload('user_1', 'match_1');
+    assert.equal(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1/matches/match_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: validMatch1,
+      }).allowed,
+      false,
+      'dirty_10_orphan_match (parent /users/user_1 does not exist)'
+    );
+
+    emulator.seedDocument('/users/user_1', validUser1);
+    assert.equal(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1/matches/match_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...validMatch1, id: 'match_other' },
+      }).allowed,
+      false,
+      'dirty_11_match_id_mismatch'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'list',
+        path: '/users/user_1/matches',
+        auth: VERIFIED_USER_2,
+        time: NOW,
+        queryConstraints: [{ field: 'uid', op: '==', value: 'user_1' }],
+      }).allowed,
+      false,
+      'dirty_12_cross_user_match_list'
+    );
+  });
+
+  it('P1 #3 — Match History list query requires where("uid", "==", uid) and rejects unconstrained collection queries', () => {
+    const validUser1 = makeValidUserAccountPayload('user_1');
+    const validMatch1 = makeValidSavedMatchPayload('user_1', 'match_1');
+    emulator.seedDocument('/users/user_1', validUser1);
+    emulator.seedDocument('/users/user_1/matches/match_1', validMatch1);
+
+    const unconstrainedList = emulator.evaluate({
+      operation: 'list',
+      path: '/users/user_1/matches',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      queryConstraints: [],
+    });
+    assert.equal(
+      unconstrainedList.allowed,
+      false,
+      'Collection list query without where("uid", "==", uid) must be denied because rules are not filters'
+    );
+
+    const mismatchedUidList = emulator.evaluate({
+      operation: 'list',
+      path: '/users/user_1/matches',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      queryConstraints: [{ field: 'uid', op: '==', value: 'user_2' }],
+    });
+    assert.equal(mismatchedUidList.allowed, false);
+
+    const unverifiedList = emulator.evaluate({
+      operation: 'list',
+      path: '/users/user_1/matches',
+      auth: UNVERIFIED_USER_1,
+      time: NOW,
+      queryConstraints: [{ field: 'uid', op: '==', value: 'user_1' }],
+    });
+    assert.equal(unverifiedList.allowed, false);
+
+    const constrainedVerifiedList = emulator.evaluate({
+      operation: 'list',
+      path: '/users/user_1/matches',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      queryConstraints: [{ field: 'uid', op: '==', value: 'user_1' }],
+    });
+    assert.equal(
+      constrainedVerifiedList.allowed,
+      true,
+      'Collection list query with where("uid", "==", uid) by verified owner must succeed'
+    );
+  });
+
+  it('P1 #2 — Validates all 12 actual enum fields (rejecting invalid strings of valid length and accepting catalog values)', () => {
+    const baseUser = makeValidUserAccountPayload('user_1');
+    emulator.seedDocument('/users/user_1', baseUser);
+
+    const invalidUserEnumCases: Array<{ field: string; badValue: string }> = [
+      { field: 'appTheme', badValue: 'neon-cyberpunk-unknown' },
+      { field: 'appIcon', badValue: 'golden-dragon' },
+      { field: 'boardTheme', badValue: 'lava-volcano' },
+      { field: 'pieceStyle', badValue: 'hologram-3d' },
+      { field: 'language', badValue: 'fr' },
+      { field: 'animationLevel', badValue: 'extreme' },
+      { field: 'pieceAnimationType', badValue: 'teleport' },
+      { field: 'captureEffect', badValue: 'fireworks' },
+      { field: 'animationEasing', badValue: 'bounce-hard' },
+      { field: 'soundPack', badValue: 'heavy-metal' },
+    ];
+
+    for (const { field, badValue } of invalidUserEnumCases) {
+      const res = emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseUser, [field]: badValue },
+      });
+      assert.equal(
+        res.allowed,
+        false,
+        `Expected firestore.rules to reject invalid enum ${field}="${badValue}"`
+      );
+    }
+
+    for (const theme of APP_THEMES) {
+      const res = emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseUser, appTheme: theme.id },
+      });
+      assert.equal(res.allowed, true, `Expected valid appTheme "${theme.id}" to be allowed`);
+    }
+
+    for (const icon of APP_ICONS) {
+      const res = emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseUser, appIcon: icon.id },
+      });
+      assert.equal(res.allowed, true, `Expected valid appIcon "${icon.id}" to be allowed`);
+    }
+
+    for (const boardThemeId of Object.keys(BOARD_THEMES)) {
+      const res = emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseUser, boardTheme: boardThemeId },
+      });
+      assert.equal(res.allowed, true, `Expected valid boardTheme "${boardThemeId}" to be allowed`);
+    }
+
+    for (const pieceStyleId of Object.keys(PIECE_STYLES)) {
+      const res = emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseUser, pieceStyle: pieceStyleId },
+      });
+      assert.equal(res.allowed, true, `Expected valid pieceStyle "${pieceStyleId}" to be allowed`);
+    }
+
+    for (const pack of SOUND_PACKS) {
+      const res = emulator.evaluate({
+        operation: 'update',
+        path: '/users/user_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseUser, soundPack: pack.id },
+      });
+      assert.equal(res.allowed, true, `Expected valid soundPack "${pack.id}" to be allowed`);
+    }
+
+    const baseMatch = makeValidSavedMatchPayload('user_1', 'match_1');
+    assert.equal(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1/matches/match_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseMatch, result: '2-0' },
+      }).allowed,
+      false,
+      'Expected invalid match result enum "2-0" to be rejected'
+    );
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/user_1/matches/match_1',
+        auth: VERIFIED_USER_1,
+        time: NOW,
+        requestData: { ...baseMatch, userSide: 'spectator' },
+      }).allowed,
+      false,
+      'Expected invalid match userSide enum "spectator" to be rejected'
+    );
+
+    for (const validResult of ['1-0', '0-1', '1/2-1/2', '*']) {
+      for (const validSide of ['w', 'b', 'both']) {
+        const res = emulator.evaluate({
+          operation: 'create',
+          path: '/users/user_1/matches/match_1',
+          auth: VERIFIED_USER_1,
+          time: NOW,
+          requestData: { ...baseMatch, result: validResult, userSide: validSide },
+        });
+        assert.equal(
+          res.allowed,
+          true,
+          `Expected valid match enums result="${validResult}", userSide="${validSide}" to be allowed`
+        );
+      }
+    }
+  });
+});
+
+describe('P1 #1 — LocalStorage UID Partitioning & Explicit Guest Migration Consent', () => {
+  it('isolates Account A, Account B, and Guest data into separate LocalStorage keys', () => {
+    const storage = createMemoryStorage();
+
+    assert.equal(getPartitionedStorageKey(PROFILE_STORAGE_KEY, null), PROFILE_STORAGE_KEY);
+    assert.equal(getPartitionedStorageKey(PROFILE_STORAGE_KEY, 'guest'), PROFILE_STORAGE_KEY);
+    assert.equal(
+      getPartitionedStorageKey(PROFILE_STORAGE_KEY, 'uid_A'),
+      `${PROFILE_STORAGE_KEY}__uid_uid_A`
+    );
+    assert.equal(
+      getPartitionedStorageKey(PREFERENCES_STORAGE_KEY, 'uid_B'),
+      `${PREFERENCES_STORAGE_KEY}__uid_uid_B`
+    );
+    assert.equal(
+      getPartitionedStorageKey(MATCHES_STORAGE_KEY, 'uid_A'),
+      `${MATCHES_STORAGE_KEY}__uid_uid_A`
+    );
+
+    saveProfile(
+      {
+        ...DEFAULT_PROFILE,
+        displayName: 'Alice Grandmaster',
+        title: 'GM',
+      },
+      storage,
+      'uid_A'
+    );
+    savePreferences(
+      {
+        ...DEFAULT_PREFERENCES,
+        appTheme: 'crimson-noir',
+      },
+      storage,
+      'uid_A'
+    );
+    saveMatches(
+      [
         {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: { ...validUserDoc, displayName: 'Minzy GM' } },
+          id: 'alice-match-1',
+          date: 'Dec 5',
+          whiteName: 'Alice Grandmaster',
+          blackName: 'Stockfish',
+          result: '1-0',
+          reason: 'Checkmate',
+          openingName: 'Italian Game',
+          movesCount: 22,
+          pgn: '1. e4 e5 2. Nf3 Nc6 1-0',
+          userSide: 'w',
         },
-        'user_1',
-        validUserDoc
-      ),
-      true
+      ],
+      storage,
+      'uid_A'
     );
 
+    const bobProfile = loadProfile(storage, 'uid_B');
+    const bobPrefs = loadPreferences(storage, 'uid_B');
+    const bobMatches = loadSavedMatches(storage, 'uid_B');
+
     assert.equal(
-      evaluateMatchCreate(
+      bobProfile.displayName,
+      DEFAULT_PROFILE.displayName,
+      'Account B must never inherit Account A profile'
+    );
+    assert.equal(
+      bobPrefs.appTheme,
+      DEFAULT_PREFERENCES.appTheme,
+      'Account B must never inherit Account A preferences'
+    );
+    assert.equal(bobMatches.length, 0, 'Account B must never inherit Account A match history');
+
+    const guestSnap = inspectGuestPartition(storage);
+    assert.equal(
+      guestSnap.hasAnyGuestData,
+      false,
+      'Account A data must not pollute the Guest partition'
+    );
+  });
+
+  it('tracks guest partition data and requires explicit per-UID consent before migrating', () => {
+    const storage = createMemoryStorage();
+
+    saveProfile(
+      {
+        ...DEFAULT_PROFILE,
+        displayName: 'Offline Guest Tactician',
+      },
+      storage,
+      null
+    );
+    saveMatches(
+      [
         {
-          auth: USER_1_AUTH,
-          time: SERVER_TIME,
-          resource: { data: validMatchDoc },
+          id: 'guest-match-1',
+          date: 'Dec 5',
+          whiteName: 'Offline Guest Tactician',
+          blackName: 'Stockfish',
+          result: '0-1',
+          reason: 'Resignation',
+          openingName: 'Sicilian Defense',
+          movesCount: 31,
+          pgn: '1. e4 c5 0-1',
+          userSide: 'w',
         },
-        'user_1',
-        'match-1',
-        validUserDoc
-      ),
-      true
+      ],
+      storage,
+      null
     );
 
-    assert.equal(
-      evaluateMatchList({ auth: USER_1_AUTH, time: SERVER_TIME }, 'user_1', validMatchDoc),
-      true
-    );
+    const snap = inspectGuestPartition(storage);
+    assert.equal(snap.hasAnyGuestData, true);
+    assert.equal(snap.hasCustomProfile, true);
+    assert.equal(snap.hasMatches, true);
+    assert.equal(snap.guestMatches.length, 1);
 
-    const parsedAccount = parseUserAccountDoc(validUserDoc);
-    assert.equal(parsedAccount.profile.displayName, DEFAULT_PROFILE.displayName);
-    assert.equal(parsedAccount.preferences.appTheme, DEFAULT_PREFERENCES.appTheme);
+    assert.equal(getGuestMigrationDecision('uid_B', storage), null);
+    setGuestMigrationDecision('uid_B', 'declined', storage);
+    assert.equal(getGuestMigrationDecision('uid_B', storage), 'declined');
+    assert.equal(getGuestMigrationDecision('uid_C', storage), null);
 
-    const parsedMatches = parseSavedMatchDocs([validMatchDoc]);
-    assert.equal(parsedMatches.length, 1);
-    assert.equal(parsedMatches[0].id, 'match-1');
-    assert.equal(parsedMatches[0].whiteAccuracy, 92.4);
-    assert.equal(parsedMatches[0].whiteGameElo, 1850);
-
-    const merged = mergeGoogleIdentityIntoProfile(
-      DEFAULT_PROFILE,
-      'Minzy Chess',
-      'https://lh3.googleusercontent.com/a/default-user'
-    );
-    assert.equal(merged.displayName, 'Minzy Chess');
-    assert.equal(merged.avatarImage, 'https://lh3.googleusercontent.com/a/default-user');
+    clearGuestPartition(storage);
+    const afterClear = inspectGuestPartition(storage);
+    assert.equal(afterClear.hasAnyGuestData, false);
   });
 });

@@ -1228,13 +1228,68 @@ export function sanitizeSavedMatches(raw: unknown): SavedMatch[] {
   return valid && valid.length > 0 ? valid : SEEDED_MATCHES.map((m) => ({ ...m }));
 }
 
-export function loadPreferencesWithStatus(storage?: StorageLike | null): StorageLoadResult<AppPreferences> {
+export const GUEST_MIGRATION_CONSENT_PREFIX = 'crownline_guest_migration_consent_v1';
+
+export function getPartitionedStorageKey(baseKey: string, uid?: string | null): string {
+  const cleanUid = typeof uid === 'string' ? uid.trim() : '';
+  if (!cleanUid || cleanUid === 'guest') {
+    return baseKey;
+  }
+  return `${baseKey}__uid_${cleanUid}`;
+}
+
+export function getGuestMigrationConsentKey(uid: string): string {
+  return `${GUEST_MIGRATION_CONSENT_PREFIX}__uid_${uid.trim()}`;
+}
+
+export type GuestMigrationDecision = 'accepted' | 'declined' | null;
+
+export function getGuestMigrationDecision(
+  uid: string,
+  storage?: StorageLike | null
+): GuestMigrationDecision {
+  const store = resolveStorage(storage);
+  if (!store || !uid.trim()) return null;
+  try {
+    const val = store.getItem(getGuestMigrationConsentKey(uid));
+    if (val === 'accepted' || val === 'declined') return val;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setGuestMigrationDecision(
+  uid: string,
+  decision: 'accepted' | 'declined',
+  storage?: StorageLike | null
+): StorageWriteResult {
+  const store = resolveStorage(storage);
+  if (!store || !uid.trim()) {
+    return { ok: false, error: 'unavailable' };
+  }
+  try {
+    store.setItem(getGuestMigrationConsentKey(uid), decision);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: isQuotaExceededError(err) ? 'quota_exceeded' : 'unavailable',
+    };
+  }
+}
+
+export function loadPreferencesWithStatus(
+  storage?: StorageLike | null,
+  uid?: string | null
+): StorageLoadResult<AppPreferences> {
   const store = resolveStorage(storage);
   if (!store) {
     return { data: { ...DEFAULT_PREFERENCES }, status: 'unavailable', migrated: false };
   }
+  const key = getPartitionedStorageKey(PREFERENCES_STORAGE_KEY, uid);
   try {
-    const raw = store.getItem(PREFERENCES_STORAGE_KEY);
+    const raw = store.getItem(key);
     if (raw === null) {
       return { data: { ...DEFAULT_PREFERENCES }, status: 'missing', migrated: false };
     }
@@ -1249,32 +1304,45 @@ export function loadPreferencesWithStatus(storage?: StorageLike | null): Storage
   }
 }
 
-export function loadPreferences(storage?: StorageLike | null): AppPreferences {
-  return loadPreferencesWithStatus(storage).data;
+export function loadPreferences(storage?: StorageLike | null, uid?: string | null): AppPreferences {
+  return loadPreferencesWithStatus(storage, uid).data;
 }
 
-export function savePreferences(prefs: AppPreferences, storage?: StorageLike | null): StorageWriteResult {
+export function savePreferences(
+  prefs: AppPreferences,
+  storage?: StorageLike | null,
+  uid?: string | null
+): StorageWriteResult {
   const store = resolveStorage(storage);
   const sanitized = sanitizePreferences(prefs);
-  return safeWriteItem(store, PREFERENCES_STORAGE_KEY, sanitized);
+  const key = getPartitionedStorageKey(PREFERENCES_STORAGE_KEY, uid);
+  return safeWriteItem(store, key, sanitized);
 }
 
-export function resetStoredPreferences(storage?: Pick<Storage, 'removeItem'> | null): void {
+export function resetStoredPreferences(
+  storage?: Pick<Storage, 'removeItem'> | null,
+  uid?: string | null
+): void {
   const store = storage !== undefined ? storage : getSafeLocalStorage();
   if (!store) return;
+  const key = getPartitionedStorageKey(PREFERENCES_STORAGE_KEY, uid);
   try {
-    store.removeItem(PREFERENCES_STORAGE_KEY);
+    store.removeItem(key);
   } catch {
   }
 }
 
-export function loadProfileWithStatus(storage?: StorageLike | null): StorageLoadResult<UserProfile> {
+export function loadProfileWithStatus(
+  storage?: StorageLike | null,
+  uid?: string | null
+): StorageLoadResult<UserProfile> {
   const store = resolveStorage(storage);
   if (!store) {
     return { data: { ...DEFAULT_PROFILE }, status: 'unavailable', migrated: false };
   }
+  const key = getPartitionedStorageKey(PROFILE_STORAGE_KEY, uid);
   try {
-    const raw = store.getItem(PROFILE_STORAGE_KEY);
+    const raw = store.getItem(key);
     if (raw === null) {
       return { data: { ...DEFAULT_PROFILE }, status: 'missing', migrated: false };
     }
@@ -1289,23 +1357,32 @@ export function loadProfileWithStatus(storage?: StorageLike | null): StorageLoad
   }
 }
 
-export function loadProfile(storage?: StorageLike | null): UserProfile {
-  return loadProfileWithStatus(storage).data;
+export function loadProfile(storage?: StorageLike | null, uid?: string | null): UserProfile {
+  return loadProfileWithStatus(storage, uid).data;
 }
 
-export function saveProfile(profile: UserProfile, storage?: StorageLike | null): StorageWriteResult {
+export function saveProfile(
+  profile: UserProfile,
+  storage?: StorageLike | null,
+  uid?: string | null
+): StorageWriteResult {
   const store = resolveStorage(storage);
   const sanitized = sanitizeProfile(profile);
-  return safeWriteItem(store, PROFILE_STORAGE_KEY, sanitized);
+  const key = getPartitionedStorageKey(PROFILE_STORAGE_KEY, uid);
+  return safeWriteItem(store, key, sanitized);
 }
 
-export function loadSavedMatchesWithStatus(storage?: StorageLike | null): StorageLoadResult<SavedMatch[]> {
+export function loadSavedMatchesWithStatus(
+  storage?: StorageLike | null,
+  uid?: string | null
+): StorageLoadResult<SavedMatch[]> {
   const store = resolveStorage(storage);
   if (!store) {
     return { data: SEEDED_MATCHES.map((m) => ({ ...m })), status: 'unavailable', migrated: false };
   }
+  const key = getPartitionedStorageKey(MATCHES_STORAGE_KEY, uid);
   try {
-    const raw = store.getItem(MATCHES_STORAGE_KEY);
+    const raw = store.getItem(key);
     if (raw === null) {
       return { data: SEEDED_MATCHES.map((m) => ({ ...m })), status: 'missing', migrated: false };
     }
@@ -1321,11 +1398,15 @@ export function loadSavedMatchesWithStatus(storage?: StorageLike | null): Storag
   }
 }
 
-export function loadSavedMatches(storage?: StorageLike | null): SavedMatch[] {
-  return loadSavedMatchesWithStatus(storage).data;
+export function loadSavedMatches(storage?: StorageLike | null, uid?: string | null): SavedMatch[] {
+  return loadSavedMatchesWithStatus(storage, uid).data;
 }
 
-export function saveMatches(matches: SavedMatch[], storage?: StorageLike | null): StorageWriteResult {
+export function saveMatches(
+  matches: SavedMatch[],
+  storage?: StorageLike | null,
+  uid?: string | null
+): StorageWriteResult {
   const store = resolveStorage(storage);
   if (!store) {
     return { ok: false, error: 'unavailable' };
@@ -1335,5 +1416,53 @@ export function saveMatches(matches: SavedMatch[], storage?: StorageLike | null)
     return { ok: false, error: 'empty_blocked' };
   }
 
-  return safeWriteItem(store, MATCHES_STORAGE_KEY, valid.slice(0, MAX_SAVED_MATCHES));
+  const key = getPartitionedStorageKey(MATCHES_STORAGE_KEY, uid);
+  return safeWriteItem(store, key, valid.slice(0, MAX_SAVED_MATCHES));
 }
+
+export interface GuestPartitionSnapshot {
+  hasCustomProfile: boolean;
+  hasCustomPreferences: boolean;
+  hasMatches: boolean;
+  hasAnyGuestData: boolean;
+  guestProfile: UserProfile;
+  guestPreferences: AppPreferences;
+  guestMatches: SavedMatch[];
+}
+
+export function inspectGuestPartition(storage?: StorageLike | null): GuestPartitionSnapshot {
+  const store = resolveStorage(storage);
+  const profileRes = loadProfileWithStatus(store, null);
+  const prefsRes = loadPreferencesWithStatus(store, null);
+  const matchesRes = loadSavedMatchesWithStatus(store, null);
+
+  const hasCustomProfile =
+    profileRes.status === 'ok' &&
+    JSON.stringify(profileRes.data) !== JSON.stringify(DEFAULT_PROFILE);
+  const hasCustomPreferences =
+    prefsRes.status === 'ok' &&
+    JSON.stringify(prefsRes.data) !== JSON.stringify(DEFAULT_PREFERENCES);
+  const hasMatches = matchesRes.status === 'ok' && matchesRes.data.length > 0;
+
+  return {
+    hasCustomProfile,
+    hasCustomPreferences,
+    hasMatches,
+    hasAnyGuestData: hasCustomProfile || hasCustomPreferences || hasMatches,
+    guestProfile: profileRes.data,
+    guestPreferences: prefsRes.data,
+    guestMatches: matchesRes.data,
+  };
+}
+
+export function clearGuestPartition(storage?: Pick<Storage, 'removeItem'> | null): void {
+  const store = storage !== undefined ? storage : getSafeLocalStorage();
+  if (!store) return;
+  try {
+    store.removeItem(PREFERENCES_STORAGE_KEY);
+    store.removeItem(PROFILE_STORAGE_KEY);
+    store.removeItem(MATCHES_STORAGE_KEY);
+  } catch {
+  }
+}
+

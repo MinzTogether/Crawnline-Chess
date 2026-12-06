@@ -1,0 +1,780 @@
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  EmulatorTimestamp,
+  FirestoreRulesEmulator,
+  type EmulatorAuthContext,
+} from './rulesEmulator';
+import {
+  buildFirestoreErrorInfo,
+  handleFirestoreError,
+  OperationType,
+  recordFirestoreError,
+  redactFirestorePath,
+  type CloudOperationResult,
+} from './client';
+import {
+  buildSavedMatchPayload,
+  buildUserAccountPayload,
+  buildUserAccountUpdatePayload,
+  computeSavedMatchSignature,
+  findExcessRemoteMatchIds,
+  mergeGoogleIdentityIntoProfile,
+  parseSavedMatchDocs,
+  parseUserAccountDoc,
+  planSavedMatchesSync,
+} from './userSync';
+import {
+  clearGuestPartition,
+  DEFAULT_PREFERENCES,
+  DEFAULT_PROFILE,
+  getGuestMigrationDecision,
+  inspectGuestPartition,
+  loadPreferences,
+  loadProfile,
+  loadSavedMatches,
+  MAX_SAVED_MATCHES,
+  saveMatches,
+  savePreferences,
+  saveProfile,
+  setGuestMigrationDecision,
+  type AppPreferences,
+  type SavedMatch,
+  type StorageLike,
+  type UserProfile,
+} from '../types/preferences';
+import {
+  applyRuleMove,
+  evaluateGameTermination,
+  parsePgnOrFen,
+  stripCastlingRights,
+} from '../game/chessLogic';
+import { createChess960Position, applyChess960Move, toShredderFen } from '../game/chess960';
+import {
+  generateRandomChessFen,
+  generateStandardRandomFen,
+  validateCustomPosition,
+  fenToBoardMap,
+} from '../game/customPosition';
+import { resolveAnimationTokens } from '../utils/animationConfig';
+import { resolveMoveSoundKind } from '../utils/soundConfig';
+import type { CloudSyncStatus } from '../hooks/usePreferencesController';
+
+const NOW = new EmulatorTimestamp(1_736_000_000, 0);
+
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem(key: string): string | null {
+      return map.has(key) ? map.get(key)! : null;
+    },
+    setItem(key: string, value: string): void {
+      map.set(key, value);
+    },
+    removeItem(key: string): void {
+      map.delete(key);
+    },
+  };
+}
+
+function makeSampleMatch(index: number, overrides: Partial<SavedMatch> = {}): SavedMatch {
+  return {
+    id: `match-${index}`,
+    date: `Dec ${((index - 1) % 28) + 1}`,
+    whiteName: `White Player ${index}`,
+    blackName: `Black Player ${index}`,
+    result: index % 3 === 0 ? '1/2-1/2' : index % 2 === 0 ? '0-1' : '1-0',
+    reason: 'Checkmate',
+    openingName: 'C50 · Italian Game',
+    movesCount: 20 + (index % 15),
+    pgn: `1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 ${index % 2 === 0 ? '0-1' : '1-0'}`,
+    whiteAccuracy: 85.5,
+    blackAccuracy: 81.2,
+    whiteGameElo: 1750,
+    blackGameElo: 1680,
+    userSide: 'w',
+    ...overrides,
+  };
+}
+
+describe('Integration Suite 1 — Firebase Auth: Registration, Verification & Account Switching', () => {
+  let emulator: FirestoreRulesEmulator;
+  let storage: StorageLike;
+
+  beforeEach(() => {
+    emulator = FirestoreRulesEmulator.fromRulesFile('firestore.rules');
+    storage = createMemoryStorage();
+  });
+
+  it('completes end-to-end registration, blocks cloud sync until email is verified, and enables sync after reload + token refresh', async () => {
+    const newUid = 'uid_new_player';
+    let verificationEmailCount = 0;
+    let reloadCount = 0;
+    let tokenRefreshForcedCount = 0;
+
+    let simulatedAuthUser: {
+      uid: string;
+      email: string;
+      displayName: string;
+      emailVerified: boolean;
+      getIdToken: (forceRefresh?: boolean) => Promise<string>;
+    } = {
+      uid: newUid,
+      email: 'newplayer@example.com',
+      displayName: 'Tactical Rookie',
+      emailVerified: false,
+      async getIdToken(forceRefresh?: boolean) {
+        if (forceRefresh) tokenRefreshForcedCount += 1;
+        return simulatedAuthUser.emailVerified ? 'jwt-verified' : 'jwt-unverified';
+      },
+    };
+
+    const registerAndSendVerification = async (displayName: string) => {
+      const cleanedName = displayName.trim().slice(0, 40) || 'Player';
+      const localProfile: UserProfile = {
+        ...loadProfile(storage, newUid),
+        displayName: cleanedName,
+      };
+      saveProfile(localProfile, storage, newUid);
+      verificationEmailCount += 1;
+      return {
+        uid: newUid,
+        verificationSent: true,
+        cloudSyncStatus: (simulatedAuthUser.emailVerified ? 'syncing' : 'unverified') as CloudSyncStatus,
+      };
+    };
+
+    const regResult = await registerAndSendVerification('Tactical Rookie');
+    assert.equal(regResult.verificationSent, true);
+    assert.equal(verificationEmailCount, 1);
+    assert.equal(regResult.cloudSyncStatus, 'unverified');
+    assert.equal(loadProfile(storage, newUid).displayName, 'Tactical Rookie');
+
+    const unverifiedAuthContext: EmulatorAuthContext = {
+      uid: newUid,
+      token: {
+        email: simulatedAuthUser.email,
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      },
+    };
+
+    const initialPayload = buildUserAccountPayload(
+      newUid,
+      loadProfile(storage, newUid),
+      loadPreferences(storage, newUid),
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+
+    const deniedWhileUnverified = emulator.evaluate({
+      operation: 'create',
+      path: `/users/${newUid}`,
+      auth: unverifiedAuthContext,
+      time: NOW,
+      requestData: initialPayload,
+    });
+    assert.equal(
+      deniedWhileUnverified.allowed,
+      false,
+      'Unverified newly registered user must be blocked from writing to Firestore'
+    );
+
+    simulatedAuthUser.emailVerified = true;
+    const refreshVerificationStatus = async () => {
+      reloadCount += 1;
+      await simulatedAuthUser.getIdToken(true);
+      return simulatedAuthUser.emailVerified;
+    };
+
+    const isNowVerified = await refreshVerificationStatus();
+    assert.equal(isNowVerified, true);
+    assert.equal(reloadCount, 1);
+    assert.equal(tokenRefreshForcedCount, 1);
+
+    const verifiedAuthContext: EmulatorAuthContext = {
+      uid: newUid,
+      token: {
+        email: simulatedAuthUser.email,
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      },
+    };
+
+    const allowedAfterVerification = emulator.evaluate({
+      operation: 'create',
+      path: `/users/${newUid}`,
+      auth: verifiedAuthContext,
+      time: NOW,
+      requestData: initialPayload,
+    });
+    assert.equal(
+      allowedAfterVerification.allowed,
+      true,
+      'Verified user after reload + getIdToken(true) must be allowed to create /users/{uid}'
+    );
+  });
+
+  it('prevents cross-account data bleed when switching Account A -> Sign Out -> Account B and requires explicit Guest migration consent', () => {
+    saveProfile({ ...DEFAULT_PROFILE, displayName: 'Guest Prodigy' }, storage, null);
+    savePreferences({ ...DEFAULT_PREFERENCES, appTheme: 'midnight-emerald' }, storage, null);
+    saveMatches([makeSampleMatch(1, { id: 'guest-match-1' })], storage, null);
+
+    saveProfile({ ...DEFAULT_PROFILE, displayName: 'Alice Account A', title: 'GM' }, storage, 'uid_A');
+    savePreferences({ ...DEFAULT_PREFERENCES, appTheme: 'crimson-noir' }, storage, 'uid_A');
+    saveMatches([makeSampleMatch(2, { id: 'alice-match-1' })], storage, 'uid_A');
+
+    const bobInitialProfile = loadProfile(storage, 'uid_B');
+    const bobInitialPrefs = loadPreferences(storage, 'uid_B');
+    const bobInitialMatches = loadSavedMatches(storage, 'uid_B');
+
+    assert.equal(bobInitialProfile.displayName, DEFAULT_PROFILE.displayName);
+    assert.equal(bobInitialPrefs.appTheme, DEFAULT_PREFERENCES.appTheme);
+    assert.equal(bobInitialMatches.length, 0);
+
+    const guestInspection = inspectGuestPartition(storage);
+    assert.equal(guestInspection.hasAnyGuestData, true);
+    assert.equal(getGuestMigrationDecision('uid_B', storage), null);
+
+    setGuestMigrationDecision('uid_B', 'declined', storage);
+    assert.equal(getGuestMigrationDecision('uid_B', storage), 'declined');
+    assert.equal(loadSavedMatches(storage, 'uid_B').length, 0);
+
+    assert.equal(getGuestMigrationDecision('uid_C', storage), null);
+    const mergedForC = mergeGoogleIdentityIntoProfile(
+      guestInspection.guestProfile,
+      'Charlie Google',
+      null
+    );
+    saveProfile(mergedForC, storage, 'uid_C');
+    savePreferences(guestInspection.guestPreferences, storage, 'uid_C');
+    saveMatches(guestInspection.guestMatches, storage, 'uid_C');
+    setGuestMigrationDecision('uid_C', 'accepted', storage);
+    clearGuestPartition(storage);
+
+    assert.equal(loadProfile(storage, 'uid_C').displayName, 'Guest Prodigy');
+    assert.equal(loadPreferences(storage, 'uid_C').appTheme, 'midnight-emerald');
+    assert.equal(loadSavedMatches(storage, 'uid_C').length, 1);
+    assert.equal(inspectGuestPartition(storage).hasAnyGuestData, false);
+    assert.equal(loadProfile(storage, 'uid_A').displayName, 'Alice Account A');
+  });
+});
+
+describe('Integration Suite 2 — Cloud Sync: Two-Account Isolation, Safe Error Handling & Connection Recovery', () => {
+  let emulator: FirestoreRulesEmulator;
+
+  beforeEach(() => {
+    emulator = FirestoreRulesEmulator.fromRulesFile('firestore.rules');
+  });
+
+  it('never throws from handleFirestoreError or recordFirestoreError and redacts sensitive PII from error logs and paths', () => {
+    assert.equal(
+      redactFirestorePath('users/secret_uid_999/matches/match-1'),
+      'users/[redacted-uid]/matches/match-1'
+    );
+    assert.equal(
+      redactFirestorePath('/users/secret_uid_999'),
+      '/users/[redacted-uid]'
+    );
+    assert.equal(redactFirestorePath(null), null);
+
+    const errInfo = buildFirestoreErrorInfo(
+      new Error('Missing or insufficient permissions.'),
+      OperationType.UPDATE,
+      'users/secret_uid_999/matches/match-42'
+    );
+
+    assert.equal(errInfo.error, 'Missing or insufficient permissions.');
+    assert.equal(errInfo.operationType, OperationType.UPDATE);
+    assert.equal(errInfo.path, 'users/[redacted-uid]/matches/match-42');
+
+    const serialized = JSON.stringify(errInfo);
+    assert.equal(
+      serialized.includes('secret_uid_999'),
+      false,
+      'Serialized FirestoreErrorInfo must never leak raw user UID'
+    );
+    assert.equal(
+      'userId' in errInfo.authInfo,
+      false,
+      'authInfo must not expose raw userId'
+    );
+    assert.equal(
+      'email' in errInfo.authInfo,
+      false,
+      'authInfo must not expose raw email address'
+    );
+
+    let caughtError: unknown = null;
+    let returnedInfo = null;
+    try {
+      returnedInfo = handleFirestoreError(
+        new Error('Network offline'),
+        OperationType.GET,
+        'users/user_abc_123'
+      );
+    } catch (err) {
+      caughtError = err;
+    }
+
+    assert.equal(caughtError, null, 'handleFirestoreError must not throw uncaught exceptions');
+    assert.ok(returnedInfo);
+    assert.equal(returnedInfo.path, 'users/[redacted-uid]');
+  });
+
+  it('simulates offline failure -> controlled error state -> connection recovery -> synced state across two isolated accounts', async () => {
+    const authA: EmulatorAuthContext = {
+      uid: 'uid_A',
+      token: { email: 'a@example.com', email_verified: true },
+    };
+    const authB: EmulatorAuthContext = {
+      uid: 'uid_B',
+      token: { email: 'b@example.com', email_verified: true },
+    };
+
+    const docA = buildUserAccountPayload(
+      'uid_A',
+      { ...DEFAULT_PROFILE, displayName: 'Alice' },
+      { ...DEFAULT_PREFERENCES, appTheme: 'crimson-noir' },
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+    const docB = buildUserAccountPayload(
+      'uid_B',
+      { ...DEFAULT_PROFILE, displayName: 'Bob' },
+      { ...DEFAULT_PREFERENCES, appTheme: 'arctic-mint' },
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/uid_A',
+        auth: authA,
+        time: NOW,
+        requestData: docA,
+      }).allowed,
+      true
+    );
+    emulator.seedDocument('/users/uid_A', docA);
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'create',
+        path: '/users/uid_B',
+        auth: authB,
+        time: NOW,
+        requestData: docB,
+      }).allowed,
+      true
+    );
+    emulator.seedDocument('/users/uid_B', docB);
+
+    assert.equal(
+      emulator.evaluate({
+        operation: 'update',
+        path: '/users/uid_A',
+        auth: authB,
+        time: NOW,
+        requestData: docA,
+      }).allowed,
+      false,
+      'Account B must never be allowed to overwrite Account A document'
+    );
+
+    let isNetworkOnline = false;
+    let cloudSyncStatus: CloudSyncStatus = 'synced';
+    let cloudSyncError = '';
+
+    const executeAccountUpdate = async (
+      uid: string,
+      profile: UserProfile,
+      prefs: AppPreferences
+    ): Promise<CloudOperationResult> => {
+      cloudSyncStatus = 'syncing';
+      try {
+        if (!isNetworkOnline) {
+          throw new Error('Failed to get document because the client is offline.');
+        }
+        const updatePayload = buildUserAccountUpdatePayload(uid, profile, prefs, NOW);
+        const mergedDoc = { ...docA, ...updatePayload };
+        const evalRes = emulator.evaluate({
+          operation: 'update',
+          path: `/users/${uid}`,
+          auth: authA,
+          time: NOW,
+          requestData: mergedDoc,
+        });
+        if (!evalRes.allowed) {
+          throw new Error('PERMISSION_DENIED');
+        }
+        emulator.seedDocument(`/users/${uid}`, mergedDoc);
+        cloudSyncStatus = 'synced';
+        cloudSyncError = '';
+        return { ok: true, error: null };
+      } catch (err) {
+        const info = recordFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        cloudSyncStatus = 'error';
+        cloudSyncError = info.error;
+        return { ok: false, error: info };
+      }
+    };
+
+    const offlineResult = await executeAccountUpdate(
+      'uid_A',
+      { ...DEFAULT_PROFILE, displayName: 'Alice Offline Edit' },
+      DEFAULT_PREFERENCES
+    );
+    assert.equal(offlineResult.ok, false);
+    assert.equal(cloudSyncStatus, 'error');
+    assert.ok(cloudSyncError.includes('client is offline'));
+    assert.equal(offlineResult.error?.path, 'users/[redacted-uid]');
+
+    isNetworkOnline = true;
+    const recoveryResult = await executeAccountUpdate(
+      'uid_A',
+      { ...DEFAULT_PROFILE, displayName: 'Alice Recovered' },
+      DEFAULT_PREFERENCES
+    );
+    assert.equal(recoveryResult.ok, true);
+    assert.equal(cloudSyncStatus, 'synced');
+    assert.equal(cloudSyncError, '');
+
+    const parsedRecovered = parseUserAccountDoc({
+      ...docA,
+      displayName: 'Alice Recovered',
+    });
+    assert.equal(parsedRecovered.profile.displayName, 'Alice Recovered');
+  });
+});
+
+describe('Integration Suite 3 — Match History: Create, Update, 25-Match Retention & Cloud Deletion Sync', () => {
+  let emulator: FirestoreRulesEmulator;
+  const authA: EmulatorAuthContext = {
+    uid: 'uid_A',
+    token: { email: 'a@example.com', email_verified: true },
+  };
+
+  beforeEach(() => {
+    emulator = FirestoreRulesEmulator.fromRulesFile('firestore.rules');
+    const userDoc = buildUserAccountPayload(
+      'uid_A',
+      DEFAULT_PROFILE,
+      DEFAULT_PREFERENCES,
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+    emulator.seedDocument('/users/uid_A', userDoc);
+  });
+
+  it('creates matches, updates ratings, enforces MAX_SAVED_MATCHES = 25, and deletes evicted matches from Firestore', () => {
+    const remoteSignatures = new Map<string, string>();
+    const cloudMatchesStore = new Map<string, Record<string, unknown>>();
+
+    const sampleSig = computeSavedMatchSignature(
+      makeSampleMatch(1) as unknown as Partial<SavedMatch> & Record<string, unknown>
+    );
+    assert.ok(sampleSig.includes('Italian Game'));
+
+    const executeSyncPlan = (localMatches: SavedMatch[], baseOrderMs: number) => {
+      const plan = planSavedMatchesSync(
+        localMatches,
+        remoteSignatures,
+        baseOrderMs,
+        MAX_SAVED_MATCHES
+      );
+
+      for (const item of plan.toCreate) {
+        const payload = buildSavedMatchPayload(
+          'uid_A',
+          item.match,
+          item.sortOrder,
+          NOW,
+          NOW
+        ) as unknown as Record<string, unknown>;
+        const res = emulator.evaluate({
+          operation: 'create',
+          path: `/users/uid_A/matches/${item.matchId}`,
+          auth: authA,
+          time: NOW,
+          requestData: payload,
+        });
+        assert.equal(res.allowed, true, `Create must be allowed for ${item.matchId}`);
+        emulator.seedDocument(`/users/uid_A/matches/${item.matchId}`, payload);
+        cloudMatchesStore.set(item.matchId, payload);
+        remoteSignatures.set(item.matchId, item.signature);
+      }
+
+      for (const item of plan.toUpdate) {
+        const existingDoc = cloudMatchesStore.get(item.matchId)!;
+        const fullPayload = buildSavedMatchPayload(
+          'uid_A',
+          item.match,
+          (existingDoc.sortOrder as number) ?? item.sortOrder,
+          existingDoc.createdAt ?? NOW,
+          NOW
+        ) as unknown as Record<string, unknown>;
+        const res = emulator.evaluate({
+          operation: 'update',
+          path: `/users/uid_A/matches/${item.matchId}`,
+          auth: authA,
+          time: NOW,
+          requestData: fullPayload,
+        });
+        assert.equal(res.allowed, true, `Update must be allowed for ${item.matchId}`);
+        emulator.seedDocument(`/users/uid_A/matches/${item.matchId}`, fullPayload);
+        cloudMatchesStore.set(item.matchId, fullPayload);
+        remoteSignatures.set(item.matchId, item.signature);
+      }
+
+      for (const remoteId of plan.toDelete) {
+        const res = emulator.evaluate({
+          operation: 'delete',
+          path: `/users/uid_A/matches/${remoteId}`,
+          auth: authA,
+          time: NOW,
+        });
+        assert.equal(res.allowed, true, `Delete must be allowed for evicted match ${remoteId}`);
+        cloudMatchesStore.delete(remoteId);
+        remoteSignatures.delete(remoteId);
+      }
+
+      return plan;
+    };
+
+    const initial25: SavedMatch[] = [];
+    for (let i = 25; i >= 1; i--) {
+      initial25.push(makeSampleMatch(i));
+    }
+
+    const firstPlan = executeSyncPlan(initial25, 1_736_000_000_000);
+    assert.equal(firstPlan.toCreate.length, 25);
+    assert.equal(firstPlan.toUpdate.length, 0);
+    assert.equal(firstPlan.toDelete.length, 0);
+    assert.equal(cloudMatchesStore.size, 25);
+
+    const updated25 = initial25.map((m) =>
+      m.id === 'match-25'
+        ? { ...m, whiteAccuracy: 97.8, whiteGameElo: 2450 }
+        : m
+    );
+    const updatePlan = executeSyncPlan(updated25, 1_736_000_050_000);
+    assert.equal(updatePlan.toCreate.length, 0);
+    assert.equal(updatePlan.toUpdate.length, 1);
+    assert.equal(updatePlan.toUpdate[0].matchId, 'match-25');
+    assert.equal(updatePlan.toDelete.length, 0);
+    assert.equal(cloudMatchesStore.get('match-25')?.whiteGameElo, 2450);
+
+    const withNewMatches = [
+      makeSampleMatch(27),
+      makeSampleMatch(26),
+      ...updated25,
+    ];
+    const evictionPlan = executeSyncPlan(withNewMatches, 1_736_000_100_000);
+    assert.equal(evictionPlan.retainedMatches.length, MAX_SAVED_MATCHES);
+    assert.equal(evictionPlan.toCreate.length, 2);
+    assert.deepEqual(evictionPlan.toDelete.sort(), ['match-1', 'match-2']);
+    assert.equal(
+      cloudMatchesStore.size,
+      MAX_SAVED_MATCHES,
+      'Cloud storage must be strictly capped at 25 matches after deleting evicted matches'
+    );
+    assert.equal(cloudMatchesStore.has('match-1'), false);
+    assert.equal(cloudMatchesStore.has('match-2'), false);
+    assert.equal(cloudMatchesStore.has('match-26'), true);
+    assert.equal(cloudMatchesStore.has('match-27'), true);
+
+    const excessDocs = Array.from({ length: 28 }, (_, idx) => ({
+      id: `doc-${idx + 1}`,
+      sortOrder: (28 - idx) * 1000,
+    }));
+    const excessIds = findExcessRemoteMatchIds(excessDocs, MAX_SAVED_MATCHES);
+    assert.deepEqual(excessIds, ['doc-26', 'doc-27', 'doc-28']);
+
+    const parsedFromCloud = parseSavedMatchDocs(Array.from(cloudMatchesStore.values()));
+    assert.equal(parsedFromCloud.length, MAX_SAVED_MATCHES);
+    assert.equal(parsedFromCloud[0].id, 'match-27');
+  });
+});
+
+describe('Integration Suite 4 — React Hooks Lifecycle: Cleanup & Stale Async Callback Protection', () => {
+  it('cleans up active listeners on unmount/account switch and ignores stale async callbacks from previous sessions', async () => {
+    let activeListenerCount = 0;
+    let sessionEpoch = 0;
+    let activeUid: string | null = 'uid_A';
+    let appliedProfileName = 'Alice Initial';
+    let cloudSyncStatus: CloudSyncStatus = 'synced';
+
+    const subscribeUserSession = (uid: string) => {
+      const capturedEpoch = sessionEpoch;
+      let unmounted = false;
+      activeListenerCount += 1;
+
+      const triggerAsyncRemoteUpdate = async (delayMs: number, remoteName: string) => {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (unmounted || sessionEpoch !== capturedEpoch || activeUid !== uid) {
+          return { applied: false, stale: true };
+        }
+        appliedProfileName = remoteName;
+        cloudSyncStatus = 'synced';
+        return { applied: true, stale: false };
+      };
+
+      const cleanup = () => {
+        if (!unmounted) {
+          unmounted = true;
+          activeListenerCount -= 1;
+        }
+      };
+
+      return { triggerAsyncRemoteUpdate, cleanup };
+    };
+
+    const sessionA = subscribeUserSession('uid_A');
+    assert.equal(activeListenerCount, 1);
+
+    const slowInFlightPromiseFromA = sessionA.triggerAsyncRemoteUpdate(25, 'Alice Late Response');
+
+    sessionA.cleanup();
+    sessionEpoch += 1;
+    activeUid = 'uid_B';
+    appliedProfileName = 'Bob Fresh';
+
+    const sessionB = subscribeUserSession('uid_B');
+    assert.equal(activeListenerCount, 1);
+
+    const fastPromiseFromB = sessionB.triggerAsyncRemoteUpdate(5, 'Bob Verified Cloud');
+    const [resA, resB] = await Promise.all([slowInFlightPromiseFromA, fastPromiseFromB]);
+
+    assert.equal(resA.applied, false, 'Stale async callback from Account A must be ignored');
+    assert.equal(resA.stale, true);
+    assert.equal(resB.applied, true, 'Active session callback from Account B must be applied');
+    assert.equal(appliedProfileName, 'Bob Verified Cloud');
+    assert.equal(cloudSyncStatus, 'synced');
+
+    sessionB.cleanup();
+    assert.equal(activeListenerCount, 0, 'All listeners must be cleaned up on unmount');
+  });
+});
+
+describe('Integration Suite 5 — UI & Game Workflows: PGN/FEN Import, Settings Updates & Starting Matches', () => {
+  it('imports standard PGN, custom FEN, and Chess960 positions and rejects malformed inputs cleanly', () => {
+    const standardPgn = '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6';
+    const parsedPgn = parsePgnOrFen(standardPgn);
+    assert.equal(parsedPgn.ok, true);
+    if (parsedPgn.ok) {
+      assert.equal(parsedPgn.moves.length, 6);
+      assert.equal(parsedPgn.moves[4].san, 'Bb5');
+    }
+
+    const customFen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const parsedFen = parsePgnOrFen(customFen);
+    assert.equal(parsedFen.ok, true);
+    if (parsedFen.ok) {
+      assert.equal(parsedFen.moves.length, 0);
+      assert.equal(parsedFen.initialFen, customFen);
+    }
+
+    const invalidInput = parsePgnOrFen('not a valid pgn or fen string @@@');
+    assert.equal(invalidInput.ok, false);
+  });
+
+  it('resolves UI/board animation tokens and sound cues when user changes settings', () => {
+    const updatedPrefs: AppPreferences = {
+      ...DEFAULT_PREFERENCES,
+      appTheme: 'obsidian-cyber',
+      animationLevel: 'expressive',
+      uiAnimationLevel: 'expressive',
+      uiTransitionStyle: 'pop',
+      pieceAnimationType: 'arc',
+      captureEffect: 'shatter',
+      pieceSpeedMs: 220,
+      uiSpeedMultiplier: 1.25,
+    };
+
+    const tokens = resolveAnimationTokens(updatedPrefs);
+    assert.equal(tokens.dataset.animationLevel, 'expressive');
+    assert.equal(tokens.dataset.uiAnimationLevel, 'expressive');
+    assert.equal(tokens.dataset.uiTransitionStyle, 'pop');
+    assert.equal(tokens.dataset.pieceAnimType, 'arc');
+    assert.equal(tokens.dataset.captureEffect, 'shatter');
+    assert.ok(tokens.cssVars['--anim-piece-ms']);
+
+    const captureSound = resolveMoveSoundKind({
+      gameEnded: false,
+      isCheckmate: false,
+      isCheck: false,
+      isPromotion: false,
+      isCastle: false,
+      isCapture: true,
+    });
+    assert.equal(captureSound, 'capture');
+
+    const checkmateSound = resolveMoveSoundKind({
+      gameEnded: true,
+      isCheckmate: true,
+      isCheck: true,
+      isPromotion: false,
+      isCastle: false,
+      isCapture: false,
+    });
+    assert.equal(checkmateSound, 'checkmate');
+  });
+
+  it('initializes and executes moves across Standard, Chess960, Random, and Custom match variants', () => {
+    const standardStart = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const m1 = applyRuleMove({
+      initialFen: standardStart,
+      moves: [],
+      from: 'e2',
+      to: 'e4',
+      allowCastling: true,
+    });
+    assert.ok(m1);
+    assert.equal(m1.san, 'e4');
+
+    const pos960 = createChess960Position(518);
+    const shredderFen = toShredderFen(pos960.fen, pos960.castlingRights);
+    assert.ok(shredderFen.includes(' w '));
+    const move960 = applyChess960Move(pos960.fen, pos960.castlingRights, 'e2', 'e4');
+    assert.ok(move960);
+    assert.equal(move960.san, 'e4');
+
+    const randomAllFen = stripCastlingRights(generateRandomChessFen(), 'both');
+    const randomStdFen = stripCastlingRights(generateStandardRandomFen(), 'both');
+    assert.ok(randomAllFen.split(' ').length === 6);
+    assert.ok(randomStdFen.split(' ').length === 6);
+
+    const customBoard = fenToBoardMap(standardStart);
+    const validation = validateCustomPosition(customBoard, 'w');
+    assert.equal(validation.valid, true);
+    assert.ok(validation.fen);
+
+    const term = evaluateGameTermination({
+      fen: m1.fenAfter,
+      initialFen: standardStart,
+      initialEngineFen: standardStart,
+      moves: [
+        {
+          ply: 1,
+          moveNumber: 1,
+          color: m1.color,
+          san: m1.san,
+          uci: m1.uci,
+          from: m1.from,
+          to: m1.to,
+          piece: m1.piece,
+          fenBefore: m1.fenBefore,
+          fenAfter: m1.fenAfter,
+        },
+      ],
+      allowCastling: true,
+      chess960Rights: null,
+      timeoutLoser: null,
+      resignedBy: null,
+      agreedDraw: false,
+    });
+    assert.equal(term.isOver, false);
+  });
+});

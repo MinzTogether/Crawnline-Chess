@@ -30,7 +30,11 @@ import {
   type StorageWriteResult,
   type UserProfile,
 } from '../types/preferences';
-import type { AuthAccountSummary, CloudSyncStatus } from '../hooks/usePreferencesController';
+import type {
+  AuthAccountSummary,
+  CloudSyncStatus,
+  PendingGuestMigrationInfo,
+} from '../hooks/usePreferencesController';
 import {
   BOARD_FILES,
   STANDARD_START_FEN,
@@ -88,9 +92,18 @@ interface MainHubProps {
   onStartMatch: (overrideSettings?: MatchSettings) => void;
   onOpenMatchRating: (pgn?: string, title?: string) => void;
   authUser?: AuthAccountSummary | null;
+  isEmailVerified?: boolean;
+  verificationEmailSent?: boolean;
+  pendingGuestMigration?: PendingGuestMigrationInfo | null;
+  onAcceptGuestMigration?: () => Promise<void> | void;
+  onDeclineGuestMigration?: () => void;
+  onResendVerificationEmail?: () => Promise<boolean>;
+  onRefreshVerificationStatus?: () => Promise<boolean>;
   authBusy?: boolean;
   authError?: string | null;
   cloudSyncStatus?: CloudSyncStatus;
+  cloudSyncError?: string | null;
+  onClearCloudSyncError?: () => void;
   onSignInWithGoogle?: () => Promise<boolean>;
   onSignInWithEmail?: (email: string, password: string) => Promise<boolean>;
   onRegisterWithEmail?: (displayName: string, email: string, password: string) => Promise<boolean>;
@@ -112,9 +125,18 @@ export const MainHub: React.FC<MainHubProps> = ({
   onStartMatch,
   onOpenMatchRating,
   authUser = null,
+  isEmailVerified = true,
+  verificationEmailSent = false,
+  pendingGuestMigration = null,
+  onAcceptGuestMigration,
+  onDeclineGuestMigration,
+  onResendVerificationEmail,
+  onRefreshVerificationStatus,
   authBusy = false,
   authError = null,
   cloudSyncStatus = 'local',
+  cloudSyncError = null,
+  onClearCloudSyncError,
   onSignInWithGoogle,
   onSignInWithEmail,
   onRegisterWithEmail,
@@ -389,7 +411,13 @@ export const MainHub: React.FC<MainHubProps> = ({
                     type="button"
                     data-testid="home-cloud-sync-badge"
                     onClick={() => handleSelectNavSection('profile')}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[11px] font-sans font-bold text-[var(--app-accent)] transition-colors cursor-pointer anim-interactive"
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] text-[11px] font-sans font-bold transition-colors cursor-pointer anim-interactive ${
+                      cloudSyncStatus === 'unverified'
+                        ? 'text-[#D99B3C]'
+                        : cloudSyncStatus === 'error'
+                          ? 'text-[#E04F4F]'
+                          : 'text-[var(--app-accent)]'
+                    }`}
                   >
                     {cloudSyncStatus === 'syncing' ? (
                       <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
@@ -397,7 +425,13 @@ export const MainHub: React.FC<MainHubProps> = ({
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     )}
                     <span>
-                      {cloudSyncStatus === 'syncing' ? t('cloudStatusSyncing') : t('cloudStatusSynced')}
+                      {cloudSyncStatus === 'syncing'
+                        ? t('cloudStatusSyncing')
+                        : cloudSyncStatus === 'unverified'
+                          ? 'Verify Email Required'
+                          : cloudSyncStatus === 'error'
+                            ? t('cloudStatusError')
+                            : t('cloudStatusSynced')}
                     </span>
                   </button>
                 ) : (
@@ -414,6 +448,86 @@ export const MainHub: React.FC<MainHubProps> = ({
                 )}
               </div>
             </div>
+
+            {authUser && !isEmailVerified && (
+              <div
+                data-testid="home-email-verification-banner"
+                className="bg-[#D99B3C]/12 border border-[#D99B3C]/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 anim-soft-pop"
+              >
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div className="text-xs font-extrabold text-[#D99B3C]">
+                    Email Verification Required for Cloud Sync
+                  </div>
+                  <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                    {verificationEmailSent
+                      ? `Verification link sent to ${authUser.email ?? 'your email'}. Please click the link in your inbox, then refresh your status.`
+                      : `Please verify ${authUser.email ?? 'your email address'} to synchronize your profile, settings, and match history with Firestore.`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="home-resend-verification-btn"
+                    disabled={authBusy}
+                    onClick={() => {
+                      void onResendVerificationEmail?.();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+                  >
+                    Resend Verification Email
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="home-refresh-verification-btn"
+                    disabled={authBusy}
+                    onClick={() => {
+                      void onRefreshVerificationStatus?.();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+                  >
+                    I&apos;ve Verified — Refresh Status
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {authUser && pendingGuestMigration && (
+              <div
+                data-testid="home-guest-migration-consent-banner"
+                className="bg-[var(--app-surface)] border border-[var(--app-accent)]/45 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 anim-soft-pop"
+              >
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div className="text-xs font-extrabold text-[var(--app-accent)]">
+                    Import Local Guest Data into This Account?
+                  </div>
+                  <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+                    Local guest data was found on this device. Choose whether to import it into your signed-in account or keep it separate.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="home-decline-guest-migration-btn"
+                    disabled={authBusy}
+                    onClick={() => onDeclineGuestMigration?.()}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+                  >
+                    Keep Separate
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="home-accept-guest-migration-btn"
+                    disabled={authBusy}
+                    onClick={() => {
+                      void onAcceptGuestMigration?.();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+                  >
+                    Import Guest Data
+                  </button>
+                </div>
+              </div>
+            )}
 
             {homeStep === 'root' && (
               <div
@@ -1427,9 +1541,18 @@ export const MainHub: React.FC<MainHubProps> = ({
             onUpdateProfile={onUpdateProfile}
             onOpenMatchRating={onOpenMatchRating}
             authUser={authUser}
+            isEmailVerified={isEmailVerified}
+            verificationEmailSent={verificationEmailSent}
+            pendingGuestMigration={pendingGuestMigration}
+            onAcceptGuestMigration={onAcceptGuestMigration}
+            onDeclineGuestMigration={onDeclineGuestMigration}
+            onResendVerificationEmail={onResendVerificationEmail}
+            onRefreshVerificationStatus={onRefreshVerificationStatus}
             authBusy={authBusy}
             authError={authError}
             cloudSyncStatus={cloudSyncStatus}
+            cloudSyncError={cloudSyncError}
+            onClearCloudSyncError={onClearCloudSyncError}
             onOpenAuthModal={openAuthModal}
             onSignInWithGoogle={() => {
               void onSignInWithGoogle?.();

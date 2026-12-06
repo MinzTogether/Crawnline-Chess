@@ -7,7 +7,11 @@ import {
   type StorageWriteResult,
   type UserProfile,
 } from '../types/preferences';
-import type { AuthAccountSummary, CloudSyncStatus } from '../hooks/usePreferencesController';
+import type {
+  AuthAccountSummary,
+  CloudSyncStatus,
+  PendingGuestMigrationInfo,
+} from '../hooks/usePreferencesController';
 import type { AuthModalMode } from './AuthModal';
 import { useI18n } from '../i18n/LanguageContext';
 
@@ -87,9 +91,18 @@ interface ProfileSectionProps {
   onUpdateProfile: (patch: Partial<UserProfile>) => StorageWriteResult | void;
   onOpenMatchRating: (pgn?: string, title?: string) => void;
   authUser?: AuthAccountSummary | null;
+  isEmailVerified?: boolean;
+  verificationEmailSent?: boolean;
+  pendingGuestMigration?: PendingGuestMigrationInfo | null;
+  onAcceptGuestMigration?: () => Promise<void> | void;
+  onDeclineGuestMigration?: () => void;
+  onResendVerificationEmail?: () => Promise<boolean>;
+  onRefreshVerificationStatus?: () => Promise<boolean>;
   authBusy?: boolean;
   authError?: string | null;
   cloudSyncStatus?: CloudSyncStatus;
+  cloudSyncError?: string | null;
+  onClearCloudSyncError?: () => void;
   onOpenAuthModal?: (mode: AuthModalMode) => void;
   onSignInWithGoogle?: () => void;
   onSignOutGoogle?: () => void;
@@ -104,9 +117,18 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   onUpdateProfile,
   onOpenMatchRating,
   authUser = null,
+  isEmailVerified = true,
+  verificationEmailSent = false,
+  pendingGuestMigration = null,
+  onAcceptGuestMigration,
+  onDeclineGuestMigration,
+  onResendVerificationEmail,
+  onRefreshVerificationStatus,
   authBusy = false,
   authError = null,
   cloudSyncStatus = 'local',
+  cloudSyncError = null,
+  onClearCloudSyncError,
   onOpenAuthModal,
   onSignInWithGoogle,
   onSignOutGoogle,
@@ -152,9 +174,11 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       ? t('cloudStatusSynced')
       : cloudSyncStatus === 'syncing'
         ? t('cloudStatusSyncing')
-        : cloudSyncStatus === 'error'
-          ? t('cloudStatusError')
-          : t('cloudStatusLocal');
+        : cloudSyncStatus === 'unverified'
+          ? 'Verify Email Required'
+          : cloudSyncStatus === 'error'
+            ? t('cloudStatusError')
+            : t('cloudStatusLocal');
 
   return (
     <div
@@ -184,16 +208,18 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   ? 'bg-[var(--app-accent)]/15 text-[var(--app-accent)] border-[var(--app-accent)]/35'
                   : cloudSyncStatus === 'syncing'
                     ? 'bg-[#5C9CE6]/15 text-[#5C9CE6] border-[#5C9CE6]/35'
-                    : cloudSyncStatus === 'error'
-                      ? 'bg-[#E04F4F]/15 text-[#E04F4F] border-[#E04F4F]/35'
-                      : 'bg-[var(--app-surface-2)] text-[var(--app-text-muted)] border-[var(--app-border-strong)]'
+                    : cloudSyncStatus === 'unverified'
+                      ? 'bg-[#D99B3C]/15 text-[#D99B3C] border-[#D99B3C]/35'
+                      : cloudSyncStatus === 'error'
+                        ? 'bg-[#E04F4F]/15 text-[#E04F4F] border-[#E04F4F]/35'
+                        : 'bg-[var(--app-surface-2)] text-[var(--app-text-muted)] border-[var(--app-border-strong)]'
               }`}
             >
               {cloudSyncStatus === 'synced' ? (
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               ) : cloudSyncStatus === 'syncing' ? (
                 <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
-              ) : cloudSyncStatus === 'error' ? (
+              ) : cloudSyncStatus === 'error' || cloudSyncStatus === 'unverified' ? (
                 <CloudOff className="w-3.5 h-3.5 shrink-0" />
               ) : (
                 <Cloud className="w-3.5 h-3.5 shrink-0" />
@@ -219,6 +245,25 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             <p data-testid="google-auth-error" className="text-xs text-[#E04F4F] font-semibold anim-soft-pop">
               {authError}
             </p>
+          )}
+
+          {cloudSyncError && (
+            <div
+              data-testid="cloud-sync-error-banner"
+              className="flex items-center justify-between gap-2 rounded-lg bg-[#E04F4F]/10 border border-[#E04F4F]/30 px-2.5 py-1.5 text-xs text-[#E04F4F] font-semibold anim-soft-pop"
+            >
+              <span className="truncate">{cloudSyncError}</span>
+              {onClearCloudSyncError && (
+                <button
+                  type="button"
+                  data-testid="dismiss-cloud-sync-error-btn"
+                  onClick={() => onClearCloudSyncError()}
+                  className="text-[11px] font-bold underline cursor-pointer shrink-0"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -277,6 +322,98 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           )}
         </div>
       </section>
+
+      {authUser && !isEmailVerified && (
+        <section
+          data-testid="email-verification-banner"
+          className="bg-[#D99B3C]/12 border border-[#D99B3C]/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 anim-soft-pop"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
+            <h3 className="text-xs font-extrabold text-[#D99B3C]">
+              Email Verification Required for Cloud Sync
+            </h3>
+            <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+              {verificationEmailSent
+                ? `Verification link sent to ${authUser.email ?? 'your email'}. Please click the link in your inbox, then refresh your status below.`
+                : `Please verify ${authUser.email ?? 'your email address'} to enable Firestore cloud synchronization across devices.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="resend-verification-btn"
+              disabled={authBusy}
+              onClick={() => {
+                void onResendVerificationEmail?.();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+            >
+              Resend Verification Email
+            </button>
+            <button
+              type="button"
+              data-testid="refresh-verification-btn"
+              disabled={authBusy}
+              onClick={() => {
+                void onRefreshVerificationStatus?.();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+            >
+              I&apos;ve Verified — Refresh Status
+            </button>
+          </div>
+        </section>
+      )}
+
+      {authUser && pendingGuestMigration && (
+        <section
+          data-testid="guest-migration-consent-banner"
+          className="bg-[var(--app-surface)] border border-[var(--app-accent)]/45 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 anim-soft-pop"
+        >
+          <div className="flex flex-col gap-1 min-w-0">
+            <h3 className="text-xs font-extrabold text-[var(--app-accent)]">
+              Import Local Guest Data into This Account?
+            </h3>
+            <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
+              We found local guest data on this browser (
+              {[
+                pendingGuestMigration.hasCustomProfile
+                  ? `profile "${pendingGuestMigration.guestDisplayName}"`
+                  : null,
+                pendingGuestMigration.hasCustomPreferences ? 'custom settings' : null,
+                pendingGuestMigration.hasMatches
+                  ? `${pendingGuestMigration.guestMatchCount} match(es)`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              ). Would you like to merge it into your signed-in account or keep it separate?
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="decline-guest-migration-btn"
+              disabled={authBusy}
+              onClick={() => onDeclineGuestMigration?.()}
+              className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+            >
+              Keep Separate
+            </button>
+            <button
+              type="button"
+              data-testid="accept-guest-migration-btn"
+              disabled={authBusy}
+              onClick={() => {
+                void onAcceptGuestMigration?.();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
+            >
+              Import Guest Data
+            </button>
+          </div>
+        </section>
+      )}
 
       <section
         style={{ '--stagger': 1 } as React.CSSProperties}

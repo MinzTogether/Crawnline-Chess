@@ -65,6 +65,104 @@ export function parseUciInfoLine(line: string, sideToMove: Color): EngineLine | 
   };
 }
 
+export function isValidFenString(fen: string): boolean {
+  if (typeof fen !== 'string') return false;
+  const trimmed = fen.trim();
+  if (!trimmed) return false;
+  const fields = trimmed.split(/\s+/);
+  if (fields.length < 4 || fields.length > 6) return false;
+
+  const ranks = fields[0].split('/');
+  if (ranks.length !== 8) return false;
+
+  for (const rank of ranks) {
+    let fileCount = 0;
+    for (const ch of rank) {
+      if (ch >= '1' && ch <= '8') {
+        fileCount += parseInt(ch, 10);
+      } else if (/^[prnbqkPRNBQK]$/.test(ch)) {
+        fileCount += 1;
+      } else {
+        return false;
+      }
+    }
+    if (fileCount !== 8) return false;
+  }
+
+  if (fields[1] !== 'w' && fields[1] !== 'b') return false;
+  if (!/^(-|[KQkqA-Ha-h]{1,4})$/.test(fields[2])) return false;
+  if (!/^(-|[a-h][36])$/.test(fields[3])) return false;
+
+  if (fields[4] !== undefined && !/^\d+$/.test(fields[4])) return false;
+  if (fields[5] !== undefined && !/^[1-9]\d*$/.test(fields[5])) return false;
+
+  return true;
+}
+
+export function getSideToMoveFromFen(fen: string): Color {
+  const parts = fen.trim().split(/\s+/);
+  return parts[1] === 'b' ? 'b' : 'w';
+}
+
+export function buildUciSetOptionCommand(
+  name: string,
+  value: string | number | boolean
+): string {
+  const cleanName = name.trim();
+  const formattedValue = typeof value === 'boolean' ? (value ? 'true' : 'false') : String(value).trim();
+  return `setoption name ${cleanName} value ${formattedValue}`;
+}
+
+export function buildUciPositionCommand(
+  fen: string,
+  moves?: ReadonlyArray<string>
+): string {
+  const cleanFen = fen.trim();
+  const base =
+    cleanFen === 'startpos' ? 'position startpos' : `position fen ${cleanFen}`;
+  if (!moves || moves.length === 0) {
+    return base;
+  }
+  const validMoves = moves
+    .map((m) => m.trim())
+    .filter((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m));
+  if (validMoves.length === 0) {
+    return base;
+  }
+  return `${base} moves ${validMoves.join(' ')}`;
+}
+
+export interface UciGoOptions {
+  depth?: number;
+  moveTimeMs?: number;
+  nodes?: number;
+  infinite?: boolean;
+}
+
+export function buildUciGoCommand(options: UciGoOptions = {}): string {
+  if (options.infinite) {
+    return 'go infinite';
+  }
+  const parts: string[] = ['go'];
+  if (typeof options.depth === 'number' && Number.isFinite(options.depth) && options.depth > 0) {
+    parts.push('depth', String(Math.floor(options.depth)));
+  }
+  if (
+    typeof options.moveTimeMs === 'number' &&
+    Number.isFinite(options.moveTimeMs) &&
+    options.moveTimeMs > 0
+  ) {
+    parts.push('movetime', String(Math.floor(options.moveTimeMs)));
+  }
+  if (typeof options.nodes === 'number' && Number.isFinite(options.nodes) && options.nodes > 0) {
+    parts.push('nodes', String(Math.floor(options.nodes)));
+  }
+  if (parts.length === 1) {
+    parts.push('depth', '14');
+  }
+  return parts.join(' ');
+}
+
 export function parseBestMoveLine(line: string): { bestMove: string | null; ponder: string | null } | null {
   if (!line.startsWith('bestmove ')) return null;
   const tokens = line.trim().split(/\s+/);

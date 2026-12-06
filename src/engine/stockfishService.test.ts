@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bootStockfishWorker,
+  createStockfishUciService,
   StockfishAnalyzer,
   StockfishOpponent,
   type BootableWorkerEventMap,
@@ -955,4 +956,88 @@ test('StockfishOpponent.computeMoveDetailed distinguishes move, no_move, cancell
   opponent.terminate();
   assert.deepEqual(await p7, { status: 'cancelled', reason: 'terminated' });
 });
+
+test('StockfishUciService and evaluatePosition send FEN via UCI protocol and return evaluation scores and MultiPV recommended lines of play', async () => {
+  const harness = createBootedHarness();
+  const service = createStockfishUciService({ workerFactory: harness.factory });
+
+  const invalidRes = await service.evaluateFen('not-a-valid-fen');
+  assert.equal(invalidRes.status, 'error');
+  assert.equal(invalidRes.score, null);
+  assert.deepEqual(invalidRes.lines, []);
+
+  const progressDepths: number[] = [];
+  const evalPromise = service.evaluateFen(START_FEN, {
+    depth: 14,
+    multiPv: 3,
+    moveTimeMs: 600,
+    onUpdate: (snap) => {
+      progressDepths.push(snap.depth);
+    },
+  });
+
+  await flushAsync();
+  const worker = harness.latest();
+  assert.ok(worker.sent.includes('setoption name MultiPV value 3'));
+  assert.ok(worker.sent.includes('isready'));
+
+  worker.emit('message', { data: 'readyok' });
+  assert.ok(worker.sent.includes(`position fen ${START_FEN}`));
+  assert.ok(worker.sent.includes('go depth 14 movetime 600'));
+
+  worker.emit('message', {
+    data: [
+      'info depth 14 seldepth 20 multipv 1 score cp 34 nodes 140000 nps 520000 pv e2e4 e7e5 g1f3 b8c6',
+      'info depth 14 seldepth 19 multipv 2 score cp 28 nodes 140000 nps 520000 pv d2d4 d7d5 c2c4 e7e6',
+      'info depth 14 seldepth 18 multipv 3 score cp 21 nodes 140000 nps 520000 pv g1f3 d7d5 d2d4 g8f6',
+      'bestmove e2e4 ponder e7e5',
+    ].join('\n'),
+  });
+
+  const result = await evalPromise;
+  assert.equal(result.status, 'completed');
+  if (result.status === 'completed') {
+    assert.equal(result.fen, START_FEN);
+    assert.deepEqual(result.score, { type: 'cp', value: 34 });
+    assert.equal(result.formattedScore, '+0.34');
+    assert.ok(result.whiteWinProbability > 50);
+    assert.equal(result.bestMoveUci, 'e2e4');
+    assert.equal(result.bestMoveSan, 'e4');
+    assert.equal(result.ponderUci, 'e7e5');
+    assert.equal(result.depth, 14);
+    assert.equal(result.nodes, 140000);
+    assert.equal(result.nps, 520000);
+    assert.equal(result.lines.length, 3);
+    assert.deepEqual(result.lines[0].pvUci, ['e2e4', 'e7e5', 'g1f3', 'b8c6']);
+    assert.deepEqual(result.lines[0].pvSan, ['e4', 'e5', 'Nf3', 'Nc6']);
+    assert.deepEqual(result.lines[1].pvSan, ['d4', 'd5', 'c4', 'e6']);
+    assert.deepEqual(result.lines[2].pvSan, ['Nf3', 'd5', 'd4', 'Nf6']);
+  }
+  assert.ok(progressDepths.includes(14));
+
+  const blackEvalPromise = service.evaluateFen(AFTER_E4_FEN, { depth: 12, multiPv: 2 });
+  await flushAsync();
+  worker.emit('message', { data: 'readyok' });
+  worker.emit('message', {
+    data: [
+      'info depth 12 seldepth 16 multipv 1 score cp -30 nodes 80000 nps 400000 pv e7e5 g1f3 b8c6',
+      'info depth 12 seldepth 15 multipv 2 score cp -22 nodes 80000 nps 400000 pv c7c5 g1f3 d7d6',
+      'bestmove e7e5 ponder g1f3',
+    ].join('\n'),
+  });
+
+  const blackResult = await blackEvalPromise;
+  assert.equal(blackResult.status, 'completed');
+  if (blackResult.status === 'completed') {
+    assert.deepEqual(blackResult.score, { type: 'cp', value: 30 });
+    assert.equal(blackResult.bestMoveUci, 'e7e5');
+    assert.equal(blackResult.bestMoveSan, 'e5');
+    assert.equal(blackResult.lines.length, 2);
+    assert.deepEqual(blackResult.lines[0].pvSan, ['e5', 'Nf3', 'Nc6']);
+    assert.deepEqual(blackResult.lines[1].pvSan, ['c5', 'Nf3', 'd6']);
+  }
+
+  service.terminate();
+});
+
 

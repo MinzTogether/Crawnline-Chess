@@ -4,6 +4,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -23,6 +25,8 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 export {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -45,16 +49,21 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
+    isAuthenticated: boolean;
+    emailVerified: boolean | null;
+    isAnonymous: boolean | null;
+    providerIds: string[];
   };
+}
+
+export interface CloudOperationResult {
+  ok: boolean;
+  error: FirestoreErrorInfo | null;
+}
+
+export function redactFirestorePath(path: string | null): string | null {
+  if (!path) return null;
+  return path.replace(/(^|\/)users\/[^/]+/g, '$1users/[redacted-uid]');
 }
 
 export function buildFirestoreErrorInfo(
@@ -62,33 +71,42 @@ export function buildFirestoreErrorInfo(
   operationType: OperationType,
   path: string | null
 ): FirestoreErrorInfo {
+  const currentUser = auth.currentUser;
+  const providerIds = Array.isArray(currentUser?.providerData)
+    ? currentUser.providerData
+        .map((provider) => provider?.providerId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    : [];
+
   return {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      isAuthenticated: Boolean(currentUser),
+      emailVerified: currentUser ? Boolean(currentUser.emailVerified) : null,
+      isAnonymous: currentUser ? Boolean(currentUser.isAnonymous) : null,
+      providerIds,
     },
     operationType,
-    path,
+    path: redactFirestorePath(path),
   };
+}
+
+export function recordFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): FirestoreErrorInfo {
+  const errInfo = buildFirestoreErrorInfo(error, operationType, path);
+  console.warn('Firestore sync error:', JSON.stringify(errInfo));
+  return errInfo;
 }
 
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
-  const errInfo = buildFirestoreErrorInfo(error, operationType, path);
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+): FirestoreErrorInfo {
+  return recordFirestoreError(error, operationType, path);
 }
 
 let connectionTested = false;

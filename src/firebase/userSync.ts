@@ -328,6 +328,145 @@ export function buildSavedMatchPayload(
   };
 }
 
+export function computeSavedMatchSignature(
+  match: Partial<SavedMatch> & Record<string, unknown>
+): string {
+  const whiteAccuracy =
+    typeof match.whiteAccuracy === 'number' &&
+    Number.isFinite(match.whiteAccuracy) &&
+    match.whiteAccuracy >= 0
+      ? Number(Math.min(100, Math.max(0, match.whiteAccuracy)).toFixed(1))
+      : -1;
+  const blackAccuracy =
+    typeof match.blackAccuracy === 'number' &&
+    Number.isFinite(match.blackAccuracy) &&
+    match.blackAccuracy >= 0
+      ? Number(Math.min(100, Math.max(0, match.blackAccuracy)).toFixed(1))
+      : -1;
+  const whiteGameElo =
+    typeof match.whiteGameElo === 'number' &&
+    Number.isFinite(match.whiteGameElo) &&
+    match.whiteGameElo >= 400
+      ? Math.round(Math.min(2900, Math.max(400, match.whiteGameElo)))
+      : -1;
+  const blackGameElo =
+    typeof match.blackGameElo === 'number' &&
+    Number.isFinite(match.blackGameElo) &&
+    match.blackGameElo >= 400
+      ? Math.round(Math.min(2900, Math.max(400, match.blackGameElo)))
+      : -1;
+  const userSide =
+    match.userSide === 'w' || match.userSide === 'b' || match.userSide === 'both'
+      ? match.userSide
+      : 'w';
+
+  return JSON.stringify({
+    date: typeof match.date === 'string' ? match.date : '',
+    whiteName: typeof match.whiteName === 'string' ? match.whiteName : '',
+    blackName: typeof match.blackName === 'string' ? match.blackName : '',
+    result: typeof match.result === 'string' ? match.result : '*',
+    reason: typeof match.reason === 'string' ? match.reason : '',
+    openingName: typeof match.openingName === 'string' ? match.openingName : '',
+    movesCount: typeof match.movesCount === 'number' ? match.movesCount : 0,
+    pgn: typeof match.pgn === 'string' ? match.pgn : '',
+    whiteAccuracy,
+    blackAccuracy,
+    whiteGameElo,
+    blackGameElo,
+    userSide,
+  });
+}
+
+export interface SavedMatchSyncItem {
+  matchId: string;
+  match: SavedMatch;
+  signature: string;
+  sortOrder: number;
+}
+
+export interface SavedMatchSyncPlan {
+  retainedMatches: SavedMatch[];
+  toCreate: SavedMatchSyncItem[];
+  toUpdate: SavedMatchSyncItem[];
+  unchanged: string[];
+  toDelete: string[];
+}
+
+export function planSavedMatchesSync(
+  matches: SavedMatch[],
+  remoteSignatures: ReadonlyMap<string, string>,
+  baseOrderMs = Date.now(),
+  maxMatches = MAX_SAVED_MATCHES
+): SavedMatchSyncPlan {
+  const cap = Math.max(1, Math.min(MAX_SAVED_MATCHES, Math.floor(maxMatches)));
+  const retainedMatches: SavedMatch[] = [];
+  const retainedIds = new Set<string>();
+  const toCreate: SavedMatchSyncItem[] = [];
+  const toUpdate: SavedMatchSyncItem[] = [];
+  const unchanged: string[] = [];
+
+  for (let idx = 0; idx < matches.length && retainedMatches.length < cap; idx++) {
+    const rawMatch = matches[idx];
+    const matchId = sanitizeFirestoreId(rawMatch.id, `match-${idx + 1}`);
+    if (retainedIds.has(matchId)) continue;
+    retainedIds.add(matchId);
+
+    const normalizedMatch: SavedMatch = { ...rawMatch, id: matchId };
+    retainedMatches.push(normalizedMatch);
+
+    const signature = computeSavedMatchSignature(
+      normalizedMatch as unknown as Partial<SavedMatch> & Record<string, unknown>
+    );
+    const sortOrder = Math.max(0, Math.round(baseOrderMs - (retainedMatches.length - 1) * 1000));
+    const existingSig = remoteSignatures.get(matchId);
+
+    if (existingSig === undefined) {
+      toCreate.push({ matchId, match: normalizedMatch, signature, sortOrder });
+    } else if (existingSig !== signature) {
+      toUpdate.push({ matchId, match: normalizedMatch, signature, sortOrder });
+    } else {
+      unchanged.push(matchId);
+    }
+  }
+
+  const toDelete: string[] = [];
+  for (const remoteId of remoteSignatures.keys()) {
+    if (!retainedIds.has(remoteId)) {
+      toDelete.push(remoteId);
+    }
+  }
+
+  return {
+    retainedMatches,
+    toCreate,
+    toUpdate,
+    unchanged,
+    toDelete,
+  };
+}
+
+export function findExcessRemoteMatchIds(
+  docs: Array<Record<string, unknown>>,
+  maxMatches = MAX_SAVED_MATCHES
+): string[] {
+  const cap = Math.max(1, Math.min(MAX_SAVED_MATCHES, Math.floor(maxMatches)));
+  const sorted = [...docs].sort((a, b) => {
+    const aOrder = typeof a.sortOrder === 'number' ? a.sortOrder : 0;
+    const bOrder = typeof b.sortOrder === 'number' ? b.sortOrder : 0;
+    return bOrder - aOrder;
+  });
+
+  const excessIds: string[] = [];
+  for (let idx = cap; idx < sorted.length; idx++) {
+    const docData = sorted[idx];
+    const rawId = typeof docData.id === 'string' ? docData.id.trim() : '';
+    if (rawId) {
+      excessIds.push(rawId);
+    }
+  }
+  return excessIds;
+}
+
 export function parseSavedMatchDocs(docs: Array<Record<string, unknown>>): SavedMatch[] {
   const sorted = [...docs].sort((a, b) => {
     const aOrder = typeof a.sortOrder === 'number' ? a.sortOrder : 0;

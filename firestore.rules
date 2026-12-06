@@ -10,8 +10,12 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid != null;
     }
 
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return isVerifiedUser() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -29,6 +33,148 @@ service cloud.firestore {
     function isParentUserOwner(userId) {
       return exists(/databases/$(database)/documents/users/$(userId)) &&
         get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function validAppThemes() {
+      return [
+        'dark-slate',
+        'midnight-emerald',
+        'walnut-lounge',
+        'light-classic',
+        'obsidian-cyber',
+        'deep-ocean',
+        'amethyst-velvet',
+        'crimson-noir',
+        'jade-temple',
+        'nordic-frost',
+        'desert-parchment',
+        'sakura-daylight',
+        'solar-amber',
+        'arctic-mint',
+        'cobalt-carbon',
+        'emerald-velvet',
+        'rosewood-atelier',
+        'titanium-mist',
+        'monochrome-ink',
+        'indigo-nebula',
+        'copper-forge',
+        'matcha-noir',
+        'burgundy-club',
+        'teal-abyss',
+        'ivory-linen',
+        'matcha-studio',
+        'lavender-cloud',
+        'champagne-silk',
+        'porcelain-slate',
+        'terracotta-sun',
+        'chesscom-dark',
+        'chesscom-charcoal',
+        'chesscom-wood',
+        'chesscom-blue',
+        'chesscom-purple',
+        'chesscom-red',
+        'chesscom-light',
+        'chesscom-sky'
+      ];
+    }
+
+    function validAppIcons() {
+      return [
+        'white-king',
+        'white-queen',
+        'white-rook',
+        'white-bishop',
+        'white-knight',
+        'white-pawn',
+        'black-king',
+        'black-queen',
+        'black-rook',
+        'black-bishop',
+        'black-knight',
+        'black-pawn',
+        'pastel-king',
+        'pastel-queen',
+        'pastel-rook',
+        'pastel-bishop',
+        'pastel-knight',
+        'pastel-pawn'
+      ];
+    }
+
+    function validBoardThemes() {
+      return [
+        'tournament',
+        'walnut',
+        'slate',
+        'graphite',
+        'jade-glass',
+        'ocean-reef',
+        'royal-amethyst',
+        'marble-cream',
+        'terracotta',
+        'obsidian-neon',
+        'sakura-blush',
+        'honey-birch',
+        'arctic-ice',
+        'crimson-mahogany',
+        'emerald-felt',
+        'rosewood-royale',
+        'midnight-gold',
+        'olive-grove',
+        'nordic-ash',
+        'cobalt-tournament',
+        'espresso-oak',
+        'lavender-mist',
+        'copper-patina',
+        'matcha-zen',
+        'sandstone-dune',
+        'plum-velvet',
+        'carbon-monolith',
+        'coral-bay',
+        'alpine-pine',
+        'gilded-onyx',
+        'cc-green',
+        'cc-brown',
+        'cc-icy-sea',
+        'cc-blue',
+        'cc-walnut',
+        'cc-tournament',
+        'cc-newspaper',
+        'cc-glass',
+        'cc-purple',
+        'cc-bubblegum',
+        'cc-burled-wood',
+        'cc-dark-wood',
+        'cc-orange',
+        'cc-tan',
+        'cc-red',
+        'cc-sky'
+      ];
+    }
+
+    function validPieceStyles() {
+      return [
+        'classic',
+        'staunton-neo',
+        'bauhaus-geo',
+        'pixel-retro',
+        'gothic-spire',
+        'minimal-flat',
+        'monogram-coin',
+        'art-deco',
+        'ivory',
+        'gold',
+        'jade-crystal',
+        'sapphire-ice',
+        'crimson-ruby',
+        'obsidian-chrome',
+        'amethyst-dusk',
+        'rose-quartz',
+        'arctic-glass',
+        'vintage-cedar',
+        'emerald-mint',
+        'solar-bronze'
+      ];
     }
 
     function userAccountAllKeys() {
@@ -107,15 +253,19 @@ service cloud.firestore {
       return data.appTheme is string &&
         data.appTheme.size() >= 1 &&
         data.appTheme.size() <= 40 &&
+        data.appTheme in validAppThemes() &&
         data.appIcon is string &&
         data.appIcon.size() >= 1 &&
         data.appIcon.size() <= 40 &&
+        data.appIcon in validAppIcons() &&
         data.boardTheme is string &&
         data.boardTheme.size() >= 1 &&
         data.boardTheme.size() <= 40 &&
+        data.boardTheme in validBoardThemes() &&
         data.pieceStyle is string &&
         data.pieceStyle.size() >= 1 &&
         data.pieceStyle.size() <= 40 &&
+        data.pieceStyle in validPieceStyles() &&
         data.language is string &&
         data.language.size() >= 2 &&
         data.language.size() <= 8 &&
@@ -149,7 +299,8 @@ service cloud.firestore {
         data.impactIntensity <= 200 &&
         data.animationEasing is string &&
         data.animationEasing.size() >= 1 &&
-        data.animationEasing.size() <= 32;
+        data.animationEasing.size() <= 32 &&
+        data.animationEasing in ['linear', 'ease-out', 'smooth', 'snappy', 'spring', 'cinematic'];
     }
 
     function isValidUserMotionTogglesPart(data) {
@@ -175,6 +326,14 @@ service cloud.firestore {
         data.soundPack is string &&
         data.soundPack.size() >= 1 &&
         data.soundPack.size() <= 32 &&
+        data.soundPack in [
+          'classic-wood',
+          'marble-hall',
+          'arcade-8bit',
+          'zen-bamboo',
+          'cyber-synth',
+          'mechanical-click'
+        ] &&
         data.soundVolume is int &&
         data.soundVolume >= 0 &&
         data.soundVolume <= 100 &&

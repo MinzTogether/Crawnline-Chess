@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildUciGoCommand,
+  buildUciPositionCommand,
+  buildUciSetOptionCommand,
   calculateAverageAccuracy,
   classifyMove,
   evalToBarPercent,
   evalToWhiteWinProbability,
   formatEvalScore,
+  getSideToMoveFromFen,
+  isValidFenString,
   parseBestMoveLine,
   parseUciInfoLine,
 } from './uciParser';
@@ -172,4 +177,25 @@ test('classifyMove awards brilliant for equalizing and near-zero-loss tactical s
   assert.equal(losingSac.classification, 'best');
 });
 
+test('isValidFenString, getSideToMoveFromFen, and UCI command builders format UCI protocol strings accurately', () => {
+  const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const blackFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
+  assert.equal(isValidFenString(startFen), true);
+  assert.equal(isValidFenString(blackFen), true);
+  assert.equal(isValidFenString('invalid-fen'), false);
+  assert.equal(isValidFenString('8/8/8/8/8/8/8/7 w - - 0 1'), false);
 
+  assert.equal(getSideToMoveFromFen(startFen), 'w');
+  assert.equal(getSideToMoveFromFen(blackFen), 'b');
+
+  assert.equal(buildUciSetOptionCommand('MultiPV', 3), 'setoption name MultiPV value 3');
+  assert.equal(buildUciSetOptionCommand('UCI_Chess960', true), 'setoption name UCI_Chess960 value true');
+  assert.equal(buildUciPositionCommand(startFen), `position fen ${startFen}`);
+  assert.equal(
+    buildUciPositionCommand('startpos', ['e2e4', 'e7e5', 'g1f3']),
+    'position startpos moves e2e4 e7e5 g1f3'
+  );
+  assert.equal(buildUciGoCommand({ depth: 16 }), 'go depth 16');
+  assert.equal(buildUciGoCommand({ depth: 12, moveTimeMs: 450 }), 'go depth 12 movetime 450');
+  assert.equal(buildUciGoCommand({ infinite: true }), 'go infinite');
+});

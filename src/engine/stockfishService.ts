@@ -3,7 +3,17 @@ import type { EngineAnalysis, EngineLine, EvalScore, StockfishLevel } from '../t
 import { uciLineToSan } from '../game/chessLogic';
 import { uciLineToSan960, type Chess960CastlingRights } from '../game/chess960';
 import { resolvePublicAssetUrl } from '../utils/assetUrl';
-import { parseBestMoveLine, parseUciInfoLine } from './uciParser';
+import {
+  buildUciGoCommand,
+  buildUciPositionCommand,
+  buildUciSetOptionCommand,
+  evalToWhiteWinProbability,
+  formatEvalScore,
+  getSideToMoveFromFen,
+  isValidFenString,
+  parseBestMoveLine,
+  parseUciInfoLine,
+} from './uciParser';
 
 export type StockfishBackend = 'wasm' | 'asmjs';
 
@@ -70,6 +80,58 @@ export type EvaluateOnceResult =
       error: string;
     };
 
+export interface EvaluatePositionOptions {
+  depth?: number;
+  multiPv?: number;
+  moveTimeMs?: number;
+  chess960?: boolean;
+  engineFen?: string;
+  chess960Rights?: Chess960CastlingRights;
+  onUpdate?: (analysis: EngineAnalysis) => void;
+}
+
+export type EvaluatePositionResult =
+  | {
+      status: 'completed';
+      fen: string;
+      score: EvalScore;
+      formattedScore: string;
+      whiteWinProbability: number;
+      bestMoveUci: string | null;
+      bestMoveSan: string | null;
+      ponderUci: string | null;
+      depth: number;
+      nodes: number;
+      nps: number;
+      lines: EngineLine[];
+    }
+  | {
+      status: 'cancelled';
+      fen: string;
+      score: null;
+      bestMoveUci: null;
+      bestMoveSan: null;
+      ponderUci: null;
+      depth: number;
+      nodes: number;
+      nps: number;
+      lines: [];
+      reason: string;
+    }
+  | {
+      status: 'timeout' | 'error';
+      fen: string;
+      score: null;
+      bestMoveUci: null;
+      bestMoveSan: null;
+      ponderUci: null;
+      depth: number;
+      nodes: number;
+      nps: number;
+      lines: [];
+      error: string;
+    };
+
 export interface StockfishAnalyzerTimeouts {
   handshakeTimeoutMs?: number;
   syncTimeoutMs?: number;
@@ -113,8 +175,7 @@ export function detectWasmSupport(): boolean {
 }
 
 function getTurnFromFen(fen: string): Color {
-  const parts = fen.split(' ');
-  return parts[1] === 'b' ? 'b' : 'w';
+  return getSideToMoveFromFen(fen);
 }
 
 function toError(err: unknown, fallbackMessage: string): Error {
@@ -293,10 +354,12 @@ interface PendingJob {
   chess960Rights?: Chess960CastlingRights;
   depth: number;
   multiPv: number;
+  moveTimeMs?: number;
   mode: 'stream' | 'single';
   onUpdate?: (analysis: EngineAnalysis) => void;
   onError?: (error: Error) => void;
   resolveSingle?: (result: EvaluateOnceResult) => void;
+  resolvePosition?: (result: EvaluatePositionResult) => void;
 }
 
 export class StockfishAnalyzer {
@@ -488,6 +551,14 @@ export class StockfishAnalyzer {
     }
   }
 
+  private settlePositionJob(job: PendingJob | null, result: EvaluatePositionResult) {
+    if (job?.mode === 'single' && job.resolvePosition) {
+      const resolve = job.resolvePosition;
+      job.resolvePosition = undefined;
+      resolve(result);
+    }
+  }
+
   private settleJobCancelled(job: PendingJob | null, reason = 'cancelled') {
     this.settleSingleJob(job, {
       status: 'cancelled',
@@ -495,6 +566,21 @@ export class StockfishAnalyzer {
       bestMove: null,
       reason,
     });
+    if (job) {
+      this.settlePositionJob(job, {
+        status: 'cancelled',
+        fen: job.fen,
+        score: null,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        ponderUci: null,
+        depth: 0,
+        nodes: 0,
+        nps: 0,
+        lines: [],
+        reason,
+      });
+    }
   }
 
   private failJob(job: PendingJob | null, kind: 'error' | 'timeout', message: string) {
@@ -504,6 +590,19 @@ export class StockfishAnalyzer {
         status: kind,
         score: null,
         bestMove: null,
+        error: message,
+      });
+      this.settlePositionJob(job, {
+        status: kind,
+        fen: job.fen,
+        score: null,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        ponderUci: null,
+        depth: 0,
+        nodes: 0,
+        nps: 0,
+        lines: [],
         error: message,
       });
     } else if (job.onError) {
@@ -615,11 +714,11 @@ export class StockfishAnalyzer {
 
     if (job.multiPv !== this.currentMultiPv) {
       this.currentMultiPv = job.multiPv;
-      if (!this.postToWorker(`setoption name MultiPV value ${job.multiPv}`)) return;
+      if (!this.postToWorker(buildUciSetOptionCommand('MultiPV', job.multiPv))) return;
     }
     if (job.chess960 !== this.currentChess960) {
       this.currentChess960 = job.chess960;
-      if (!this.postToWorker(`setoption name UCI_Chess960 value ${job.chess960 ? 'true' : 'false'}`)) {
+      if (!this.postToWorker(buildUciSetOptionCommand('UCI_Chess960', job.chess960))) {
         return;
       }
     }
@@ -672,8 +771,8 @@ export class StockfishAnalyzer {
             const job = this.activeJob;
             this.phase = 'searching';
             this.armSearchTimeout(job);
-            if (!this.postToWorker(`position fen ${job.engineFen}`)) return;
-            if (!this.postToWorker(`go depth ${job.depth}`)) return;
+            if (!this.postToWorker(buildUciPositionCommand(job.engineFen))) return;
+            if (!this.postToWorker(buildUciGoCommand({ depth: job.depth, moveTimeMs: job.moveTimeMs }))) return;
           } else {
             this.phase = 'idle';
           }
@@ -702,6 +801,10 @@ export class StockfishAnalyzer {
           this.phase = 'idle';
           this.activeJob = null;
 
+          if (finishedJob.onUpdate) {
+            this.emitUpdate(finishedJob, false);
+          }
+
           if (finishedJob.mode === 'single') {
             const topLine = this.linesMap.get(1);
             if (topLine) {
@@ -710,16 +813,54 @@ export class StockfishAnalyzer {
                 score: topLine.score,
                 bestMove: best.bestMove,
               });
+              if (finishedJob.resolvePosition) {
+                const sortedLines = this.buildSortedLinesWithSan(finishedJob);
+                const resolvedBestUci = best.bestMove ?? sortedLines[0]?.pvUci[0] ?? null;
+                let bestMoveSan: string | null = sortedLines[0]?.pvSan[0] ?? null;
+                if (resolvedBestUci && sortedLines[0]?.pvUci[0] !== resolvedBestUci) {
+                  const sanArr =
+                    finishedJob.chess960 && finishedJob.chess960Rights
+                      ? uciLineToSan960(finishedJob.fen, finishedJob.chess960Rights, [resolvedBestUci], 1)
+                      : uciLineToSan(finishedJob.fen, [resolvedBestUci], 1);
+                  bestMoveSan = sanArr[0] ?? bestMoveSan;
+                }
+                this.settlePositionJob(finishedJob, {
+                  status: 'completed',
+                  fen: finishedJob.fen,
+                  score: topLine.score,
+                  formattedScore: formatEvalScore(topLine.score, true),
+                  whiteWinProbability: evalToWhiteWinProbability(topLine.score),
+                  bestMoveUci: resolvedBestUci,
+                  bestMoveSan,
+                  ponderUci: best.ponder,
+                  depth: this.latestDepth || topLine.depth,
+                  nodes: this.latestNodes || topLine.nodes,
+                  nps: this.latestNps || topLine.nps,
+                  lines: sortedLines,
+                });
+              }
             } else {
+              const errMsg = 'Stockfish completed without returning an evaluation score';
               this.settleSingleJob(finishedJob, {
                 status: 'error',
                 score: null,
                 bestMove: null,
-                error: 'Stockfish completed without returning an evaluation score',
+                error: errMsg,
+              });
+              this.settlePositionJob(finishedJob, {
+                status: 'error',
+                fen: finishedJob.fen,
+                score: null,
+                bestMoveUci: null,
+                bestMoveSan: null,
+                ponderUci: null,
+                depth: 0,
+                nodes: 0,
+                nps: 0,
+                lines: [],
+                error: errMsg,
               });
             }
-          } else if (finishedJob.mode === 'stream' && finishedJob.onUpdate) {
-            this.emitUpdate(finishedJob, false);
           }
 
           if (this.queuedJob) {
@@ -749,7 +890,7 @@ export class StockfishAnalyzer {
         if (parsedInfo.nodes > 0) this.latestNodes = parsedInfo.nodes;
         if (parsedInfo.nps > 0) this.latestNps = parsedInfo.nps;
 
-        if (this.activeJob.mode === 'stream' && this.activeJob.onUpdate) {
+        if (this.activeJob.onUpdate) {
           this.scheduleThrottledEmit(this.activeJob);
         }
       }
@@ -777,9 +918,8 @@ export class StockfishAnalyzer {
     }
   }
 
-  private emitUpdate(job: PendingJob, isSearching: boolean) {
-    if (!job.onUpdate) return;
-    const sortedLines = Array.from(this.linesMap.values())
+  private buildSortedLinesWithSan(job: PendingJob): EngineLine[] {
+    return Array.from(this.linesMap.values())
       .sort((a, b) => a.multipv - b.multipv)
       .map((line) => {
         const pvKey = line.pvUci.slice(0, 10).join(' ');
@@ -796,6 +936,11 @@ export class StockfishAnalyzer {
         }
         return line.pvSan === pvSan ? line : { ...line, pvSan };
       });
+  }
+
+  private emitUpdate(job: PendingJob, isSearching: boolean) {
+    if (!job.onUpdate) return;
+    const sortedLines = this.buildSortedLinesWithSan(job);
     const bestFromLine = sortedLines[0]?.pvUci[0] ?? null;
 
     job.onUpdate({
@@ -815,6 +960,7 @@ export class StockfishAnalyzer {
     options: {
       depth: number;
       multiPv: number;
+      moveTimeMs?: number;
       chess960?: boolean;
       engineFen?: string;
       chess960Rights?: Chess960CastlingRights;
@@ -840,11 +986,127 @@ export class StockfishAnalyzer {
       chess960: Boolean(options.chess960),
       chess960Rights: options.chess960Rights,
       depth: Math.max(8, Math.min(22, options.depth)),
-      multiPv: Math.max(1, Math.min(3, options.multiPv)),
+      multiPv: Math.max(1, Math.min(5, options.multiPv)),
+      moveTimeMs: options.moveTimeMs,
       mode: 'stream',
       onUpdate,
       onError,
     });
+  }
+
+  async evaluatePosition(
+    fen: string,
+    options: EvaluatePositionOptions = {}
+  ): Promise<EvaluatePositionResult> {
+    const cleanFen = typeof fen === 'string' ? fen.trim() : '';
+    const targetEngineFen = (options.engineFen ?? cleanFen).trim();
+
+    if (!isValidFenString(cleanFen) || !isValidFenString(targetEngineFen)) {
+      return {
+        status: 'error',
+        fen: cleanFen,
+        score: null,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        ponderUci: null,
+        depth: 0,
+        nodes: 0,
+        nps: 0,
+        lines: [],
+        error: 'Invalid FEN string provided to Stockfish UCI service',
+      };
+    }
+
+    const stopGen = this.stopGeneration;
+    const reqGen = ++this.requestGeneration;
+    try {
+      await this.init();
+    } catch (err) {
+      if (this.stopGeneration !== stopGen || this.requestGeneration !== reqGen) {
+        return {
+          status: 'cancelled',
+          fen: cleanFen,
+          score: null,
+          bestMoveUci: null,
+          bestMoveSan: null,
+          ponderUci: null,
+          depth: 0,
+          nodes: 0,
+          nps: 0,
+          lines: [],
+          reason: this.stopGeneration !== stopGen ? 'stopped-during-init' : 'superseded-during-init',
+        };
+      }
+      return {
+        status: 'error',
+        fen: cleanFen,
+        score: null,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        ponderUci: null,
+        depth: 0,
+        nodes: 0,
+        nps: 0,
+        lines: [],
+        error: toError(err, 'Stockfish failed to initialize').message,
+      };
+    }
+
+    if (this.stopGeneration !== stopGen || this.requestGeneration !== reqGen) {
+      return {
+        status: 'cancelled',
+        fen: cleanFen,
+        score: null,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        ponderUci: null,
+        depth: 0,
+        nodes: 0,
+        nps: 0,
+        lines: [],
+        reason: this.stopGeneration !== stopGen ? 'stopped-during-init' : 'superseded-during-init',
+      };
+    }
+    if (!this.worker) {
+      return {
+        status: 'error',
+        fen: cleanFen,
+        score: null,
+        bestMoveUci: null,
+        bestMoveSan: null,
+        ponderUci: null,
+        depth: 0,
+        nodes: 0,
+        nps: 0,
+        lines: [],
+        error: 'Stockfish worker unavailable',
+      };
+    }
+
+    const depth = Math.max(6, Math.min(22, options.depth ?? 14));
+    const multiPv = Math.max(1, Math.min(5, options.multiPv ?? 3));
+
+    return new Promise<EvaluatePositionResult>((resolve) => {
+      this.scheduleJob({
+        fen: cleanFen,
+        engineFen: targetEngineFen,
+        chess960: Boolean(options.chess960),
+        chess960Rights: options.chess960Rights,
+        depth,
+        multiPv,
+        moveTimeMs: options.moveTimeMs,
+        mode: 'single',
+        onUpdate: options.onUpdate,
+        resolvePosition: resolve,
+      });
+    });
+  }
+
+  async evaluateFen(
+    fen: string,
+    options: EvaluatePositionOptions = {}
+  ): Promise<EvaluatePositionResult> {
+    return this.evaluatePosition(fen, options);
   }
 
   async evaluateOnce(
@@ -1329,3 +1591,102 @@ export class StockfishOpponent {
     await this.init();
   }
 }
+
+export interface StockfishUciServiceOptions {
+  workerFactory?: StockfishWorkerFactory;
+  analyzerTimeouts?: StockfishAnalyzerTimeouts;
+  opponentTimeouts?: StockfishOpponentTimeouts;
+}
+
+export class StockfishUciService {
+  private readonly analyzer: StockfishAnalyzer;
+  private readonly opponent: StockfishOpponent;
+
+  constructor(options: StockfishUciServiceOptions = {}) {
+    this.analyzer = new StockfishAnalyzer(options.workerFactory, options.analyzerTimeouts);
+    this.opponent = new StockfishOpponent(options.workerFactory, options.opponentTimeouts);
+  }
+
+  getAnalyzer(): StockfishAnalyzer {
+    return this.analyzer;
+  }
+
+  getOpponent(): StockfishOpponent {
+    return this.opponent;
+  }
+
+  async init(): Promise<void> {
+    await this.analyzer.init();
+  }
+
+  async evaluateFen(
+    fen: string,
+    options: EvaluatePositionOptions = {}
+  ): Promise<EvaluatePositionResult> {
+    return this.analyzer.evaluatePosition(fen, options);
+  }
+
+  async streamFenAnalysis(
+    fen: string,
+    options: {
+      depth?: number;
+      multiPv?: number;
+      moveTimeMs?: number;
+      chess960?: boolean;
+      engineFen?: string;
+      chess960Rights?: Chess960CastlingRights;
+    },
+    onUpdate: (analysis: EngineAnalysis) => void,
+    onError?: (error: Error) => void
+  ): Promise<void> {
+    await this.analyzer.analyzePosition(
+      fen,
+      {
+        depth: options.depth ?? 16,
+        multiPv: options.multiPv ?? 3,
+        moveTimeMs: options.moveTimeMs,
+        chess960: options.chess960,
+        engineFen: options.engineFen,
+        chess960Rights: options.chess960Rights,
+      },
+      onUpdate,
+      onError
+    );
+  }
+
+  async evaluateOnce(
+    fen: string,
+    depth = 11,
+    options?: { chess960?: boolean; engineFen?: string; chess960Rights?: Chess960CastlingRights }
+  ): Promise<EvaluateOnceResult> {
+    return this.analyzer.evaluateOnce(fen, depth, options);
+  }
+
+  async computeOpponentMove(
+    fen: string,
+    level: StockfishLevel,
+    chess960 = false
+  ): Promise<OpponentMoveResult> {
+    return this.opponent.computeMoveDetailed(fen, level, chess960);
+  }
+
+  stopAnalysis(): void {
+    this.analyzer.stop();
+  }
+
+  cancelOpponentMove(): void {
+    this.opponent.cancel();
+  }
+
+  terminate(): void {
+    this.analyzer.terminate();
+    this.opponent.terminate();
+  }
+}
+
+export function createStockfishUciService(
+  options: StockfishUciServiceOptions = {}
+): StockfishUciService {
+  return new StockfishUciService(options);
+}
+

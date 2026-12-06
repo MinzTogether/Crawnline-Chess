@@ -100,9 +100,18 @@ export default function App() {
     updateProfile,
     flushPendingPreferencesSave,
     authUser,
+    isEmailVerified,
+    verificationEmailSent,
+    pendingGuestMigration,
+    acceptGuestMigration,
+    declineGuestMigration,
+    resendVerificationEmail,
+    refreshEmailVerificationStatus,
     authBusy,
     authError,
     cloudSyncStatus,
+    cloudSyncError,
+    clearCloudSyncError,
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
@@ -1284,9 +1293,18 @@ export default function App() {
             onStartMatch={startMatch}
             onOpenMatchRating={handleOpenMatchRating}
             authUser={authUser}
+            isEmailVerified={isEmailVerified}
+            verificationEmailSent={verificationEmailSent}
+            pendingGuestMigration={pendingGuestMigration}
+            onAcceptGuestMigration={acceptGuestMigration}
+            onDeclineGuestMigration={declineGuestMigration}
+            onResendVerificationEmail={resendVerificationEmail}
+            onRefreshVerificationStatus={refreshEmailVerificationStatus}
             authBusy={authBusy}
             authError={authError}
             cloudSyncStatus={cloudSyncStatus}
+            cloudSyncError={cloudSyncError}
+            onClearCloudSyncError={clearCloudSyncError}
             onSignInWithGoogle={signInWithGoogle}
             onSignInWithEmail={signInWithEmail}
             onRegisterWithEmail={registerWithEmail}

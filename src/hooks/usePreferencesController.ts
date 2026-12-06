@@ -1,19 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   collection,
+  deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
+  clearGuestPartition,
+  getGuestMigrationDecision,
+  inspectGuestPartition,
+  loadPreferences,
   loadPreferencesWithStatus,
   loadProfile,
   loadSavedMatches,
+  MAX_SAVED_MATCHES,
   saveMatches,
   savePreferences,
   saveProfile,
+  setGuestMigrationDecision,
   type AppIconId,
   type AppPreferences,
   type SavedMatch,
@@ -26,48 +37,73 @@ import {
   createUserWithEmailAndPassword,
   db,
   googleProvider,
-  handleFirestoreError,
   onAuthStateChanged,
   OperationType,
+  recordFirestoreError,
+  reload,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateFirebaseAuthProfile,
+  type CloudOperationResult,
+  type FirestoreErrorInfo,
   type User,
 } from '../firebase/client';
 import {
   buildSavedMatchPayload,
   buildUserAccountPayload,
   buildUserAccountUpdatePayload,
+  computeSavedMatchSignature,
+  findExcessRemoteMatchIds,
   mergeGoogleIdentityIntoProfile,
   parseSavedMatchDocs,
   parseUserAccountDoc,
-  sanitizeFirestoreId,
+  planSavedMatchesSync,
 } from '../firebase/userSync';
 import { resolveAnimationTokens } from '../utils/animationConfig';
 import { resolveAppIconId } from '../utils/appIconCatalog';
 import { applyNativeAppIcon } from '../utils/nativeAppIcon';
 import { syncBrowserFavicon } from '../components/AppIcons';
 
-export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
+export type CloudSyncStatus = 'local' | 'unverified' | 'syncing' | 'synced' | 'error';
 export type AuthAccountSummary = Pick<User, 'uid' | 'email' | 'displayName' | 'photoURL'>;
+
+export interface PendingGuestMigrationInfo {
+  uid: string;
+  hasCustomProfile: boolean;
+  hasCustomPreferences: boolean;
+  hasMatches: boolean;
+  guestMatchCount: number;
+  guestDisplayName: string;
+}
 
 export function usePreferencesController() {
   const initialPrefsStatusRef = useRef<StorageLoadStatus>('ok');
+  const initialUid = auth.currentUser?.uid ?? null;
   const [preferences, setPreferences] = useState<AppPreferences>(() => {
-    const loaded = loadPreferencesWithStatus();
+    const loaded = loadPreferencesWithStatus(undefined, initialUid);
     initialPrefsStatusRef.current = loaded.status;
     return loaded.data;
   });
-  const [profile, setProfile] = useState<UserProfile>(() => loadProfile());
-  const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() => loadSavedMatches());
+  const [profile, setProfile] = useState<UserProfile>(() => loadProfile(undefined, initialUid));
+  const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() =>
+    loadSavedMatches(undefined, initialUid)
+  );
 
   const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(
+    () => Boolean(auth.currentUser?.emailVerified)
+  );
+  const [verificationEmailSent, setVerificationEmailSent] = useState<boolean>(false);
+  const [pendingGuestMigration, setPendingGuestMigration] =
+    useState<PendingGuestMigrationInfo | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('local');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
 
   const prefsMountedRef = useRef(false);
   const matchesMountedRef = useRef(false);
@@ -80,127 +116,288 @@ export function usePreferencesController() {
 
   const authUserRef = useRef<User | null>(authUser);
   authUserRef.current = authUser;
+  const activePartitionUidRef = useRef<string | null>(initialUid);
+  const switchingPartitionRef = useRef<boolean>(false);
   const userDocExistsRef = useRef<boolean>(false);
   const remoteApplyingAccountRef = useRef<boolean>(false);
   const remoteApplyingMatchesRef = useRef<boolean>(false);
   const remoteMatchSignaturesRef = useRef<Map<string, string>>(new Map());
   const initialMatchesSeededForUidRef = useRef<string | null>(null);
+  const authSessionEpochRef = useRef<number>(0);
 
   const lastSyncedAppIconRef = useRef<AppIconId | null>(null);
   const pendingPrefsSaveRef = useRef<AppPreferences | null>(null);
   const prefsSaveTimerRef = useRef<number | null>(null);
 
-  const pushAccountUpdateToFirestore = useCallback(
-    async (nextProfile: UserProfile, nextPrefs: AppPreferences) => {
-      const currentUser = authUserRef.current;
-      if (!currentUser || !userDocExistsRef.current) return;
-      const userPath = `users/${currentUser.uid}`;
-      setCloudSyncStatus('syncing');
-      try {
-        const updatePayload = buildUserAccountUpdatePayload(
-          currentUser.uid,
-          nextProfile,
-          nextPrefs,
-          serverTimestamp()
-        );
-        await updateDoc(doc(db, 'users', currentUser.uid), updatePayload);
-        setCloudSyncStatus('synced');
-      } catch (error) {
+  const reportCloudFailure = useCallback(
+    (
+      error: unknown,
+      operationType: OperationType,
+      path: string | null,
+      isStale = false
+    ): FirestoreErrorInfo => {
+      const errInfo = recordFirestoreError(error, operationType, path);
+      if (!isStale) {
         setCloudSyncStatus('error');
-        handleFirestoreError(error, OperationType.UPDATE, userPath);
+        setCloudSyncError(errInfo.error);
       }
+      return errInfo;
     },
     []
   );
 
-  const syncMatchesListToFirestore = useCallback(async (uid: string, matches: SavedMatch[]) => {
-    if (!userDocExistsRef.current) return;
-    const baseOrder = Date.now();
-    for (let idx = 0; idx < matches.length; idx++) {
-      const m = matches[idx];
-      const matchId = sanitizeFirestoreId(m.id, `match-${idx + 1}`);
-      const signature = JSON.stringify({
-        date: m.date,
-        whiteName: m.whiteName,
-        blackName: m.blackName,
-        result: m.result,
-        reason: m.reason,
-        openingName: m.openingName,
-        movesCount: m.movesCount,
-        pgn: m.pgn,
-        whiteAccuracy: m.whiteAccuracy ?? -1,
-        blackAccuracy: m.blackAccuracy ?? -1,
-        whiteGameElo: m.whiteGameElo ?? -1,
-        blackGameElo: m.blackGameElo ?? -1,
-        userSide: m.userSide ?? 'w',
-      });
-      const existingSig = remoteMatchSignaturesRef.current.get(matchId);
-      if (existingSig === signature) continue;
+  const evaluateGuestMigrationPrompt = useCallback((uid: string | null) => {
+    if (!uid) {
+      setPendingGuestMigration(null);
+      return;
+    }
+    const decision = getGuestMigrationDecision(uid);
+    if (decision !== null) {
+      setPendingGuestMigration(null);
+      return;
+    }
+    const guestSnap = inspectGuestPartition();
+    if (!guestSnap.hasAnyGuestData) {
+      setPendingGuestMigration(null);
+      return;
+    }
+    setPendingGuestMigration({
+      uid,
+      hasCustomProfile: guestSnap.hasCustomProfile,
+      hasCustomPreferences: guestSnap.hasCustomPreferences,
+      hasMatches: guestSnap.hasMatches,
+      guestMatchCount: guestSnap.guestMatches.length,
+      guestDisplayName: guestSnap.guestProfile.displayName,
+    });
+  }, []);
 
-      const matchPath = `users/${uid}/matches/${matchId}`;
-      const sortOrder = Math.max(0, baseOrder - idx * 1000);
-      const fullPayload = buildSavedMatchPayload(
-        uid,
-        { ...m, id: matchId },
-        sortOrder,
-        serverTimestamp(),
-        serverTimestamp()
-      );
+  const switchActiveStoragePartition = useCallback(
+    (nextUid: string | null) => {
+      if (prefsSaveTimerRef.current !== null) {
+        window.clearTimeout(prefsSaveTimerRef.current);
+        prefsSaveTimerRef.current = null;
+      }
+      if (pendingPrefsSaveRef.current) {
+        const toSave = pendingPrefsSaveRef.current;
+        pendingPrefsSaveRef.current = null;
+        savePreferences(toSave, undefined, activePartitionUidRef.current);
+      }
 
+      activePartitionUidRef.current = nextUid;
+      switchingPartitionRef.current = true;
+
+      const partitionPrefs = loadPreferences(undefined, nextUid);
+      const partitionProfile = loadProfile(undefined, nextUid);
+      const partitionMatches = loadSavedMatches(undefined, nextUid);
+
+      preferencesRef.current = partitionPrefs;
+      profileRef.current = partitionProfile;
+      savedMatchesRef.current = partitionMatches;
+
+      setPreferences(partitionPrefs);
+      setProfile(partitionProfile);
+      setSavedMatches(partitionMatches);
+
+      window.setTimeout(() => {
+        switchingPartitionRef.current = false;
+      }, 0);
+
+      evaluateGuestMigrationPrompt(nextUid);
+    },
+    [evaluateGuestMigrationPrompt]
+  );
+
+  const pushAccountUpdateToFirestore = useCallback(
+    async (nextProfile: UserProfile, nextPrefs: AppPreferences): Promise<CloudOperationResult> => {
+      const currentUser = authUserRef.current;
+      if (!currentUser || !currentUser.emailVerified || !userDocExistsRef.current) {
+        return { ok: true, error: null };
+      }
+      const sessionEpoch = authSessionEpochRef.current;
+      const uid = currentUser.uid;
+      const userPath = `users/${uid}`;
       setCloudSyncStatus('syncing');
       try {
-        if (remoteMatchSignaturesRef.current.has(matchId)) {
-          const {
-            uid: _uid,
-            id: _id,
-            createdAt: _createdAt,
-            sortOrder: _sortOrder,
-            ...updateFields
-          } = fullPayload;
-          void _uid;
-          void _id;
-          void _createdAt;
-          void _sortOrder;
-          await updateDoc(doc(db, 'users', uid, 'matches', matchId), updateFields);
-        } else {
-          await setDoc(doc(db, 'users', uid, 'matches', matchId), fullPayload);
-        }
-        remoteMatchSignaturesRef.current.set(matchId, signature);
-        setCloudSyncStatus('synced');
-      } catch (error) {
-        setCloudSyncStatus('error');
-        handleFirestoreError(
-          error,
-          remoteMatchSignaturesRef.current.has(matchId)
-            ? OperationType.UPDATE
-            : OperationType.CREATE,
-          matchPath
+        const updatePayload = buildUserAccountUpdatePayload(
+          uid,
+          nextProfile,
+          nextPrefs,
+          serverTimestamp()
         );
+        await updateDoc(doc(db, 'users', uid), updatePayload);
+        if (authSessionEpochRef.current === sessionEpoch && authUserRef.current?.uid === uid) {
+          setCloudSyncStatus('synced');
+          setCloudSyncError(null);
+        }
+        return { ok: true, error: null };
+      } catch (error) {
+        const isStale =
+          authSessionEpochRef.current !== sessionEpoch || authUserRef.current?.uid !== uid;
+        const errInfo = reportCloudFailure(error, OperationType.UPDATE, userPath, isStale);
+        return { ok: false, error: errInfo };
       }
-    }
-  }, []);
+    },
+    [reportCloudFailure]
+  );
+
+  const syncMatchesListToFirestore = useCallback(
+    async (uid: string, matches: SavedMatch[]): Promise<CloudOperationResult> => {
+      const currentUser = authUserRef.current;
+      if (!currentUser || currentUser.uid !== uid || !currentUser.emailVerified) {
+        return { ok: true, error: null };
+      }
+      if (!userDocExistsRef.current) {
+        return { ok: true, error: null };
+      }
+
+      const sessionEpoch = authSessionEpochRef.current;
+      const plan = planSavedMatchesSync(
+        matches,
+        remoteMatchSignaturesRef.current,
+        Date.now(),
+        MAX_SAVED_MATCHES
+      );
+
+      if (
+        plan.toCreate.length === 0 &&
+        plan.toUpdate.length === 0 &&
+        plan.toDelete.length === 0
+      ) {
+        return { ok: true, error: null };
+      }
+
+      setCloudSyncStatus('syncing');
+      let lastError: FirestoreErrorInfo | null = null;
+
+      for (const item of plan.toCreate) {
+        if (authSessionEpochRef.current !== sessionEpoch || authUserRef.current?.uid !== uid) {
+          return { ok: true, error: null };
+        }
+        const matchPath = `users/${uid}/matches/${item.matchId}`;
+        const fullPayload = buildSavedMatchPayload(
+          uid,
+          item.match,
+          item.sortOrder,
+          serverTimestamp(),
+          serverTimestamp()
+        );
+        try {
+          await setDoc(doc(db, 'users', uid, 'matches', item.matchId), fullPayload);
+          remoteMatchSignaturesRef.current.set(item.matchId, item.signature);
+        } catch (error) {
+          const isStale =
+            authSessionEpochRef.current !== sessionEpoch || authUserRef.current?.uid !== uid;
+          lastError = reportCloudFailure(error, OperationType.CREATE, matchPath, isStale);
+        }
+      }
+
+      for (const item of plan.toUpdate) {
+        if (authSessionEpochRef.current !== sessionEpoch || authUserRef.current?.uid !== uid) {
+          return { ok: true, error: null };
+        }
+        const matchPath = `users/${uid}/matches/${item.matchId}`;
+        const fullPayload = buildSavedMatchPayload(
+          uid,
+          item.match,
+          item.sortOrder,
+          serverTimestamp(),
+          serverTimestamp()
+        );
+        const {
+          uid: _uid,
+          id: _id,
+          createdAt: _createdAt,
+          sortOrder: _sortOrder,
+          ...updateFields
+        } = fullPayload;
+        void _uid;
+        void _id;
+        void _createdAt;
+        void _sortOrder;
+        try {
+          await updateDoc(doc(db, 'users', uid, 'matches', item.matchId), updateFields);
+          remoteMatchSignaturesRef.current.set(item.matchId, item.signature);
+        } catch (error) {
+          const isStale =
+            authSessionEpochRef.current !== sessionEpoch || authUserRef.current?.uid !== uid;
+          lastError = reportCloudFailure(error, OperationType.UPDATE, matchPath, isStale);
+        }
+      }
+
+      for (const remoteId of plan.toDelete) {
+        if (authSessionEpochRef.current !== sessionEpoch || authUserRef.current?.uid !== uid) {
+          return { ok: true, error: null };
+        }
+        const matchPath = `users/${uid}/matches/${remoteId}`;
+        try {
+          await deleteDoc(doc(db, 'users', uid, 'matches', remoteId));
+          remoteMatchSignaturesRef.current.delete(remoteId);
+        } catch (error) {
+          const isStale =
+            authSessionEpochRef.current !== sessionEpoch || authUserRef.current?.uid !== uid;
+          lastError = reportCloudFailure(error, OperationType.DELETE, matchPath, isStale);
+        }
+      }
+
+      if (authSessionEpochRef.current === sessionEpoch && authUserRef.current?.uid === uid) {
+        if (!lastError) {
+          setCloudSyncStatus('synced');
+          setCloudSyncError(null);
+        }
+      }
+
+      return { ok: lastError === null, error: lastError };
+    },
+    [reportCloudFailure]
+  );
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      const prevUid = activePartitionUidRef.current;
+      const nextUid = user?.uid ?? null;
+
       authUserRef.current = user;
       setAuthUser(user);
+      setIsEmailVerified(Boolean(user?.emailVerified));
       setAuthReady(true);
+
+      if (prevUid !== nextUid) {
+        authSessionEpochRef.current += 1;
+        userDocExistsRef.current = false;
+        remoteMatchSignaturesRef.current.clear();
+        initialMatchesSeededForUidRef.current = null;
+        setCloudSyncError(null);
+        switchActiveStoragePartition(nextUid);
+      } else {
+        evaluateGuestMigrationPrompt(nextUid);
+      }
+
       if (!user) {
         userDocExistsRef.current = false;
         remoteMatchSignaturesRef.current.clear();
         initialMatchesSeededForUidRef.current = null;
+        setVerificationEmailSent(false);
+        setCloudSyncError(null);
         setCloudSyncStatus('local');
+      } else if (!user.emailVerified) {
+        setCloudSyncStatus('unverified');
       }
     });
     return () => unsubscribe();
-  }, []);
+  }, [evaluateGuestMigrationPrompt, switchActiveStoragePartition]);
 
   useEffect(() => {
     if (!authReady || !authUser) {
       return;
     }
 
+    if (!isEmailVerified) {
+      setCloudSyncStatus('unverified');
+      return;
+    }
+
     const uid = authUser.uid;
+    const sessionEpoch = authSessionEpochRef.current;
     const userPath = `users/${uid}`;
     const matchesPath = `users/${uid}/matches`;
     let unmounted = false;
@@ -210,131 +407,166 @@ export function usePreferencesController() {
 
     const unsubUser = onSnapshot(
       doc(db, 'users', uid),
-      async (snapshot) => {
-        if (unmounted) return;
-        if (!snapshot.exists()) {
-          if (seedingAccount) return;
-          seedingAccount = true;
-          const mergedProfile = mergeGoogleIdentityIntoProfile(
-            profileRef.current,
-            authUser.displayName,
-            authUser.photoURL
-          );
-          profileRef.current = mergedProfile;
-          saveProfile(mergedProfile);
-          setProfile(mergedProfile);
+      (snapshot) => {
+        void (async () => {
+          if (unmounted || authSessionEpochRef.current !== sessionEpoch) return;
+          if (!snapshot.exists()) {
+            if (seedingAccount) return;
+            seedingAccount = true;
+            const uidPartitionProfile = loadProfile(undefined, uid);
+            const uidPartitionPrefs = loadPreferences(undefined, uid);
+            const mergedProfile = mergeGoogleIdentityIntoProfile(
+              uidPartitionProfile,
+              authUser.displayName,
+              authUser.photoURL
+            );
+            profileRef.current = mergedProfile;
+            preferencesRef.current = uidPartitionPrefs;
+            saveProfile(mergedProfile, undefined, uid);
+            savePreferences(uidPartitionPrefs, undefined, uid);
+            setProfile(mergedProfile);
+            setPreferences(uidPartitionPrefs);
 
-          const initialPayload = buildUserAccountPayload(
-            uid,
-            mergedProfile,
-            preferencesRef.current,
-            serverTimestamp(),
-            serverTimestamp()
-          );
-          try {
-            await setDoc(doc(db, 'users', uid), initialPayload);
-            if (unmounted) return;
-            userDocExistsRef.current = true;
-            setCloudSyncStatus('synced');
-            if (
-              initialMatchesSeededForUidRef.current !== uid &&
-              savedMatchesRef.current.length > 0
-            ) {
-              initialMatchesSeededForUidRef.current = uid;
-              await syncMatchesListToFirestore(uid, savedMatchesRef.current);
+            const initialPayload = buildUserAccountPayload(
+              uid,
+              mergedProfile,
+              uidPartitionPrefs,
+              serverTimestamp(),
+              serverTimestamp()
+            );
+            try {
+              await setDoc(doc(db, 'users', uid), initialPayload);
+              if (unmounted || authSessionEpochRef.current !== sessionEpoch) return;
+              userDocExistsRef.current = true;
+              setCloudSyncStatus('synced');
+              setCloudSyncError(null);
+              const uidMatches = loadSavedMatches(undefined, uid);
+              if (
+                initialMatchesSeededForUidRef.current !== uid &&
+                uidMatches.length > 0
+              ) {
+                initialMatchesSeededForUidRef.current = uid;
+                await syncMatchesListToFirestore(uid, uidMatches);
+              }
+            } catch (error) {
+              reportCloudFailure(
+                error,
+                OperationType.CREATE,
+                userPath,
+                unmounted || authSessionEpochRef.current !== sessionEpoch
+              );
             }
-          } catch (error) {
-            if (!unmounted) setCloudSyncStatus('error');
-            handleFirestoreError(error, OperationType.CREATE, userPath);
+            return;
           }
-          return;
-        }
 
-        userDocExistsRef.current = true;
-        const parsed = parseUserAccountDoc(snapshot.data() as Record<string, unknown>);
-        remoteApplyingAccountRef.current = true;
-        profileRef.current = parsed.profile;
-        preferencesRef.current = parsed.preferences;
-        saveProfile(parsed.profile);
-        savePreferences(parsed.preferences);
-        setProfile(parsed.profile);
-        setPreferences(parsed.preferences);
-        window.setTimeout(() => {
-          remoteApplyingAccountRef.current = false;
-        }, 0);
-        setCloudSyncStatus('synced');
+          userDocExistsRef.current = true;
+          const parsed = parseUserAccountDoc(snapshot.data() as Record<string, unknown>);
+          remoteApplyingAccountRef.current = true;
+          profileRef.current = parsed.profile;
+          preferencesRef.current = parsed.preferences;
+          saveProfile(parsed.profile, undefined, uid);
+          savePreferences(parsed.preferences, undefined, uid);
+          setProfile(parsed.profile);
+          setPreferences(parsed.preferences);
+          window.setTimeout(() => {
+            remoteApplyingAccountRef.current = false;
+          }, 0);
+          setCloudSyncStatus('synced');
+          setCloudSyncError(null);
 
-        if (
-          initialMatchesSeededForUidRef.current !== uid &&
-          remoteMatchSignaturesRef.current.size === 0 &&
-          savedMatchesRef.current.length > 0
-        ) {
-          initialMatchesSeededForUidRef.current = uid;
-          await syncMatchesListToFirestore(uid, savedMatchesRef.current);
-        }
+          const uidMatches = loadSavedMatches(undefined, uid);
+          if (
+            initialMatchesSeededForUidRef.current !== uid &&
+            remoteMatchSignaturesRef.current.size === 0 &&
+            uidMatches.length > 0
+          ) {
+            initialMatchesSeededForUidRef.current = uid;
+            await syncMatchesListToFirestore(uid, uidMatches);
+          }
+        })();
       },
       (error) => {
-        if (!unmounted) setCloudSyncStatus('error');
-        handleFirestoreError(error, OperationType.GET, userPath);
+        reportCloudFailure(
+          error,
+          OperationType.GET,
+          userPath,
+          unmounted || authSessionEpochRef.current !== sessionEpoch
+        );
       }
     );
 
-    const unsubMatches = onSnapshot(
+    const matchesQuery = query(
       collection(db, 'users', uid, 'matches'),
-      async (snapshot) => {
-        if (unmounted) return;
-        if (snapshot.empty) {
-          if (
-            userDocExistsRef.current &&
-            initialMatchesSeededForUidRef.current !== uid &&
-            savedMatchesRef.current.length > 0
-          ) {
-            initialMatchesSeededForUidRef.current = uid;
-            await syncMatchesListToFirestore(uid, savedMatchesRef.current);
+      where('uid', '==', uid),
+      orderBy('sortOrder', 'desc'),
+      limit(MAX_SAVED_MATCHES)
+    );
+
+    const unsubMatches = onSnapshot(
+      matchesQuery,
+      (snapshot) => {
+        void (async () => {
+          if (unmounted || authSessionEpochRef.current !== sessionEpoch) return;
+          if (snapshot.empty) {
+            remoteMatchSignaturesRef.current.clear();
+            const uidMatches = loadSavedMatches(undefined, uid);
+            if (
+              userDocExistsRef.current &&
+              initialMatchesSeededForUidRef.current !== uid &&
+              uidMatches.length > 0
+            ) {
+              initialMatchesSeededForUidRef.current = uid;
+              await syncMatchesListToFirestore(uid, uidMatches);
+            }
+            return;
           }
-          return;
-        }
 
-        const rawDocs: Array<Record<string, unknown>> = [];
-        const nextSigs = new Map<string, string>();
-        for (const docSnap of snapshot.docs) {
-          const data = docSnap.data() as Record<string, unknown>;
-          rawDocs.push(data);
-          const matchId = typeof data.id === 'string' ? data.id : docSnap.id;
-          nextSigs.set(
-            matchId,
-            JSON.stringify({
-              date: data.date,
-              whiteName: data.whiteName,
-              blackName: data.blackName,
-              result: data.result,
-              reason: data.reason,
-              openingName: data.openingName,
-              movesCount: data.movesCount,
-              pgn: data.pgn,
-              whiteAccuracy: typeof data.whiteAccuracy === 'number' ? data.whiteAccuracy : -1,
-              blackAccuracy: typeof data.blackAccuracy === 'number' ? data.blackAccuracy : -1,
-              whiteGameElo: typeof data.whiteGameElo === 'number' ? data.whiteGameElo : -1,
-              blackGameElo: typeof data.blackGameElo === 'number' ? data.blackGameElo : -1,
-              userSide: data.userSide ?? 'w',
-            })
-          );
-        }
-        remoteMatchSignaturesRef.current = nextSigs;
-        initialMatchesSeededForUidRef.current = uid;
+          const rawDocs: Array<Record<string, unknown>> = [];
+          const nextSigs = new Map<string, string>();
+          for (const docSnap of snapshot.docs) {
+            const data = docSnap.data() as Record<string, unknown>;
+            const matchId = typeof data.id === 'string' && data.id.trim() ? data.id : docSnap.id;
+            const docWithId = { ...data, id: matchId };
+            rawDocs.push(docWithId);
+            nextSigs.set(matchId, computeSavedMatchSignature(docWithId));
+          }
 
-        const parsedMatches = parseSavedMatchDocs(rawDocs);
-        remoteApplyingMatchesRef.current = true;
-        savedMatchesRef.current = parsedMatches;
-        saveMatches(parsedMatches);
-        setSavedMatches(parsedMatches);
-        window.setTimeout(() => {
-          remoteApplyingMatchesRef.current = false;
-        }, 0);
+          const excessRemoteIds = findExcessRemoteMatchIds(rawDocs, MAX_SAVED_MATCHES);
+          for (const excessId of excessRemoteIds) {
+            nextSigs.delete(excessId);
+            try {
+              await deleteDoc(doc(db, 'users', uid, 'matches', excessId));
+            } catch (error) {
+              reportCloudFailure(
+                error,
+                OperationType.DELETE,
+                `users/${uid}/matches/${excessId}`,
+                unmounted || authSessionEpochRef.current !== sessionEpoch
+              );
+            }
+          }
+
+          if (unmounted || authSessionEpochRef.current !== sessionEpoch) return;
+          remoteMatchSignaturesRef.current = nextSigs;
+          initialMatchesSeededForUidRef.current = uid;
+
+          const parsedMatches = parseSavedMatchDocs(rawDocs);
+          remoteApplyingMatchesRef.current = true;
+          savedMatchesRef.current = parsedMatches;
+          saveMatches(parsedMatches, undefined, uid);
+          setSavedMatches(parsedMatches);
+          window.setTimeout(() => {
+            remoteApplyingMatchesRef.current = false;
+          }, 0);
+        })();
       },
       (error) => {
-        if (!unmounted) setCloudSyncStatus('error');
-        handleFirestoreError(error, OperationType.LIST, matchesPath);
+        reportCloudFailure(
+          error,
+          OperationType.LIST,
+          matchesPath,
+          unmounted || authSessionEpochRef.current !== sessionEpoch
+        );
       }
     );
 
@@ -343,7 +575,7 @@ export function usePreferencesController() {
       unsubUser();
       unsubMatches();
     };
-  }, [authReady, authUser, syncMatchesListToFirestore]);
+  }, [authReady, authUser, isEmailVerified, reportCloudFailure, syncMatchesListToFirestore]);
 
   const flushImmediatePreferencesSave = useCallback(
     (nextPrefs: AppPreferences) => {
@@ -352,8 +584,8 @@ export function usePreferencesController() {
         prefsSaveTimerRef.current = null;
       }
       pendingPrefsSaveRef.current = null;
-      savePreferences(nextPrefs);
-      if (!remoteApplyingAccountRef.current) {
+      savePreferences(nextPrefs, undefined, activePartitionUidRef.current);
+      if (!remoteApplyingAccountRef.current && !switchingPartitionRef.current) {
         void pushAccountUpdateToFirestore(profileRef.current, nextPrefs);
       }
     },
@@ -368,8 +600,8 @@ export function usePreferencesController() {
     if (pendingPrefsSaveRef.current) {
       const toSave = pendingPrefsSaveRef.current;
       pendingPrefsSaveRef.current = null;
-      savePreferences(toSave);
-      if (!remoteApplyingAccountRef.current) {
+      savePreferences(toSave, undefined, activePartitionUidRef.current);
+      if (!remoteApplyingAccountRef.current && !switchingPartitionRef.current) {
         void pushAccountUpdateToFirestore(profileRef.current, toSave);
       }
     }
@@ -444,7 +676,7 @@ export function usePreferencesController() {
     }
 
     if (prefsMountedRef.current) {
-      if (remoteApplyingAccountRef.current) return;
+      if (remoteApplyingAccountRef.current || switchingPartitionRef.current) return;
       pendingPrefsSaveRef.current = preferences;
       if (prefsSaveTimerRef.current !== null) {
         window.clearTimeout(prefsSaveTimerRef.current);
@@ -454,8 +686,8 @@ export function usePreferencesController() {
         if (pendingPrefsSaveRef.current) {
           const toSave = pendingPrefsSaveRef.current;
           pendingPrefsSaveRef.current = null;
-          savePreferences(toSave);
-          if (!remoteApplyingAccountRef.current) {
+          savePreferences(toSave, undefined, activePartitionUidRef.current);
+          if (!remoteApplyingAccountRef.current && !switchingPartitionRef.current) {
             void pushAccountUpdateToFirestore(profileRef.current, toSave);
           }
         }
@@ -468,11 +700,13 @@ export function usePreferencesController() {
   useEffect(() => {
     savedMatchesRef.current = savedMatches;
     if (matchesMountedRef.current) {
-      saveMatches(savedMatches);
+      if (switchingPartitionRef.current) return;
+      saveMatches(savedMatches, undefined, activePartitionUidRef.current);
       const currentUser = authUserRef.current;
       if (
         !remoteApplyingMatchesRef.current &&
         currentUser &&
+        currentUser.emailVerified &&
         userDocExistsRef.current
       ) {
         void syncMatchesListToFirestore(currentUser.uid, savedMatches);
@@ -507,19 +741,77 @@ export function usePreferencesController() {
   const updateProfile = useCallback(
     (patch: Partial<UserProfile>): StorageWriteResult => {
       const nextProfile: UserProfile = { ...profileRef.current, ...patch };
-      const writeResult = saveProfile(nextProfile);
+      const writeResult = saveProfile(nextProfile, undefined, activePartitionUidRef.current);
       if (!writeResult.ok && writeResult.error === 'quota_exceeded' && patch.avatarImage) {
         return writeResult;
       }
       profileRef.current = nextProfile;
       setProfile(nextProfile);
-      if (!remoteApplyingAccountRef.current) {
+      if (!remoteApplyingAccountRef.current && !switchingPartitionRef.current) {
         void pushAccountUpdateToFirestore(nextProfile, preferencesRef.current);
       }
       return writeResult;
     },
     [pushAccountUpdateToFirestore]
   );
+
+  const acceptGuestMigration = useCallback(async () => {
+    const currentUser = authUserRef.current;
+    if (!currentUser) return;
+    const uid = currentUser.uid;
+    const guestSnap = inspectGuestPartition();
+    setGuestMigrationDecision(uid, 'accepted');
+    setPendingGuestMigration(null);
+
+    if (!guestSnap.hasAnyGuestData) return;
+
+    const nextProfile = guestSnap.hasCustomProfile
+      ? mergeGoogleIdentityIntoProfile(
+          guestSnap.guestProfile,
+          currentUser.displayName,
+          currentUser.photoURL
+        )
+      : profileRef.current;
+    const nextPrefs = guestSnap.hasCustomPreferences
+      ? guestSnap.guestPreferences
+      : preferencesRef.current;
+
+    const existingIds = new Set(savedMatchesRef.current.map((m) => m.id));
+    const mergedMatches = [
+      ...savedMatchesRef.current,
+      ...guestSnap.guestMatches.filter((m) => !existingIds.has(m.id)),
+    ].slice(0, MAX_SAVED_MATCHES);
+
+    profileRef.current = nextProfile;
+    preferencesRef.current = nextPrefs;
+    savedMatchesRef.current = mergedMatches;
+
+    saveProfile(nextProfile, undefined, uid);
+    savePreferences(nextPrefs, undefined, uid);
+    if (mergedMatches.length > 0) {
+      saveMatches(mergedMatches, undefined, uid);
+    }
+
+    clearGuestPartition();
+
+    setProfile(nextProfile);
+    setPreferences(nextPrefs);
+    setSavedMatches(mergedMatches);
+
+    if (currentUser.emailVerified && userDocExistsRef.current) {
+      await pushAccountUpdateToFirestore(nextProfile, nextPrefs);
+      if (mergedMatches.length > 0) {
+        await syncMatchesListToFirestore(uid, mergedMatches);
+      }
+    }
+  }, [pushAccountUpdateToFirestore, syncMatchesListToFirestore]);
+
+  const declineGuestMigration = useCallback(() => {
+    const currentUser = authUserRef.current;
+    if (!currentUser) return;
+    setGuestMigrationDecision(currentUser.uid, 'declined');
+    setPendingGuestMigration(null);
+  }, []);
 
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     setAuthBusy(true);
@@ -559,16 +851,23 @@ export function usePreferencesController() {
       setAuthError(null);
       try {
         const cleanedName = displayName.trim().slice(0, 40) || 'Player';
-        const nextLocalProfile: UserProfile = {
-          ...profileRef.current,
-          displayName: cleanedName,
-        };
-        profileRef.current = nextLocalProfile;
-        saveProfile(nextLocalProfile);
-        setProfile(nextLocalProfile);
-
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateFirebaseAuthProfile(cred.user, { displayName: cleanedName });
+
+        const newUid = cred.user.uid;
+        const baseProfileForNewUser = loadProfile(undefined, newUid);
+        const nextLocalProfile: UserProfile = {
+          ...baseProfileForNewUser,
+          displayName: cleanedName,
+        };
+        saveProfile(nextLocalProfile, undefined, newUid);
+        if (activePartitionUidRef.current === newUid) {
+          profileRef.current = nextLocalProfile;
+          setProfile(nextLocalProfile);
+        }
+
+        await sendEmailVerification(cred.user);
+        setVerificationEmailSent(true);
         return true;
       } catch (err) {
         const code = (err as { code?: string })?.code ?? '';
@@ -580,6 +879,50 @@ export function usePreferencesController() {
     },
     []
   );
+
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    const currentUser = auth.currentUser ?? authUserRef.current;
+    if (!currentUser) return false;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await sendEmailVerification(currentUser);
+      setVerificationEmailSent(true);
+      return true;
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      setAuthError(code || (err instanceof Error ? err.message : 'auth/unknown'));
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const refreshEmailVerificationStatus = useCallback(async (): Promise<boolean> => {
+    const currentUser = auth.currentUser ?? authUserRef.current;
+    if (!currentUser) return false;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await reload(currentUser);
+      await currentUser.getIdToken(true);
+      const updatedUser = auth.currentUser ?? currentUser;
+      authUserRef.current = updatedUser;
+      setAuthUser(updatedUser);
+      const verified = Boolean(updatedUser.emailVerified);
+      setIsEmailVerified(verified);
+      if (verified) {
+        setVerificationEmailSent(false);
+      }
+      return verified;
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      setAuthError(code || (err instanceof Error ? err.message : 'auth/unknown'));
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
 
   const resetPasswordForEmail = useCallback(async (email: string): Promise<boolean> => {
     setAuthBusy(true);
@@ -600,12 +943,17 @@ export function usePreferencesController() {
     setAuthError(null);
   }, []);
 
+  const clearCloudSyncError = useCallback(() => {
+    setCloudSyncError(null);
+  }, []);
+
   const signOutAccount = useCallback(async () => {
     setAuthBusy(true);
     setAuthError(null);
     try {
       flushPendingPreferencesSave();
       await signOut(auth);
+      setCloudSyncError(null);
       setCloudSyncStatus('local');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-out failed.');
@@ -625,10 +973,19 @@ export function usePreferencesController() {
     updateProfile,
     flushPendingPreferencesSave,
     authUser,
+    isEmailVerified,
+    verificationEmailSent,
+    pendingGuestMigration,
+    acceptGuestMigration,
+    declineGuestMigration,
+    resendVerificationEmail,
+    refreshEmailVerificationStatus,
     authReady,
     authBusy,
     authError,
     cloudSyncStatus,
+    cloudSyncError,
+    clearCloudSyncError,
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
