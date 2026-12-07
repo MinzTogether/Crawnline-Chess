@@ -10,14 +10,14 @@
 3. **Master Gate (Relational Sync)**:
    - Every single-document access (`get`, `create`, `update`, `delete`) in `/users/{userId}/matches/{matchId}` requires the parent `/users/{userId}` document to exist (`exists(/databases/$(database)/documents/users/$(userId))`) and belong to `request.auth.uid` (`get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid`).
 4. **Validation Blueprints, Strict Key Allowlisting & Actual Enum Enforcement**:
-   - `isValidUserAccount(data, userId)` enforces exact required/allowed keys, string length limits, explicit enum membership (`in [...]`) for all 10 account enums (`appTheme`, `appIcon`, `boardTheme`, `pieceStyle`, `language`, `animationLevel`, `pieceAnimationType`, `captureEffect`, `animationEasing`, `soundPack`), numeric boundaries, and `data.uid == request.auth.uid && data.uid == userId`.
+   - `isValidUserAccount(data, userId)` enforces exact required/allowed keys (56 keys including all 9 dedicated UI animation fields), string length limits, explicit enum membership (`in [...]`) for all 12 account enums (`appTheme`, `appIcon`, `boardTheme`, `pieceStyle`, `language`, `animationLevel`, `pieceAnimationType`, `captureEffect`, `animationEasing`, `uiAnimationLevel`, `uiTransitionStyle`, `soundPack`), numeric boundaries (`uiSpeedMultiplier` in `[0.4, 2.0]`, `uiStaggerDelayMs` in `[0, 90]`, `uiMicroLiftPx` in `[0, 6]`), and `data.uid == request.auth.uid && data.uid == userId`.
    - `isValidSavedMatchRecord(data, userId, matchId)` enforces exact required/allowed keys, string length limits (including `pgn.size() <= 20000`), explicit enum membership (`in [...]`) for `result` and `userSide`, numeric boundaries, and `data.uid == request.auth.uid && data.uid == userId && data.id == matchId`.
 5. **Immortal Fields & Server Timestamps**:
    - On `create`, `createdAt == request.time` and `updatedAt == request.time`.
    - On `update`, `createdAt == existing().createdAt`, `uid == existing().uid`, and `updatedAt == request.time`.
 6. **Secure List Queries**:
    - `allow list` on `/users/{userId}/matches/{matchId}` enforces `isOwner(userId) && existing().uid == request.auth.uid` without `get()`/`exists()` inside `list`.
-   - Client queries against `/users/{userId}/matches` MUST include `where('uid', '==', uid)` (and `limit(MAX_SAVED_MATCHES)`) so Firestore's query prover guarantees all potential results satisfy `existing().uid == request.auth.uid`.
+   - Client queries against `/users/{userId}/matches` MUST include `where('uid', '==', uid)` and `limit(MAX_SAVED_MATCHES * 2)` (using Firestore's single-field index on `uid` without requiring a composite index on `uid + sortOrder`), sorting by `sortOrder` descending client-side and pruning any remote documents beyond `MAX_SAVED_MATCHES`.
 7. **Client LocalStorage Partitioning & Explicit Guest Migration Consent**:
    - LocalStorage keys for profile, preferences, and matches are partitioned by Firebase UID (`__uid_${uid}` vs base guest keys when signed out).
    - Signing out or switching accounts never seeds the next account from the previous account's data.

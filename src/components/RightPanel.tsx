@@ -292,7 +292,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
       if (importTimerRef.current !== null) window.clearTimeout(importTimerRef.current);
       importTimerRef.current = window.setTimeout(() => {
         importTimerRef.current = null;
-        setImportSuccess(null);
+        if (isMountedRef.current) setImportSuccess(null);
       }, 2200);
     } else {
       setImportSuccess(null);

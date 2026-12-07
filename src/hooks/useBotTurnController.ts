@@ -69,6 +69,7 @@ export function useBotTurnController({
 
     const botColor: Color = humanColor === 'w' ? 'b' : 'w';
     if (!isViewingLatest || latestTurn !== botColor) {
+      setIsBotThinking(false);
       setBotError(null);
       setBotRetrying(false);
       return;

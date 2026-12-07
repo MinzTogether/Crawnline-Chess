@@ -45,6 +45,15 @@ export const USER_ACCOUNT_KEYS = [
   'boardHighlightsAnimation',
   'evalBarAnimation',
   'uiTransitions',
+  'uiAnimationLevel',
+  'uiTransitionStyle',
+  'uiStaggerDelayMs',
+  'uiMicroLiftPx',
+  'uiPageTransition',
+  'uiStaggerAnimation',
+  'uiModalAnimation',
+  'uiHoverMicroMotion',
+  'uiThemeTransition',
   'showCoordinates',
   'showLegalMoves',
   'showEvalBar',
@@ -115,6 +124,15 @@ export interface FirestoreUserAccountPayload {
   boardHighlightsAnimation: boolean;
   evalBarAnimation: boolean;
   uiTransitions: boolean;
+  uiAnimationLevel: 'off' | 'subtle' | 'smooth' | 'expressive';
+  uiTransitionStyle: 'slide' | 'scale' | 'fade' | 'pop';
+  uiStaggerDelayMs: number;
+  uiMicroLiftPx: number;
+  uiPageTransition: boolean;
+  uiStaggerAnimation: boolean;
+  uiModalAnimation: boolean;
+  uiHoverMicroMotion: boolean;
+  uiThemeTransition: boolean;
   showCoordinates: boolean;
   showLegalMoves: boolean;
   showEvalBar: boolean;
@@ -166,7 +184,7 @@ export function isAllowedAvatarImageString(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   if (value.length === 0) return true;
   if (value.length > MAX_AVATAR_DATA_URL_LENGTH) return false;
-  if (/^https:\/\/[^\s]+$/i.test(value)) return true;
+  if (/^https:\/\/lh[0-9]*\.googleusercontent\.com\/[^\s"'<>]+$/i.test(value)) return true;
   return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(value);
 }
 
@@ -201,8 +219,8 @@ export function buildUserAccountPayload(
     animationLevel: safePrefs.animationLevel,
     pieceAnimationType: safePrefs.pieceAnimationType,
     captureEffect: safePrefs.captureEffect,
-    pieceSpeedMs: Math.round(Math.min(600, Math.max(60, safePrefs.pieceSpeedMs))),
-    uiSpeedMultiplier: Number(Math.min(2.0, Math.max(0.5, safePrefs.uiSpeedMultiplier)).toFixed(2)),
+    pieceSpeedMs: Math.round(Math.min(420, Math.max(60, safePrefs.pieceSpeedMs))),
+    uiSpeedMultiplier: Number(Math.min(1.8, Math.max(0.4, safePrefs.uiSpeedMultiplier)).toFixed(2)),
     pieceArcHeight: Math.round(Math.min(200, Math.max(0, safePrefs.pieceArcHeight))),
     impactIntensity: Math.round(Math.min(200, Math.max(0, safePrefs.impactIntensity))),
     animationEasing: safePrefs.animationEasing.slice(0, 32),
@@ -217,6 +235,15 @@ export function buildUserAccountPayload(
     boardHighlightsAnimation: Boolean(safePrefs.boardHighlightsAnimation),
     evalBarAnimation: Boolean(safePrefs.evalBarAnimation),
     uiTransitions: Boolean(safePrefs.uiTransitions),
+    uiAnimationLevel: safePrefs.uiAnimationLevel,
+    uiTransitionStyle: safePrefs.uiTransitionStyle,
+    uiStaggerDelayMs: Math.round(Math.min(90, Math.max(0, safePrefs.uiStaggerDelayMs))),
+    uiMicroLiftPx: Number(Math.min(6, Math.max(0, safePrefs.uiMicroLiftPx)).toFixed(1)),
+    uiPageTransition: Boolean(safePrefs.uiPageTransition),
+    uiStaggerAnimation: Boolean(safePrefs.uiStaggerAnimation),
+    uiModalAnimation: Boolean(safePrefs.uiModalAnimation),
+    uiHoverMicroMotion: Boolean(safePrefs.uiHoverMicroMotion),
+    uiThemeTransition: Boolean(safePrefs.uiThemeTransition),
     showCoordinates: Boolean(safePrefs.showCoordinates),
     showLegalMoves: Boolean(safePrefs.showLegalMoves),
     showEvalBar: Boolean(safePrefs.showEvalBar),
@@ -247,6 +274,48 @@ export function buildUserAccountUpdatePayload(
   void _uid;
   void _createdAt;
   return rest;
+}
+
+export function computeUserAccountSignature(
+  profile: UserProfile,
+  preferences: AppPreferences
+): string {
+  const updatePayload = buildUserAccountUpdatePayload('sig', profile, preferences, null);
+  const { updatedAt: _updatedAt, ...comparableFields } = updatePayload;
+  void _updatedAt;
+  return JSON.stringify(comparableFields);
+}
+
+export function needsUserAccountSchemaUpgrade(
+  data: Record<string, unknown>,
+  uid: string
+): boolean {
+  const dataKeys = Object.keys(data);
+  if (dataKeys.length !== USER_ACCOUNT_KEYS.length) {
+    return true;
+  }
+  const requiredSet = new Set<string>(USER_ACCOUNT_KEYS);
+  for (const key of dataKeys) {
+    if (!requiredSet.has(key)) {
+      return true;
+    }
+  }
+  if (typeof data.uid !== 'string' || data.uid !== uid.trim().slice(0, 128)) {
+    return true;
+  }
+  if (!data.createdAt || !data.updatedAt) {
+    return true;
+  }
+
+  const parsed = parseUserAccountDoc(data);
+  const canonical = buildUserAccountUpdatePayload(uid, parsed.profile, parsed.preferences, null);
+  for (const [field, expectedValue] of Object.entries(canonical)) {
+    if (field === 'updatedAt') continue;
+    if (data[field] !== expectedValue) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function parseUserAccountDoc(data: Record<string, unknown>): {
@@ -396,7 +465,8 @@ export function planSavedMatchesSync(
   matches: SavedMatch[],
   remoteSignatures: ReadonlyMap<string, string>,
   baseOrderMs = Date.now(),
-  maxMatches = MAX_SAVED_MATCHES
+  maxMatches = MAX_SAVED_MATCHES,
+  remoteSortOrders?: ReadonlyMap<string, number>
 ): SavedMatchSyncPlan {
   const cap = Math.max(1, Math.min(MAX_SAVED_MATCHES, Math.floor(maxMatches)));
   const retainedMatches: SavedMatch[] = [];
@@ -417,12 +487,17 @@ export function planSavedMatchesSync(
     const signature = computeSavedMatchSignature(
       normalizedMatch as unknown as Partial<SavedMatch> & Record<string, unknown>
     );
-    const sortOrder = Math.max(0, Math.round(baseOrderMs - (retainedMatches.length - 1) * 1000));
+    const defaultSortOrder = Math.max(0, Math.round(baseOrderMs - (retainedMatches.length - 1) * 1000));
     const existingSig = remoteSignatures.get(matchId);
+    const preservedSortOrder = remoteSortOrders?.get(matchId);
 
     if (existingSig === undefined) {
-      toCreate.push({ matchId, match: normalizedMatch, signature, sortOrder });
+      toCreate.push({ matchId, match: normalizedMatch, signature, sortOrder: defaultSortOrder });
     } else if (existingSig !== signature) {
+      const sortOrder =
+        typeof preservedSortOrder === 'number' && preservedSortOrder >= 0
+          ? preservedSortOrder
+          : defaultSortOrder;
       toUpdate.push({ matchId, match: normalizedMatch, signature, sortOrder });
     } else {
       unchanged.push(matchId);
@@ -442,6 +517,79 @@ export function planSavedMatchesSync(
     toUpdate,
     unchanged,
     toDelete,
+  };
+}
+
+export function mergeLocalAndRemoteMatches(
+  localUidMatches: SavedMatch[],
+  remoteMatches: SavedMatch[],
+  maxMatches = MAX_SAVED_MATCHES
+): { mergedMatches: SavedMatch[]; hasUnsyncedLocalChanges: boolean } {
+  const cap = Math.max(1, Math.min(MAX_SAVED_MATCHES, Math.floor(maxMatches)));
+  const remoteById = new Map<string, SavedMatch>();
+  const remoteSignatures = new Map<string, string>();
+
+  for (let idx = 0; idx < remoteMatches.length; idx++) {
+    const rm = remoteMatches[idx];
+    const matchId = sanitizeFirestoreId(rm.id, `remote-${idx + 1}`);
+    const normalized: SavedMatch = { ...rm, id: matchId };
+    if (!remoteById.has(matchId)) {
+      remoteById.set(matchId, normalized);
+      remoteSignatures.set(
+        matchId,
+        computeSavedMatchSignature(normalized as unknown as Partial<SavedMatch> & Record<string, unknown>)
+      );
+    }
+  }
+
+  const newLocalOnly: SavedMatch[] = [];
+  const localById = new Map<string, SavedMatch>();
+  const seenLocalIds = new Set<string>();
+
+  for (let idx = 0; idx < localUidMatches.length; idx++) {
+    const lm = localUidMatches[idx];
+    const matchId = sanitizeFirestoreId(lm.id, `local-${idx + 1}`);
+    if (seenLocalIds.has(matchId)) continue;
+    seenLocalIds.add(matchId);
+    const normalized: SavedMatch = { ...lm, id: matchId };
+    localById.set(matchId, normalized);
+    if (!remoteById.has(matchId)) {
+      newLocalOnly.push(normalized);
+    }
+  }
+
+  const mergedRemote: SavedMatch[] = [];
+  for (const [matchId, remoteMatch] of remoteById.entries()) {
+    const localMatch = localById.get(matchId);
+    if (localMatch) {
+      const localHasRating =
+        typeof localMatch.whiteAccuracy === 'number' && localMatch.whiteAccuracy >= 0;
+      const remoteHasRating =
+        typeof remoteMatch.whiteAccuracy === 'number' && remoteMatch.whiteAccuracy >= 0;
+      if (localHasRating && !remoteHasRating) {
+        mergedRemote.push({
+          ...remoteMatch,
+          whiteAccuracy: localMatch.whiteAccuracy,
+          blackAccuracy: localMatch.blackAccuracy,
+          whiteGameElo: localMatch.whiteGameElo,
+          blackGameElo: localMatch.blackGameElo,
+        });
+        continue;
+      }
+    }
+    mergedRemote.push(remoteMatch);
+  }
+
+  const mergedMatches = [...newLocalOnly, ...mergedRemote].slice(0, cap);
+  const syncPlan = planSavedMatchesSync(mergedMatches, remoteSignatures, Date.now(), cap);
+  const hasUnsyncedLocalChanges =
+    syncPlan.toCreate.length > 0 ||
+    syncPlan.toUpdate.length > 0 ||
+    syncPlan.toDelete.length > 0;
+
+  return {
+    mergedMatches,
+    hasUnsyncedLocalChanges,
   };
 }
 

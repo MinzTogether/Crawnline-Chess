@@ -387,7 +387,7 @@ describe('Regression suite: fixed bugs, optimizations, and dead-code cleanup', (
     assert.equal(getUserMatchAccuracy(loadedMatches[0]), 94.2);
   });
 
-  test('SettingsSection uses Pastel Sketch and unified Frosted Marble icon sets, sequential stagger indices, hoisted catalogs, and pinned credits footer', () => {
+  test('SettingsSection uses Pastel Sketch and unified Frosted Marble icon sets, sequential stagger indices, hoisted catalogs, 4 logical category groups, and single non-duplicated credits footer on root', () => {
     assert.equal(APP_ICONS.length, 18);
     const src = readSource('src/components/SettingsSection.tsx');
     const staggerMatches = [...src.matchAll(/'--stagger':\s*(\d+)/g)].map((m) => Number(m[1]));
@@ -402,6 +402,16 @@ describe('Regression suite: fixed bugs, optimizations, and dead-code cleanup', (
     assert.equal(src.includes('iconToneFilter'), false);
     assert.ok(src.includes("from '../config/credits'"));
     assert.ok(src.includes('data-testid="settings-credits-footer"'));
+    assert.equal(
+      src.match(/<SettingsCreditsFooter\s*\/>/g)?.length,
+      1,
+      'SettingsCreditsFooter must only be rendered once on the Settings root view, not duplicated across sub-pages'
+    );
+    assert.ok(src.includes('data-testid="settings-group-appearance"'));
+    assert.ok(src.includes('data-testid="settings-group-board"'));
+    assert.ok(src.includes('data-testid="settings-group-experience"'));
+    assert.ok(src.includes('data-testid="settings-group-system"'));
+    assert.ok(src.includes('data-testid="settings-subpage-nav"'));
     assert.ok(src.includes('mt-auto w-full border-t'));
     assert.equal(src.includes('sticky bottom-14'), false);
     assert.equal(src.includes("t('creditsHeading')"), false);

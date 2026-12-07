@@ -105,6 +105,15 @@ function makeValidUserAccountPayload(
     boardHighlightsAnimation: true,
     evalBarAnimation: true,
     uiTransitions: true,
+    uiAnimationLevel: 'smooth',
+    uiTransitionStyle: 'slide',
+    uiStaggerDelayMs: 28,
+    uiMicroLiftPx: 2,
+    uiPageTransition: true,
+    uiStaggerAnimation: true,
+    uiModalAnimation: true,
+    uiHoverMicroMotion: true,
+    uiThemeTransition: true,
     showCoordinates: true,
     showLegalMoves: true,
     showEvalBar: true,
@@ -495,7 +504,7 @@ describe('Firestore Security Rules Emulator — Direct AST Execution of firestor
     );
   });
 
-  it('P1 #2 — Validates all 12 actual enum fields (rejecting invalid strings of valid length and accepting catalog values)', () => {
+  it('P1 #2 — Validates all 14 actual enum fields (rejecting invalid strings of valid length and accepting catalog values)', () => {
     const baseUser = makeValidUserAccountPayload('user_1');
     emulator.seedDocument('/users/user_1', baseUser);
 
@@ -509,6 +518,8 @@ describe('Firestore Security Rules Emulator — Direct AST Execution of firestor
       { field: 'pieceAnimationType', badValue: 'teleport' },
       { field: 'captureEffect', badValue: 'fireworks' },
       { field: 'animationEasing', badValue: 'bounce-hard' },
+      { field: 'uiAnimationLevel', badValue: 'hyper' },
+      { field: 'uiTransitionStyle', badValue: 'flip3d' },
       { field: 'soundPack', badValue: 'heavy-metal' },
     ];
 

@@ -8,6 +8,7 @@ import {
   Globe,
   Grid2x2,
   Palette,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Volume2,
@@ -17,6 +18,7 @@ import {
 import { BOARD_THEMES, type BoardThemeCategory, type BoardThemeId } from '../types/chess';
 import {
   APP_THEMES,
+  DEFAULT_PREFERENCES,
   PIECE_STYLES,
   type AnimationLevelId,
   type AppPreferences,
@@ -175,10 +177,28 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
   };
   const activePieceAnimLabel = pieceAnimTypeLabels[preferences.pieceAnimationType] ?? t('animTypeArc');
 
+  const activeHudCount = [
+    preferences.showCoordinates,
+    preferences.showLegalMoves,
+    preferences.showEvalBar,
+    preferences.showMaterialDifference,
+  ].filter(Boolean).length;
+
   const filteredBoards =
     boardCategoryFilter === 'All'
       ? ALL_BOARDS
       : ALL_BOARDS.filter((b) => b.category === boardCategoryFilter);
+
+  const subPageTabs: Array<{ id: Exclude<SettingsSubPage, 'root'>; label: string }> = [
+    { id: 'app-theme', label: t('catAppTheme') },
+    { id: 'app-icon', label: t('catAppIcon') },
+    { id: 'board-theme', label: t('catBoardTheme') },
+    { id: 'piece-style', label: t('catPieceStyle') },
+    { id: 'animations', label: t('catAnimations') },
+    { id: 'sound', label: t('catSound') },
+    { id: 'gameplay', label: t('catGameplay') },
+    { id: 'language', label: t('catLanguage') },
+  ];
 
   if (subPage === 'root') {
     return (
@@ -188,256 +208,293 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           className="hub-content-pad flex-1 w-full max-w-[920px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-8 flex flex-col gap-6 anim-view-enter"
           data-testid="settings-view"
         >
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--app-text)]">
-            {t('settingsTitle')}
-          </h1>
-          <p className="text-sm text-[var(--app-text-muted)] mt-1">{t('settingsSubtitle')}</p>
-        </div>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--app-text)]">
+                {t('settingsTitle')}
+              </h1>
+              <p className="text-sm text-[var(--app-text-muted)] mt-1">{t('settingsSubtitle')}</p>
+            </div>
+            <button
+              type="button"
+              data-testid="settings-reset-defaults"
+              onClick={() =>
+                onUpdatePreferences({
+                  ...DEFAULT_PREFERENCES,
+                  language: preferences.language,
+                })
+              }
+              className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--app-surface)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] text-xs font-semibold text-[var(--app-text-muted)] hover:text-[var(--app-text)] transition-colors cursor-pointer whitespace-nowrap shrink-0 anim-interactive"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-[var(--app-accent)]" />
+              <span>{t('settingsResetDefaults')}</span>
+            </button>
+          </div>
 
-        <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            data-testid="settings-row-app-theme"
-            onClick={() => onChangeSubPage('app-theme')}
-            style={{ '--stagger': 0 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
-                <Palette className="w-5 h-5 text-[var(--app-accent)]" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catAppTheme')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
-                  {t('currentLabel')}:{' '}
-                  <span className="font-semibold text-[var(--app-text)]">{activeTheme.name}</span> ·{' '}
-                  {APP_THEMES.length} {t('catAppThemeUnit')}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="hidden sm:flex items-center gap-1">
-                <span className="w-4 h-4 rounded border border-black/25" style={{ backgroundColor: activeTheme.swatchBg }} />
-                <span className="w-4 h-4 rounded border border-black/25" style={{ backgroundColor: activeTheme.swatchSurface }} />
-                <span className="w-4 h-4 rounded border border-black/20" style={{ backgroundColor: activeTheme.swatchAccent }} />
-              </div>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
-            </div>
-          </button>
+          <div className="flex flex-col gap-5">
+            <section className="flex flex-col gap-2.5" data-testid="settings-group-appearance">
+              <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)] px-0.5">
+                {t('settingsGroupAppearance')}
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  data-testid="settings-row-app-theme"
+                  onClick={() => onChangeSubPage('app-theme')}
+                  style={{ '--stagger': 0 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
+                      <Palette className="w-5 h-5 text-[var(--app-accent)]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catAppTheme')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
+                        {t('currentLabel')}:{' '}
+                        <span className="font-semibold text-[var(--app-text)]">{activeTheme.name}</span> ·{' '}
+                        {APP_THEMES.length} {t('catAppThemeUnit')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="hidden sm:flex items-center gap-1">
+                      <span className="w-3.5 h-3.5 rounded border border-black/25" style={{ backgroundColor: activeTheme.swatchBg }} />
+                      <span className="w-3.5 h-3.5 rounded border border-black/25" style={{ backgroundColor: activeTheme.swatchSurface }} />
+                      <span className="w-3.5 h-3.5 rounded border border-black/20" style={{ backgroundColor: activeTheme.swatchAccent }} />
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
+                  </div>
+                </button>
 
-          <button
-            type="button"
-            data-testid="settings-row-app-icon"
-            onClick={() => onChangeSubPage('app-icon')}
-            style={{ '--stagger': 1 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <AppLogoIcon iconId={preferences.appIcon} className="w-12 h-12 shrink-0 anim-icon-float" />
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catAppIcon')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
-                  {t('currentLabel')}:{' '}
-                  <span className="font-semibold text-[var(--app-text)]">
-                    {activeIconPieceLabel} ({activeIconShortBadge})
-                  </span>{' '}
-                  · {APP_ICONS.length} {t('catAppIconUnit')}
-                </div>
+                <button
+                  type="button"
+                  data-testid="settings-row-app-icon"
+                  onClick={() => onChangeSubPage('app-icon')}
+                  style={{ '--stagger': 1 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <AppLogoIcon iconId={preferences.appIcon} className="w-12 h-12 shrink-0 anim-icon-float" />
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catAppIcon')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
+                        {t('currentLabel')}:{' '}
+                        <span className="font-semibold text-[var(--app-text)]">
+                          {activeIconPieceLabel} ({activeIconShortBadge})
+                        </span>{' '}
+                        · {APP_ICONS.length} {t('catAppIconUnit')}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors shrink-0 anim-chevron-nudge" />
+                </button>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="hidden sm:inline text-xs font-medium text-[var(--app-text-muted)]">
-                {activeIconToneLabel}
-              </span>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
-            </div>
-          </button>
+            </section>
 
-          <button
-            type="button"
-            onClick={() => onChangeSubPage('board-theme')}
-            style={{ '--stagger': 2 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <span className="w-12 h-12 rounded-xl overflow-hidden grid grid-cols-2 grid-rows-2 shrink-0 border border-black/25 shadow-sm anim-icon-float">
-                <span style={{ backgroundColor: activeBoard.light }} />
-                <span style={{ backgroundColor: activeBoard.dark }} />
-                <span style={{ backgroundColor: activeBoard.dark }} />
-                <span style={{ backgroundColor: activeBoard.light }} />
-              </span>
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catBoardTheme')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
-                  {t('currentLabel')}:{' '}
-                  <span className="font-semibold text-[var(--app-text)]">{activeBoard.name}</span> ·{' '}
-                  {Object.keys(BOARD_THEMES).length} {t('catBoardThemeUnit')}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Grid2x2 className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
-            </div>
-          </button>
+            <section className="flex flex-col gap-2.5" data-testid="settings-group-board">
+              <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)] px-0.5">
+                {t('settingsGroupBoard')}
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  data-testid="settings-row-board-theme"
+                  onClick={() => onChangeSubPage('board-theme')}
+                  style={{ '--stagger': 2 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span className="w-12 h-12 rounded-xl overflow-hidden grid grid-cols-2 grid-rows-2 shrink-0 border border-black/25 shadow-sm anim-icon-float">
+                      <span style={{ backgroundColor: activeBoard.light }} />
+                      <span style={{ backgroundColor: activeBoard.dark }} />
+                      <span style={{ backgroundColor: activeBoard.dark }} />
+                      <span style={{ backgroundColor: activeBoard.light }} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catBoardTheme')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
+                        {t('currentLabel')}:{' '}
+                        <span className="font-semibold text-[var(--app-text)]">{activeBoard.name}</span> ·{' '}
+                        {Object.keys(BOARD_THEMES).length} {t('catBoardThemeUnit')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Grid2x2 className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
+                    <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
+                  </div>
+                </button>
 
-          <button
-            type="button"
-            data-testid="settings-row-piece-style"
-            onClick={() => onChangeSubPage('piece-style')}
-            style={{ '--stagger': 3 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center -space-x-2 shrink-0 px-1 anim-icon-float">
-                <div className="w-7 h-7">
-                  <ChessPiece type="n" color="w" pieceStyle={preferences.pieceStyle} />
-                </div>
-                <div className="w-7 h-7">
-                  <ChessPiece type="k" color="b" pieceStyle={preferences.pieceStyle} />
-                </div>
+                <button
+                  type="button"
+                  data-testid="settings-row-piece-style"
+                  onClick={() => onChangeSubPage('piece-style')}
+                  style={{ '--stagger': 3 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center -space-x-2 shrink-0 px-1 anim-icon-float">
+                      <div className="w-7 h-7">
+                        <ChessPiece type="n" color="w" pieceStyle={preferences.pieceStyle} />
+                      </div>
+                      <div className="w-7 h-7">
+                        <ChessPiece type="k" color="b" pieceStyle={preferences.pieceStyle} />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catPieceStyle')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
+                        {t('currentLabel')}:{' '}
+                        <span className="font-semibold text-[var(--app-text)]">{activePiece.name}</span> ·{' '}
+                        {Object.keys(PIECE_STYLES).length} {t('catPieceStyleUnit')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Crown className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
+                    <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
+                  </div>
+                </button>
               </div>
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catPieceStyle')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
-                  {t('currentLabel')}:{' '}
-                  <span className="font-semibold text-[var(--app-text)]">{activePiece.name}</span> ·{' '}
-                  {Object.keys(PIECE_STYLES).length} {t('catPieceStyleUnit')}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Crown className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
-            </div>
-          </button>
+            </section>
 
-          <button
-            type="button"
-            data-testid="settings-row-animations"
-            onClick={() => onChangeSubPage('animations')}
-            style={{ '--stagger': 4 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
-                <Wand2 className="w-5 h-5 text-[var(--app-accent)]" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catAnimations')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate font-mono tabular-nums">
-                  <span className="font-sans">{t('currentLabel')}:</span>{' '}
-                  <span className="font-sans font-semibold text-[var(--app-text)]">{activeAnimPreset.name}</span>
-                  {preferences.animationLevel !== 'off' && (
-                    <>
-                      {' '}
-                      · <span className="font-sans">{activePieceAnimLabel}</span> · {preferences.pieceSpeedMs}ms
-                    </>
-                  )}
-                  {' · UI: '}
-                  <span className="font-sans font-semibold text-[var(--app-accent)]">
-                    {(animationPresets.find((p) => p.id === preferences.uiAnimationLevel) ?? activeAnimPreset).name}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Sparkles className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
-            </div>
-          </button>
+            <section className="flex flex-col gap-2.5" data-testid="settings-group-experience">
+              <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)] px-0.5">
+                {t('settingsGroupExperience')}
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  data-testid="settings-row-animations"
+                  onClick={() => onChangeSubPage('animations')}
+                  style={{ '--stagger': 4 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
+                      <Wand2 className="w-5 h-5 text-[var(--app-accent)]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catAnimations')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate font-mono tabular-nums">
+                        <span className="font-sans font-semibold text-[var(--app-text)]">{activeAnimPreset.name}</span>
+                        {preferences.animationLevel !== 'off' && (
+                          <>
+                            {' '}
+                            · <span className="font-sans">{activePieceAnimLabel}</span> · {preferences.pieceSpeedMs}ms
+                          </>
+                        )}
+                        {' · UI: '}
+                        <span className="font-sans font-semibold text-[var(--app-accent)]">
+                          {(animationPresets.find((p) => p.id === preferences.uiAnimationLevel) ?? activeAnimPreset).name}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Sparkles className="hidden sm:block w-4 h-4 text-[var(--app-text-subtle)]" />
+                    <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
+                  </div>
+                </button>
 
-          <button
-            type="button"
-            data-testid="settings-row-sound"
-            onClick={() => onChangeSubPage('sound')}
-            style={{ '--stagger': 5 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
-                {preferences.muted ? (
-                  <VolumeX className="w-5 h-5 text-[var(--app-text-muted)]" />
-                ) : (
-                  <Volume2 className="w-5 h-5 text-[var(--app-accent)]" />
-                )}
+                <button
+                  type="button"
+                  data-testid="settings-row-sound"
+                  onClick={() => onChangeSubPage('sound')}
+                  style={{ '--stagger': 5 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
+                      {preferences.muted ? (
+                        <VolumeX className="w-5 h-5 text-[var(--app-text-muted)]" />
+                      ) : (
+                        <Volume2 className="w-5 h-5 text-[var(--app-accent)]" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catSound')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
+                        {preferences.muted ? (
+                          t('audioMuted')
+                        ) : (
+                          <>
+                            <span className="font-semibold text-[var(--app-text)]">{activeSoundPack.name}</span> ·{' '}
+                            <span className="font-mono tabular-nums">{preferences.soundVolume}%</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-2)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-accent)]">
+                      {preferences.muted ? 'OFF' : activeSoundPack.badge}
+                    </span>
+                    <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
+                  </div>
+                </button>
               </div>
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catSound')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
-                  {preferences.muted ? (
-                    t('audioMuted')
-                  ) : (
-                    <>
-                      {t('currentLabel')}:{' '}
-                      <span className="font-semibold text-[var(--app-text)]">{activeSoundPack.name}</span> ·{' '}
-                      <span className="font-mono tabular-nums">{preferences.soundVolume}%</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-2)] border border-[var(--app-border)] text-xs font-bold text-[var(--app-accent)]">
-                {preferences.muted ? 'OFF' : activeSoundPack.badge}
-              </span>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
-            </div>
-          </button>
+            </section>
 
-          <button
-            type="button"
-            data-testid="settings-row-language"
-            onClick={() => onChangeSubPage('language')}
-            style={{ '--stagger': 6 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
-                <Globe className="w-5 h-5 text-[var(--app-accent)]" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catLanguage')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
-                  {t('currentLabel')}:{' '}
-                  <span className="font-semibold text-[var(--app-text)]">
-                    {activeLangOption.nativeName}
-                  </span>{' '}
-                  · VN / EN / TW / JP
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-2)] border border-[var(--app-border)] text-xs font-mono font-bold text-[var(--app-accent)]">
-                {activeLangOption.code}
-              </span>
-              <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
-            </div>
-          </button>
+            <section className="flex flex-col gap-2.5" data-testid="settings-group-system">
+              <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)] px-0.5">
+                {t('settingsGroupSystem')}
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  data-testid="settings-row-gameplay"
+                  onClick={() => onChangeSubPage('gameplay')}
+                  style={{ '--stagger': 6 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
+                      <SlidersHorizontal className="w-5 h-5 text-[var(--app-accent)]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catGameplay')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 font-mono tabular-nums truncate">
+                        {t('depthLabel')} {preferences.analysisDepth} · {preferences.multiPv} {t('pvLinesUnit')} ·{' '}
+                        {activeHudCount}/4 {t('hudActiveUnit')}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors shrink-0 anim-chevron-nudge" />
+                </button>
 
-          <button
-            type="button"
-            data-testid="settings-row-gameplay"
-            onClick={() => onChangeSubPage('gameplay')}
-            style={{ '--stagger': 7 } as React.CSSProperties}
-            className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
-                <SlidersHorizontal className="w-5 h-5 text-[var(--app-accent)]" />
+                <button
+                  type="button"
+                  data-testid="settings-row-language"
+                  onClick={() => onChangeSubPage('language')}
+                  style={{ '--stagger': 7 } as React.CSSProperties}
+                  className="w-full p-4 sm:p-5 rounded-xl bg-[var(--app-surface)] border border-[var(--app-border)] hover:border-[var(--app-accent)] hover:bg-[var(--app-surface-hover)] transition-all flex items-center justify-between gap-4 text-left cursor-pointer group anim-card-stagger anim-interactive"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] flex items-center justify-center shrink-0 anim-icon-float">
+                      <Globe className="w-5 h-5 text-[var(--app-accent)]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[var(--app-text)] truncate">{t('catLanguage')}</div>
+                      <div className="text-xs text-[var(--app-text-muted)] mt-0.5 truncate">
+                        <span className="font-semibold text-[var(--app-text)]">
+                          {activeLangOption.nativeName}
+                        </span>{' '}
+                        · VN / EN / TW / JP
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--app-surface-2)] border border-[var(--app-border)] text-xs font-mono font-bold text-[var(--app-accent)]">
+                      {activeLangOption.code}
+                    </span>
+                    <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors anim-chevron-nudge" />
+                  </div>
+                </button>
               </div>
-              <div className="min-w-0">
-                <div className="text-base font-bold text-[var(--app-text)]">{t('catGameplay')}</div>
-                <div className="text-xs text-[var(--app-text-muted)] mt-0.5 font-mono tabular-nums truncate">
-                  {t('depthLabel')} {preferences.analysisDepth} · {preferences.multiPv} {t('pvLinesUnit')} ·{' '}
-                  {preferences.muted ? t('audioMuted') : t('audioOn')}
-                </div>
-              </div>
-            </div>
-            <ChevronRight className="w-5 h-5 text-[var(--app-text-muted)] group-hover:text-[var(--app-accent)] transition-colors shrink-0 anim-chevron-nudge" />
-          </button>
-        </div>
+            </section>
+          </div>
         </div>
         <SettingsCreditsFooter />
       </div>
@@ -451,15 +508,43 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         className="hub-content-pad flex-1 w-full max-w-[960px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-8 flex flex-col gap-6 anim-view-enter"
         data-testid={`settings-subpage-${subPage}`}
       >
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => onChangeSubPage('root')}
-          className="self-start inline-flex items-center gap-1.5 text-xs font-bold text-[var(--app-accent)] hover:underline cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>{t('backToSettings')}</span>
-        </button>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => onChangeSubPage('root')}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--app-accent)] hover:underline cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{t('backToSettings')}</span>
+          </button>
+
+          <nav
+            aria-label={t('settingsTitle')}
+            data-testid="settings-subpage-nav"
+            className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--app-surface)] border border-[var(--app-border)]"
+          >
+            {subPageTabs.map((tab) => {
+              const active = subPage === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`settings-tab-${tab.id}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => onChangeSubPage(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 anim-interactive ${
+                    active
+                      ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
+                      : 'text-[var(--app-text-muted)] hover:text-[var(--app-text)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
@@ -1052,112 +1137,126 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
       )}
 
       {subPage === 'gameplay' && (
-        <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {[
-              {
-                id: 'eval-bar',
-                label: t('toggleEvalBar'),
-                checked: preferences.showEvalBar,
-                toggle: () => onUpdatePreferences({ showEvalBar: !preferences.showEvalBar }),
-              },
-              {
-                id: 'material-diff',
-                label: t('toggleMaterialDiff'),
-                checked: preferences.showMaterialDifference,
-                toggle: () =>
-                  onUpdatePreferences({ showMaterialDifference: !preferences.showMaterialDifference }),
-              },
-              {
-                id: 'coords',
-                label: t('toggleCoords'),
-                checked: preferences.showCoordinates,
-                toggle: () => onUpdatePreferences({ showCoordinates: !preferences.showCoordinates }),
-              },
-              {
-                id: 'legal-moves',
-                label: t('toggleLegalMoves'),
-                checked: preferences.showLegalMoves,
-                toggle: () => onUpdatePreferences({ showLegalMoves: !preferences.showLegalMoves }),
-              },
-              {
-                id: 'sounds',
-                label: t('toggleSounds'),
-                checked: !preferences.muted,
-                toggle: () => onUpdatePreferences({ muted: !preferences.muted }),
-              },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="switch"
-                data-testid={`toggle-${opt.id}`}
-                aria-checked={opt.checked}
-                onClick={opt.toggle}
-                className="flex items-center justify-between px-4 py-3.5 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer anim-interactive"
-              >
-                <span className="text-xs font-semibold text-[var(--app-text)]">{opt.label}</span>
-                <span
-                  className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                    opt.checked ? 'bg-[var(--app-accent)]' : 'bg-black/30'
-                  }`}
+        <div className="flex flex-col gap-5">
+          <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-3.5">
+            <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
+              {t('gameplayHudHeading')}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                {
+                  id: 'coords',
+                  label: t('toggleCoords'),
+                  checked: preferences.showCoordinates,
+                  toggle: () => onUpdatePreferences({ showCoordinates: !preferences.showCoordinates }),
+                },
+                {
+                  id: 'legal-moves',
+                  label: t('toggleLegalMoves'),
+                  checked: preferences.showLegalMoves,
+                  toggle: () => onUpdatePreferences({ showLegalMoves: !preferences.showLegalMoves }),
+                },
+                {
+                  id: 'eval-bar',
+                  label: t('toggleEvalBar'),
+                  checked: preferences.showEvalBar,
+                  toggle: () => onUpdatePreferences({ showEvalBar: !preferences.showEvalBar }),
+                },
+                {
+                  id: 'material-diff',
+                  label: t('toggleMaterialDiff'),
+                  checked: preferences.showMaterialDifference,
+                  toggle: () =>
+                    onUpdatePreferences({ showMaterialDifference: !preferences.showMaterialDifference }),
+                },
+                {
+                  id: 'sounds',
+                  label: t('toggleSounds'),
+                  checked: !preferences.muted,
+                  toggle: () => onUpdatePreferences({ muted: !preferences.muted }),
+                },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="switch"
+                  data-testid={`toggle-${opt.id}`}
+                  aria-checked={opt.checked}
+                  onClick={opt.toggle}
+                  className="flex items-center justify-between px-4 py-3.5 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] hover:border-[var(--app-border-strong)] transition-colors cursor-pointer anim-interactive"
                 >
+                  <span className="text-xs font-semibold text-[var(--app-text)]">{opt.label}</span>
                   <span
-                    className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                      opt.checked ? 'translate-x-4' : 'translate-x-0'
-                    }`}
-                  />
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="pt-2 border-t border-[var(--app-border)] grid grid-cols-1 sm:grid-cols-2 gap-5 items-center">
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="pref-depth-slider" className="text-xs font-bold text-[var(--app-text)]">
-                  {t('defaultDepth')}
-                </label>
-                <span className="text-xs font-mono tabular-nums font-bold text-[var(--app-accent)]">
-                  {t('depthLabel')} {preferences.analysisDepth}
-                </span>
-              </div>
-              <input
-                id="pref-depth-slider"
-                type="range"
-                min={10}
-                max={20}
-                step={1}
-                value={preferences.analysisDepth}
-                onChange={(e) => onUpdatePreferences({ analysisDepth: Number(e.target.value) })}
-                className="w-full accent-[var(--app-accent)] cursor-pointer"
-              />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-[var(--app-text)]">{t('multiPvLines')}</span>
-              <div className="flex items-center gap-1.5">
-                {[1, 2, 3].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => onUpdatePreferences({ multiPv: n })}
-                    className={`w-8 h-8 rounded-lg font-mono text-xs font-bold cursor-pointer anim-interactive ${
-                      preferences.multiPv === n
-                        ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
-                        : 'bg-[var(--app-surface-2)] text-[var(--app-text-muted)] border border-[var(--app-border)]'
+                    className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                      opt.checked ? 'bg-[var(--app-accent)]' : 'bg-black/30'
                     }`}
                   >
-                    {n}
-                  </button>
-                ))}
+                    <span
+                      className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        opt.checked ? 'translate-x-4' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="bg-[var(--app-surface)] border border-[var(--app-border)] rounded-xl p-5 flex flex-col gap-4">
+            <h2 className="text-xs font-bold tracking-wide text-[var(--app-text-muted)]">
+              {t('gameplayEngineHeading')}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-center">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="pref-depth-slider" className="text-xs font-bold text-[var(--app-text)]">
+                    {t('defaultDepth')}
+                  </label>
+                  <span className="text-xs font-mono tabular-nums font-bold text-[var(--app-accent)]">
+                    {t('depthLabel')} {preferences.analysisDepth}
+                  </span>
+                </div>
+                <input
+                  id="pref-depth-slider"
+                  type="range"
+                  min={8}
+                  max={22}
+                  step={1}
+                  value={preferences.analysisDepth}
+                  onChange={(e) => onUpdatePreferences({ analysisDepth: Number(e.target.value) })}
+                  className="w-full accent-[var(--app-accent)] cursor-pointer"
+                />
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--app-text-muted)] mt-1">
+                  <span>8</span>
+                  <span>16</span>
+                  <span>22</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--app-text)]">{t('multiPvLines')}</span>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ multiPv: n })}
+                      className={`w-8 h-8 rounded-lg font-mono text-xs font-bold cursor-pointer anim-interactive ${
+                        preferences.multiPv === n
+                          ? 'bg-[var(--app-accent)] text-[var(--app-accent-fg)]'
+                          : 'bg-[var(--app-surface-2)] text-[var(--app-text-muted)] border border-[var(--app-border)]'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
       )}
       </div>
-      <SettingsCreditsFooter />
     </div>
   );
 };

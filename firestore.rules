@@ -209,6 +209,15 @@ service cloud.firestore {
         'boardHighlightsAnimation',
         'evalBarAnimation',
         'uiTransitions',
+        'uiAnimationLevel',
+        'uiTransitionStyle',
+        'uiStaggerDelayMs',
+        'uiMicroLiftPx',
+        'uiPageTransition',
+        'uiStaggerAnimation',
+        'uiModalAnimation',
+        'uiHoverMicroMotion',
+        'uiThemeTransition',
         'showCoordinates',
         'showLegalMoves',
         'showEvalBar',
@@ -289,8 +298,8 @@ service cloud.firestore {
         data.pieceSpeedMs >= 60 &&
         data.pieceSpeedMs <= 600 &&
         data.uiSpeedMultiplier is number &&
-        data.uiSpeedMultiplier >= 0 &&
-        data.uiSpeedMultiplier <= 3 &&
+        data.uiSpeedMultiplier >= 0.4 &&
+        data.uiSpeedMultiplier <= 2.0 &&
         data.pieceArcHeight is int &&
         data.pieceArcHeight >= 0 &&
         data.pieceArcHeight <= 200 &&
@@ -314,7 +323,26 @@ service cloud.firestore {
         data.badgePopAnimation is bool &&
         data.boardHighlightsAnimation is bool &&
         data.evalBarAnimation is bool &&
-        data.uiTransitions is bool;
+        data.uiTransitions is bool &&
+        data.uiAnimationLevel is string &&
+        data.uiAnimationLevel.size() >= 3 &&
+        data.uiAnimationLevel.size() <= 16 &&
+        data.uiAnimationLevel in ['off', 'subtle', 'smooth', 'expressive'] &&
+        data.uiTransitionStyle is string &&
+        data.uiTransitionStyle.size() >= 3 &&
+        data.uiTransitionStyle.size() <= 16 &&
+        data.uiTransitionStyle in ['slide', 'scale', 'fade', 'pop'] &&
+        data.uiStaggerDelayMs is int &&
+        data.uiStaggerDelayMs >= 0 &&
+        data.uiStaggerDelayMs <= 90 &&
+        data.uiMicroLiftPx is number &&
+        data.uiMicroLiftPx >= 0 &&
+        data.uiMicroLiftPx <= 6 &&
+        data.uiPageTransition is bool &&
+        data.uiStaggerAnimation is bool &&
+        data.uiModalAnimation is bool &&
+        data.uiHoverMicroMotion is bool &&
+        data.uiThemeTransition is bool;
     }
 
     function isValidUserGameplayAndAudioPart(data) {

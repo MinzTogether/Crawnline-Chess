@@ -18,8 +18,11 @@ import {
   buildUserAccountPayload,
   buildUserAccountUpdatePayload,
   computeSavedMatchSignature,
+  computeUserAccountSignature,
   findExcessRemoteMatchIds,
   mergeGoogleIdentityIntoProfile,
+  mergeLocalAndRemoteMatches,
+  needsUserAccountSchemaUpgrade,
   parseSavedMatchDocs,
   parseUserAccountDoc,
   planSavedMatchesSync,
@@ -34,6 +37,7 @@ import {
   loadProfile,
   loadSavedMatches,
   MAX_SAVED_MATCHES,
+   sanitizeProfile,
   saveMatches,
   savePreferences,
   saveProfile,
@@ -680,26 +684,77 @@ describe('Integration Suite 5 — UI & Game Workflows: PGN/FEN Import, Settings 
     assert.equal(invalidInput.ok, false);
   });
 
-  it('resolves UI/board animation tokens and sound cues when user changes settings', () => {
+  it('resolves UI/board animation tokens, sound cues, and round-trips all 9 UI animation settings through Firestore sync', () => {
     const updatedPrefs: AppPreferences = {
       ...DEFAULT_PREFERENCES,
       appTheme: 'obsidian-cyber',
       animationLevel: 'expressive',
-      uiAnimationLevel: 'expressive',
+      uiAnimationLevel: 'subtle',
       uiTransitionStyle: 'pop',
+      uiStaggerDelayMs: 45,
+      uiMicroLiftPx: 3.5,
+      uiPageTransition: false,
+      uiStaggerAnimation: false,
+      uiModalAnimation: true,
+      uiHoverMicroMotion: false,
+      uiThemeTransition: false,
       pieceAnimationType: 'arc',
       captureEffect: 'shatter',
       pieceSpeedMs: 220,
-      uiSpeedMultiplier: 1.25,
+      uiSpeedMultiplier: 0.4,
     };
 
     const tokens = resolveAnimationTokens(updatedPrefs);
     assert.equal(tokens.dataset.animationLevel, 'expressive');
-    assert.equal(tokens.dataset.uiAnimationLevel, 'expressive');
+    assert.equal(tokens.dataset.uiAnimationLevel, 'subtle');
     assert.equal(tokens.dataset.uiTransitionStyle, 'pop');
     assert.equal(tokens.dataset.pieceAnimType, 'arc');
     assert.equal(tokens.dataset.captureEffect, 'shatter');
     assert.ok(tokens.cssVars['--anim-piece-ms']);
+
+    const emulator = FirestoreRulesEmulator.fromRulesFile('firestore.rules');
+    const authUser: EmulatorAuthContext = {
+      uid: 'uid_anim_test',
+      token: { email: 'anim@example.com', email_verified: true },
+    };
+    const accountPayload = buildUserAccountPayload(
+      'uid_anim_test',
+      DEFAULT_PROFILE,
+      updatedPrefs,
+      NOW,
+      NOW
+    );
+    assert.equal(accountPayload.uiSpeedMultiplier, 0.4);
+    assert.equal(accountPayload.uiAnimationLevel, 'subtle');
+    assert.equal(accountPayload.uiTransitionStyle, 'pop');
+    assert.equal(accountPayload.uiStaggerDelayMs, 45);
+    assert.equal(accountPayload.uiMicroLiftPx, 3.5);
+    assert.equal(accountPayload.uiPageTransition, false);
+    assert.equal(accountPayload.uiStaggerAnimation, false);
+    assert.equal(accountPayload.uiModalAnimation, true);
+    assert.equal(accountPayload.uiHoverMicroMotion, false);
+    assert.equal(accountPayload.uiThemeTransition, false);
+
+    const ruleCheck = emulator.evaluate({
+      operation: 'create',
+      path: '/users/uid_anim_test',
+      auth: authUser,
+      time: NOW,
+      requestData: accountPayload as unknown as Record<string, unknown>,
+    });
+    assert.equal(ruleCheck.allowed, true, 'All 9 UI animation fields and uiSpeedMultiplier=0.4 must pass firestore.rules');
+
+    const roundTripped = parseUserAccountDoc(accountPayload as unknown as Record<string, unknown>);
+    assert.equal(roundTripped.preferences.uiSpeedMultiplier, 0.4);
+    assert.equal(roundTripped.preferences.uiAnimationLevel, 'subtle');
+    assert.equal(roundTripped.preferences.uiTransitionStyle, 'pop');
+    assert.equal(roundTripped.preferences.uiStaggerDelayMs, 45);
+    assert.equal(roundTripped.preferences.uiMicroLiftPx, 3.5);
+    assert.equal(roundTripped.preferences.uiPageTransition, false);
+    assert.equal(roundTripped.preferences.uiStaggerAnimation, false);
+    assert.equal(roundTripped.preferences.uiModalAnimation, true);
+    assert.equal(roundTripped.preferences.uiHoverMicroMotion, false);
+    assert.equal(roundTripped.preferences.uiThemeTransition, false);
 
     const captureSound = resolveMoveSoundKind({
       gameEnded: false,
@@ -776,5 +831,236 @@ describe('Integration Suite 5 — UI & Game Workflows: PGN/FEN Import, Settings 
       agreedDraw: false,
     });
     assert.equal(term.isOver, false);
+  });
+});
+
+describe('Integration Suite 6 — Firestore Sync Resilience: Schema Healing, Echo-Loop Prevention, Pending-Write Race & Local+Remote Match Merge', () => {
+  let emulator: FirestoreRulesEmulator;
+  const authOwner: EmulatorAuthContext = {
+    uid: 'uid_resilient',
+    token: { email: 'resilient@example.com', email_verified: true },
+  };
+
+  beforeEach(() => {
+    emulator = FirestoreRulesEmulator.fromRulesFile('firestore.rules');
+  });
+
+  it('auto-detects and heals legacy /users/{uid} documents missing newer UI animation fields so subsequent updates pass firestore.rules', () => {
+    const fullCurrentDoc = buildUserAccountPayload(
+      'uid_resilient',
+      DEFAULT_PROFILE,
+      DEFAULT_PREFERENCES,
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+
+    assert.equal(needsUserAccountSchemaUpgrade(fullCurrentDoc, 'uid_resilient'), false);
+
+    // Simulate a legacy document created before the 9 UI animation fields were added
+    const legacyDoc = { ...fullCurrentDoc };
+    delete legacyDoc.uiAnimationLevel;
+    delete legacyDoc.uiTransitionStyle;
+    delete legacyDoc.uiStaggerDelayMs;
+    delete legacyDoc.uiMicroLiftPx;
+    delete legacyDoc.uiPageTransition;
+    delete legacyDoc.uiStaggerAnimation;
+    delete legacyDoc.uiModalAnimation;
+    delete legacyDoc.uiHoverMicroMotion;
+    delete legacyDoc.uiThemeTransition;
+
+    assert.equal(
+      needsUserAccountSchemaUpgrade(legacyDoc, 'uid_resilient'),
+      true,
+      'Legacy document missing 9 UI animation keys must be flagged for schema upgrade'
+    );
+
+    emulator.seedDocument('/users/uid_resilient', legacyDoc);
+    const parsedLegacy = parseUserAccountDoc(legacyDoc);
+    const upgradeUpdatePayload = buildUserAccountUpdatePayload(
+      'uid_resilient',
+      parsedLegacy.profile,
+      parsedLegacy.preferences,
+      NOW
+    );
+    const mergedHealedDoc = { ...legacyDoc, ...upgradeUpdatePayload };
+
+    const healEval = emulator.evaluate({
+      operation: 'update',
+      path: '/users/uid_resilient',
+      auth: authOwner,
+      time: NOW,
+      requestData: mergedHealedDoc,
+    });
+    assert.equal(healEval.allowed, true, 'Schema healing update must be allowed by firestore.rules');
+    assert.equal(needsUserAccountSchemaUpgrade(mergedHealedDoc, 'uid_resilient'), false);
+  });
+
+  it('prevents onSnapshot echo-write loops via computeUserAccountSignature and guards against pending-write seedingAccount races', async () => {
+    const sig1 = computeUserAccountSignature(DEFAULT_PROFILE, DEFAULT_PREFERENCES);
+    const sig2 = computeUserAccountSignature(
+      { ...DEFAULT_PROFILE },
+      { ...DEFAULT_PREFERENCES }
+    );
+    assert.equal(sig1, sig2, 'Identical profile and preferences must produce identical signature');
+
+    const sigModified = computeUserAccountSignature(
+      { ...DEFAULT_PROFILE, displayName: 'Updated GM' },
+      DEFAULT_PREFERENCES
+    );
+    assert.notEqual(sig1, sigModified);
+
+    // Verify seedingAccount guard blocks in-flight local pending-write snapshots from prematurely setting userDocExists
+    let seedingAccount = false;
+    let userDocExists = false;
+    let matchSyncTriggeredWhileSeeding = false;
+
+    const handleUserSnapshot = async (
+      exists: boolean,
+      simulateAsyncServerSetDoc?: () => Promise<void>
+    ) => {
+      if (seedingAccount) {
+        return 'ignored-while-seeding';
+      }
+      if (!exists) {
+        seedingAccount = true;
+        try {
+          if (simulateAsyncServerSetDoc) {
+            await simulateAsyncServerSetDoc();
+          }
+          userDocExists = true;
+          return 'seeded-on-server';
+        } finally {
+          seedingAccount = false;
+        }
+      }
+      userDocExists = true;
+      return 'applied-remote';
+    };
+
+    const seedPromise = handleUserSnapshot(false, async () => {
+      // Simulate Firebase SDK firing a synchronous local pending-write snapshot (exists=true) BEFORE setDoc resolves
+      const nestedResult = await handleUserSnapshot(true);
+      assert.equal(nestedResult, 'ignored-while-seeding');
+      if (userDocExists) {
+        matchSyncTriggeredWhileSeeding = true;
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    });
+
+    const finalResult = await seedPromise;
+    assert.equal(finalResult, 'seeded-on-server');
+    assert.equal(
+      matchSyncTriggeredWhileSeeding,
+      false,
+      'Pending-write snapshot must never set userDocExists=true before server setDoc completes'
+    );
+    assert.equal(userDocExists, true);
+  });
+
+  it('merges unsynced offline UID matches and local Stockfish rating updates with existing remote matches and preserves chronological sortOrder on update', () => {
+    const remoteMatches: SavedMatch[] = [
+      makeSampleMatch(2, {
+        id: 'match-remote-2',
+        whiteAccuracy: null,
+        blackAccuracy: null,
+        whiteGameElo: null,
+        blackGameElo: null,
+      }),
+      makeSampleMatch(1, { id: 'match-remote-1' }),
+    ];
+
+    const localUidMatches: SavedMatch[] = [
+      // Offline newly played match in this UID partition
+      makeSampleMatch(3, { id: 'match-local-new-3' }),
+      // Existing remote match that was rated locally with Stockfish while offline
+      makeSampleMatch(2, {
+        id: 'match-remote-2',
+        whiteAccuracy: 94.2,
+        blackAccuracy: 88.6,
+        whiteGameElo: 2150,
+        blackGameElo: 1920,
+      }),
+      makeSampleMatch(1, { id: 'match-remote-1' }),
+    ];
+
+    const merged = mergeLocalAndRemoteMatches(localUidMatches, remoteMatches, MAX_SAVED_MATCHES);
+    assert.equal(merged.hasUnsyncedLocalChanges, true);
+    assert.equal(merged.mergedMatches.length, 3);
+    assert.equal(merged.mergedMatches[0].id, 'match-local-new-3');
+    assert.equal(merged.mergedMatches[1].id, 'match-remote-2');
+    assert.equal(merged.mergedMatches[1].whiteAccuracy, 94.2);
+    assert.equal(merged.mergedMatches[1].whiteGameElo, 2150);
+    assert.equal(merged.mergedMatches[2].id, 'match-remote-1');
+
+    // Verify sortOrder preservation when updating an older match
+    const remoteSignatures = new Map<string, string>([
+      [
+        'match-remote-2',
+        computeSavedMatchSignature(
+          remoteMatches[0] as unknown as Partial<SavedMatch> & Record<string, unknown>
+        ),
+      ],
+      [
+        'match-remote-1',
+        computeSavedMatchSignature(
+          remoteMatches[1] as unknown as Partial<SavedMatch> & Record<string, unknown>
+        ),
+      ],
+    ]);
+    const remoteSortOrders = new Map<string, number>([
+      ['match-remote-2', 1_700_000_002_000],
+      ['match-remote-1', 1_700_000_001_000],
+    ]);
+
+    const plan = planSavedMatchesSync(
+      merged.mergedMatches,
+      remoteSignatures,
+      1_736_500_000_000,
+      MAX_SAVED_MATCHES,
+      remoteSortOrders
+    );
+    assert.equal(plan.toCreate.length, 1);
+    assert.equal(plan.toCreate[0].matchId, 'match-local-new-3');
+    assert.equal(plan.toUpdate.length, 1);
+    assert.equal(plan.toUpdate[0].matchId, 'match-remote-2');
+    assert.equal(
+      plan.toUpdate[0].sortOrder,
+      1_700_000_002_000,
+      'Updating an older match with Stockfish ratings must preserve its original chronological sortOrder'
+    );
+    assert.deepEqual(plan.unchanged, ['match-remote-1']);
+  });
+
+  it('preserves Google Auth HTTPS avatar URLs and blocks arbitrary third-party tracking URLs consistently across sanitizeProfile and parseUserAccountDoc', () => {
+    const googleAvatar = 'https://lh3.googleusercontent.com/a/ACg8ocK-chess-profile-photo=s96-c';
+    const sanitizedGoogle = sanitizeProfile({
+      displayName: 'Chess Coder',
+      title: 'FM',
+      avatarColor: '#3B82F6',
+      avatarImage: googleAvatar,
+      bio: 'Endgame study enthusiast.',
+    });
+    assert.equal(sanitizedGoogle.avatarImage, googleAvatar);
+
+    const parsedGoogleDoc = parseUserAccountDoc({
+      ...DEFAULT_PREFERENCES,
+      displayName: 'Chess Coder',
+      title: 'FM',
+      avatarColor: '#3B82F6',
+      avatarImage: googleAvatar,
+      bio: 'Endgame study enthusiast.',
+    });
+    assert.equal(parsedGoogleDoc.profile.avatarImage, googleAvatar);
+
+    const untrustedExternalUrl = 'https://evil.example/avatar.png';
+    const parsedUntrustedDoc = parseUserAccountDoc({
+      ...DEFAULT_PREFERENCES,
+      displayName: 'Chess Coder',
+      title: 'FM',
+      avatarColor: '#3B82F6',
+      avatarImage: untrustedExternalUrl,
+      bio: 'Endgame study enthusiast.',
+    });
+    assert.equal(parsedUntrustedDoc.profile.avatarImage, null);
   });
 });

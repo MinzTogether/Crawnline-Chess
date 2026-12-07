@@ -292,6 +292,48 @@
           "type": "boolean",
           "description": "Whether view and modal transitions are animated."
         },
+        "uiAnimationLevel": {
+          "type": "string",
+          "description": "Dedicated UI motion intensity preset.",
+          "enum": ["off", "subtle", "smooth", "expressive"],
+          "minLength": 3,
+          "maxLength": 16
+        },
+        "uiTransitionStyle": {
+          "type": "string",
+          "description": "UI view and modal transition choreography style.",
+          "enum": ["slide", "scale", "fade", "pop"],
+          "minLength": 3,
+          "maxLength": 16
+        },
+        "uiStaggerDelayMs": {
+          "type": "integer",
+          "description": "Cascade stagger delay between UI cards in milliseconds (0-90)."
+        },
+        "uiMicroLiftPx": {
+          "type": "number",
+          "description": "Interactive button and card hover micro-lift distance in pixels (0-6)."
+        },
+        "uiPageTransition": {
+          "type": "boolean",
+          "description": "Whether page and view transitions are animated."
+        },
+        "uiStaggerAnimation": {
+          "type": "boolean",
+          "description": "Whether staggered card entrance cascades are enabled."
+        },
+        "uiModalAnimation": {
+          "type": "boolean",
+          "description": "Whether modal and drawer entrance animations are enabled."
+        },
+        "uiHoverMicroMotion": {
+          "type": "boolean",
+          "description": "Whether hover and press micro-motions are enabled."
+        },
+        "uiThemeTransition": {
+          "type": "boolean",
+          "description": "Whether smooth color interpolation during theme changes is enabled."
+        },
         "showCoordinates": {
           "type": "boolean",
           "description": "Whether board file and rank coordinates are visible."
@@ -400,6 +442,15 @@
         "boardHighlightsAnimation",
         "evalBarAnimation",
         "uiTransitions",
+        "uiAnimationLevel",
+        "uiTransitionStyle",
+        "uiStaggerDelayMs",
+        "uiMicroLiftPx",
+        "uiPageTransition",
+        "uiStaggerAnimation",
+        "uiModalAnimation",
+        "uiHoverMicroMotion",
+        "uiThemeTransition",
         "showCoordinates",
         "showLegalMoves",
         "showEvalBar",

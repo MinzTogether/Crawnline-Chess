@@ -371,7 +371,18 @@ if (!app.requestSingleInstanceLock()) {
 `;
 }
 
-export function buildElectronPackageJson({ appSlug, appName, appId, version, owner }) {
+export const DEFAULT_ELECTRON_VERSION = '35.0.0';
+export const DEFAULT_ELECTRON_BUILDER_VERSION = '26.0.12';
+
+export function buildElectronPackageJson({
+  appSlug,
+  appName,
+  appId,
+  version,
+  owner,
+  electronVersion = DEFAULT_ELECTRON_VERSION,
+  electronBuilderVersion = DEFAULT_ELECTRON_BUILDER_VERSION,
+}) {
   const defaultEntry = APP_ICON_MANIFEST.find((entry) => entry.id === DEFAULT_APP_ICON_ID);
   const winDefaultIcon = defaultEntry ? `dist/${defaultEntry.imagePath}` : 'dist/app-icons/white-king.png';
 
@@ -382,6 +393,10 @@ export function buildElectronPackageJson({ appSlug, appName, appId, version, own
     description: appName || 'Crownline Chess',
     author: owner || 'Crownline Chess',
     main: 'main.cjs',
+    devDependencies: {
+      electron: electronVersion,
+      'electron-builder': electronBuilderVersion,
+    },
     build: {
       appId: appId || 'com.minztogether.crownlinechess',
       productName: appName || 'Crownline Chess',
@@ -406,6 +421,39 @@ export function buildElectronPackageJson({ appSlug, appName, appId, version, own
   };
 }
 
+export function buildElectronPackageLockJson({
+  appSlug,
+  version,
+  electronVersion = DEFAULT_ELECTRON_VERSION,
+  electronBuilderVersion = DEFAULT_ELECTRON_BUILDER_VERSION,
+}) {
+  const pkgName = String(appSlug || 'crownline-chess').toLowerCase();
+  return {
+    name: pkgName,
+    version: version || '0.0.0',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': {
+        name: pkgName,
+        version: version || '0.0.0',
+        devDependencies: {
+          electron: electronVersion,
+          'electron-builder': electronBuilderVersion,
+        },
+      },
+      'node_modules/electron': {
+        version: electronVersion,
+        dev: true,
+      },
+      'node_modules/electron-builder': {
+        version: electronBuilderVersion,
+        dev: true,
+      },
+    },
+  };
+}
+
 export function configureWindowsShell({
   shellDir,
   distDir,
@@ -414,6 +462,8 @@ export function configureWindowsShell({
   appId = process.env.APP_ID || 'com.minztogether.crownlinechess',
   version = process.env.VERSION || '0.0.0',
   owner = process.env.OWNER || 'Crownline Chess',
+  electronVersion = process.env.ELECTRON_VERSION || DEFAULT_ELECTRON_VERSION,
+  electronBuilderVersion = process.env.ELECTRON_BUILDER_VERSION || DEFAULT_ELECTRON_BUILDER_VERSION,
 }) {
   const resolvedShellDir = path.resolve(shellDir);
   const resolvedDistDir = path.resolve(distDir);
@@ -449,7 +499,51 @@ export function configureWindowsShell({
   );
   fs.writeFileSync(
     resolveConfined(resolvedShellDir, 'package.json'),
-    JSON.stringify(buildElectronPackageJson({ appSlug, appName, appId, version, owner }), null, 2) + '\n',
+    JSON.stringify(
+      buildElectronPackageJson({
+        appSlug,
+        appName,
+        appId,
+        version,
+        owner,
+        electronVersion,
+        electronBuilderVersion,
+      }),
+      null,
+      2
+    ) + '\n',
+    'utf8'
+  );
+  fs.writeFileSync(
+    resolveConfined(resolvedShellDir, 'package-lock.json'),
+    JSON.stringify(
+      buildElectronPackageLockJson({
+        appSlug,
+        version,
+        electronVersion,
+        electronBuilderVersion,
+      }),
+      null,
+      2
+    ) + '\n',
+    'utf8'
+  );
+  fs.writeFileSync(
+    resolveConfined(resolvedShellDir, 'build-metadata.json'),
+    JSON.stringify(
+      {
+        appSlug,
+        appName,
+        appId,
+        version,
+        owner,
+        electronVersion,
+        electronBuilderVersion,
+        iconCount: APP_ICON_MANIFEST.length,
+      },
+      null,
+      2
+    ) + '\n',
     'utf8'
   );
 
