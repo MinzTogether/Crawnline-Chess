@@ -101,7 +101,7 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
   NODE_VERSION: '22.14.0'
-  BUN_VERSION: '1.2.5'
+  BUN_VERSION: '1.4.2'
 
 jobs:
   build:

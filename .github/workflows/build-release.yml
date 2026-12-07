@@ -17,7 +17,7 @@ env:
   APP_SLUG: Crownline-Chess
   APP_ID: com.minztogether.crownlinechess
   NODE_VERSION: '22.14.0'
-  BUN_VERSION: '1.2.5'
+  BUN_VERSION: '1.4.2'
   JAVA_VERSION: '21'
   CAPACITOR_VERSION: '8.0.0'
   ELECTRON_VERSION: '35.0.0'
@@ -41,7 +41,7 @@ jobs:
             TAG="$GITHUB_REF_NAME"
             VERSION=$(echo "$TAG" | sed -E 's/^(Android-|Windows-)?v//')
             if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
-              echo "::error::Tag '$TAG' không hợp lệ. Dùng v1.2.3, Android-v1.2.3 hoặc Windows-v1.2.3"
+              echo "::error::Tag '$TAG' is invalid. Use v1.2.3, Android-v1.2.3, or Windows-v1.2.3"
               exit 1
             fi
           else
@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s dist/index.html || {
-            echo "::error::Không tìm thấy dist/index.html sau khi build ứng dụng."
+            echo "::error::Could not find dist/index.html after building the app."
             exit 1
           }
           echo "App assets are ready for Android and Windows packaging."
@@ -160,7 +160,7 @@ jobs:
 
           if [ -n "${KEYSTORE_BASE64:-}" ]; then
             if [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ]; then
-              echo "::error::Keystore đã được khai báo nhưng thiếu ANDROID_KEYSTORE_PASSWORD hoặc ANDROID_KEY_ALIAS."
+              echo "::error::A keystore was provided but ANDROID_KEYSTORE_PASSWORD or ANDROID_KEY_ALIAS is missing."
               exit 1
             fi
 
@@ -168,7 +168,7 @@ jobs:
 
             BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
             if [ -z "$BT" ] || [ ! -x "$BT/zipalign" ] || [ ! -x "$BT/apksigner" ]; then
-              echo "::error::Không tìm thấy Android Build Tools (zipalign/apksigner)."
+              echo "::error::Could not find Android Build Tools (zipalign/apksigner)."
               exit 1
             fi
 
@@ -185,14 +185,14 @@ jobs:
               --out "$OUT.apk" "$RUNNER_TEMP/aligned.apk"
             "$BT/apksigner" verify "$OUT.apk"
           else
-            echo "::warning::Không có ANDROID_KEYSTORE_BASE64 -> build APK debug (chữ ký debug thay đổi mỗi lần build)."
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set -> building a debug APK (the debug signature changes on every build)."
             ./gradlew assembleDebug --no-daemon --stacktrace
             cp app/build/outputs/apk/debug/app-debug.apk "$OUT-debug.apk"
           fi
 
           APK_COUNT=$(find "$GITHUB_WORKSPACE/out" -maxdepth 1 -type f -name '*.apk' | wc -l)
           if [ "$APK_COUNT" -ne 1 ]; then
-            echo "::error::Yêu cầu đúng 1 APK, nhưng tìm thấy $APK_COUNT file."
+            echo "::error::Exactly 1 APK is required, but found $APK_COUNT file(s)."
             find "$GITHUB_WORKSPACE/out" -maxdepth 1 -type f -print
             exit 1
           fi
@@ -260,15 +260,15 @@ jobs:
           mkdir -p out
           mapfile -t EXES < <(find shell/release -maxdepth 1 -type f -name '*.exe' -print | sort)
           if [ "${#EXES[@]}" -ne 2 ]; then
-            echo "::error::Yêu cầu đúng 2 EXE (Setup + Portable), nhưng tìm thấy ${#EXES[@]} file."
+            echo "::error::Exactly 2 EXE files (Setup + Portable) are required, but found ${#EXES[@]} file(s)."
             find shell/release -maxdepth 1 -type f -print || true
             exit 1
           fi
 
           SETUP="shell/release/${APP_SLUG}-${VERSION}-Windows-x64-Setup.exe"
           PORTABLE="shell/release/${APP_SLUG}-${VERSION}-Windows-x64-Portable.exe"
-          test -f "$SETUP" || { echo "::error::Thiếu file Setup: $SETUP"; exit 1; }
-          test -f "$PORTABLE" || { echo "::error::Thiếu file Portable: $PORTABLE"; exit 1; }
+          test -f "$SETUP" || { echo "::error::Missing Setup file: $SETUP"; exit 1; }
+          test -f "$PORTABLE" || { echo "::error::Missing Portable file: $PORTABLE"; exit 1; }
 
           cp "$SETUP" "$PORTABLE" out/
           cp shell/build-metadata.json out/build-metadata.json
@@ -325,13 +325,13 @@ jobs:
               EXPECTED_EXE=2
               ;;
             *)
-              echo "::error::Tag không được hỗ trợ: $TAG"
+              echo "::error::Unsupported tag: $TAG"
               exit 1
               ;;
           esac
 
           if [ "$APK_COUNT" -ne "$EXPECTED_APK" ] || [ "$EXE_COUNT" -ne "$EXPECTED_EXE" ]; then
-            echo "::error::Sai số lượng file. Mong đợi APK=$EXPECTED_APK, EXE=$EXPECTED_EXE; thực tế APK=$APK_COUNT, EXE=$EXE_COUNT."
+            echo "::error::Wrong file count. Expected APK=$EXPECTED_APK, EXE=$EXPECTED_EXE; actual APK=$APK_COUNT, EXE=$EXE_COUNT."
             exit 1
           fi
 
