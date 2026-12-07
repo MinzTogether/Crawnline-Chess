@@ -10,11 +10,13 @@ import {
   Home,
   Lock,
   LogIn,
+  Play,
   RefreshCw,
   Settings,
   Shuffle,
   SlidersHorizontal,
   Swords,
+  Trash2,
   User,
   Users,
 } from 'lucide-react';
@@ -30,6 +32,7 @@ import {
   type StorageWriteResult,
   type UserProfile,
 } from '../types/preferences';
+import type { SavedActiveMatch } from '../game/activeMatchStorage';
 import type {
   AuthAccountSummary,
   CloudSyncStatus,
@@ -110,6 +113,9 @@ interface MainHubProps {
   onResetPassword?: (email: string) => Promise<boolean>;
   onClearAuthError?: () => void;
   onSignOutGoogle?: () => void;
+  savedActiveMatch?: SavedActiveMatch | null;
+  onResumeSavedMatch?: () => void;
+  onDiscardSavedMatch?: () => void;
 }
 
 export const MainHub: React.FC<MainHubProps> = ({
@@ -143,6 +149,9 @@ export const MainHub: React.FC<MainHubProps> = ({
   onResetPassword,
   onClearAuthError,
   onSignOutGoogle,
+  savedActiveMatch = null,
+  onResumeSavedMatch,
+  onDiscardSavedMatch,
 }) => {
   const { t } = useI18n();
   const [pgnQuickInput, setPgnQuickInput] = useState('');
@@ -428,7 +437,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                       {cloudSyncStatus === 'syncing'
                         ? t('cloudStatusSyncing')
                         : cloudSyncStatus === 'unverified'
-                          ? 'Verify Email Required'
+                          ? t('cloudStatusUnverified')
                           : cloudSyncStatus === 'error'
                             ? t('cloudStatusError')
                             : t('cloudStatusSynced')}
@@ -449,6 +458,61 @@ export const MainHub: React.FC<MainHubProps> = ({
               </div>
             </div>
 
+            {savedActiveMatch && (
+              <div
+                data-testid="hub-saved-match-banner"
+                className="bg-[var(--app-surface)] border border-[var(--app-accent)]/50 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm anim-soft-pop"
+              >
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--app-accent)]/15 text-[var(--app-accent)] border border-[var(--app-accent)]/35">
+                      {savedActiveMatch.mode === 'stockfish'
+                        ? t('savedMatchModeStockfish')
+                        : t('savedMatchModeLocal')}
+                    </span>
+                    <span className="text-xs font-extrabold text-[var(--app-text)]">
+                      {t('savedMatchBannerTitle')}
+                    </span>
+                  </div>
+                  <div className="text-xs text-[var(--app-text-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono tabular-nums">
+                    <span className="font-sans font-bold text-[var(--app-text)]">
+                      {savedActiveMatch.whiteName} vs {savedActiveMatch.blackName}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {Math.ceil(savedActiveMatch.moves.length / 2)} {t('movesUnit')}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-sans text-[var(--app-accent)] font-semibold">
+                      {savedActiveMatch.moves[savedActiveMatch.moves.length - 1]?.color === 'w'
+                        ? t('savedMatchTurnBlack')
+                        : t('savedMatchTurnWhite')}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="hub-discard-saved-match-btn"
+                    onClick={() => onDiscardSavedMatch?.()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[#C94A4A]/20 border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text-muted)] hover:text-[#E04F4F] cursor-pointer whitespace-nowrap anim-interactive"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t('savedMatchDiscardBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="hub-resume-saved-match-btn"
+                    onClick={() => onResumeSavedMatch?.()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer whitespace-nowrap anim-interactive"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>{t('savedMatchResumeBtn')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {authUser && !isEmailVerified && (
               <div
                 data-testid="home-email-verification-banner"
@@ -456,12 +520,12 @@ export const MainHub: React.FC<MainHubProps> = ({
               >
                 <div className="flex flex-col gap-1 min-w-0">
                   <div className="text-xs font-extrabold text-[#D99B3C]">
-                    Email Verification Required for Cloud Sync
+                    {t('emailVerifyTitle')}
                   </div>
                   <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
                     {verificationEmailSent
-                      ? `Verification link sent to ${authUser.email ?? 'your email'}. Please click the link in your inbox, then refresh your status.`
-                      : `Please verify ${authUser.email ?? 'your email address'} to synchronize your profile, settings, and match history with Firestore.`}
+                      ? t('emailVerifySentDesc', { email: authUser.email ?? 'email' })
+                      : t('emailVerifyPendingDesc', { email: authUser.email ?? 'email' })}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -474,7 +538,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }}
                     className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
                   >
-                    Resend Verification Email
+                    {t('emailVerifyResendBtn')}
                   </button>
                   <button
                     type="button"
@@ -485,7 +549,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }}
                     className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
                   >
-                    I&apos;ve Verified — Refresh Status
+                    {t('emailVerifyRefreshBtn')}
                   </button>
                 </div>
               </div>
@@ -498,10 +562,28 @@ export const MainHub: React.FC<MainHubProps> = ({
               >
                 <div className="flex flex-col gap-1 min-w-0">
                   <div className="text-xs font-extrabold text-[var(--app-accent)]">
-                    Import Local Guest Data into This Account?
+                    {t('guestMigrationTitle')}
                   </div>
                   <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
-                    Local guest data was found on this device. Choose whether to import it into your signed-in account or keep it separate.
+                    {t('guestMigrationDesc', {
+                      summary: [
+                        pendingGuestMigration.hasCustomProfile
+                          ? t('guestMigrationItemProfile', {
+                              name: pendingGuestMigration.guestDisplayName,
+                            })
+                          : null,
+                        pendingGuestMigration.hasCustomPreferences
+                          ? t('guestMigrationItemSettings')
+                          : null,
+                        pendingGuestMigration.hasMatches
+                          ? t('guestMigrationItemMatches', {
+                              count: pendingGuestMigration.guestMatchCount,
+                            })
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(', '),
+                    })}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -512,7 +594,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                     onClick={() => onDeclineGuestMigration?.()}
                     className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
                   >
-                    Keep Separate
+                    {t('guestMigrationKeepSeparateBtn')}
                   </button>
                   <button
                     type="button"
@@ -523,7 +605,7 @@ export const MainHub: React.FC<MainHubProps> = ({
                     }}
                     className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
                   >
-                    Import Guest Data
+                    {t('guestMigrationImportBtn')}
                   </button>
                 </div>
               </div>

@@ -72,7 +72,15 @@ import {
   GameSettingsModal,
   NewMatchModal,
   PauseModal,
+  ResumeSavedMatchModal,
 } from './components/GameModals';
+import {
+  clearActiveMatch,
+  isEligibleForActiveMatchSave,
+  loadActiveMatch,
+  saveActiveMatch,
+  type SavedActiveMatch,
+} from './game/activeMatchStorage';
 import { FirestoreErrorBoundary } from './firebase/FirestoreErrorBoundary';
 
 const INITIAL_FEN = new Chess().fen();
@@ -153,6 +161,19 @@ export default function App() {
   const [activeMatchId, setActiveMatchId] = useState<string | null>(() =>
     autostartFlag ? `match-${Date.now()}` : null
   );
+
+  const activeUid = authUser?.uid ?? null;
+  const [savedActiveMatch, setSavedActiveMatch] = useState<SavedActiveMatch | null>(() =>
+    autostartFlag ? null : loadActiveMatch(undefined, null)
+  );
+  const [resumePromptDismissedForId, setResumePromptDismissedForId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (autostartFlag) return;
+    const loaded = loadActiveMatch(undefined, activeUid);
+    setSavedActiveMatch(loaded);
+    setResumePromptDismissedForId(null);
+  }, [activeUid, autostartFlag]);
 
   const [resignedBy, setResignedBy] = useState<Color | null>(null);
   const [timeoutLoser, setTimeoutLoser] = useState<Color | null>(null);
@@ -439,6 +460,7 @@ export default function App() {
     whiteClock,
     blackClock,
     initMatchClock,
+    restoreMatchClock,
     clearMatchClock,
     checkPreMoveClock,
     prepareCommitClock,
@@ -455,16 +477,105 @@ export default function App() {
     onTimeout: setTimeoutLoser,
   });
 
+  const buildActiveMatchSnapshot = useCallback((): SavedActiveMatch | null => {
+    if (
+      (appState !== 'playing' && appState !== 'paused') ||
+      !isEligibleForActiveMatchSave({
+        activeMode,
+        isGameOver: termination.isOver,
+        movesCount: moves.length,
+      })
+    ) {
+      return null;
+    }
+    const tc = TIME_CONTROLS.find((t) => t.id === matchSettings.timeControlId) ?? TIME_CONTROLS[4];
+    return {
+      matchId: activeMatchId ?? `match-${Date.now()}`,
+      savedAt: Date.now(),
+      mode: activeMode === 'local' ? 'local' : 'stockfish',
+      variant: activeVariant,
+      randomStyle: activeRandomStyle,
+      chess960Id: activeChess960Id,
+      initialChess960Rights,
+      initialFen,
+      positionLabel,
+      humanColor,
+      orientation,
+      matchSettings: {
+        ...matchSettings,
+        mode: activeMode,
+        variant: activeVariant,
+        randomStyle: activeRandomStyle,
+        chess960Id: activeChess960Id,
+      },
+      moves,
+      whiteClock,
+      blackClock,
+      incrementSeconds: tc.incrementSeconds,
+      whiteName,
+      blackName,
+    };
+  }, [
+    appState,
+    activeMode,
+    termination.isOver,
+    moves,
+    matchSettings,
+    activeMatchId,
+    activeVariant,
+    activeRandomStyle,
+    activeChess960Id,
+    initialChess960Rights,
+    initialFen,
+    positionLabel,
+    humanColor,
+    orientation,
+    whiteClock,
+    blackClock,
+    whiteName,
+    blackName,
+  ]);
+
+  const buildActiveMatchSnapshotRef = useRef(buildActiveMatchSnapshot);
+  buildActiveMatchSnapshotRef.current = buildActiveMatchSnapshot;
+  const activeUidRef = useRef(activeUid);
+  activeUidRef.current = activeUid;
+
+  // Auto-save whenever moves or state change during an eligible unfinished match
+  useEffect(() => {
+    const snap = buildActiveMatchSnapshotRef.current();
+    if (!snap) return;
+    if (saveActiveMatch(snap, undefined, activeUidRef.current)) {
+      setSavedActiveMatch(snap);
+    }
+  }, [
+    appState,
+    activeMode,
+    termination.isOver,
+    historyVersion,
+    orientation,
+    whiteName,
+    blackName,
+  ]);
+
   useEffect(() => {
     const handleVisibilityChange = () => {
       const hidden = document.visibilityState === 'hidden';
       setIsDocumentHidden(hidden);
       if (hidden) {
         flushPendingPreferencesSave();
+        const snap = buildActiveMatchSnapshotRef.current();
+        if (snap) {
+          saveActiveMatch(snap, undefined, activeUidRef.current);
+        }
       }
     };
     const handlePageHide = () => {
       flushPendingPreferencesSave();
+      const snap = buildActiveMatchSnapshotRef.current();
+      if (snap) {
+        saveActiveMatch(snap, undefined, activeUidRef.current);
+      }
       analyzerRef.current?.terminate();
       opponentRef.current?.terminate();
     };
@@ -566,6 +677,12 @@ export default function App() {
       setShowGameSettingsModal(false);
       cancelPendingExit();
 
+      if (cfg.mode === 'stockfish' || cfg.mode === 'local') {
+        clearActiveMatch(undefined, activeUidRef.current);
+        setSavedActiveMatch(null);
+        setResumePromptDismissedForId(null);
+      }
+
       const initialTurn: Color = resolvedFen.split(' ')[1] === 'b' ? 'b' : 'w';
       initMatchClock(tc.initialSeconds, tc.incrementSeconds, initialTurn, cfg.mode === 'analysis');
 
@@ -588,6 +705,93 @@ export default function App() {
       initMatchClock,
     ]
   );
+
+  const handleResumeSavedMatch = useCallback(() => {
+    if (!savedActiveMatch) return;
+    const saved = savedActiveMatch;
+
+    matchSessionIdRef.current += 1;
+    cancelOngoingReview();
+    if (saved.mode === 'stockfish') {
+      opponentRef.current?.cancel();
+    } else {
+      opponentRef.current?.terminate();
+    }
+    analyzerRef.current?.stop();
+
+    setMatchSettings(saved.matchSettings);
+    setActiveMode(saved.mode);
+    setActiveVariant(saved.variant);
+    setActiveRandomStyle(saved.randomStyle);
+    setActiveChess960Id(saved.chess960Id);
+    setInitialChess960Rights(saved.initialChess960Rights);
+    setHumanColor(saved.humanColor);
+    setOrientation(saved.orientation);
+    setInitialFen(saved.initialFen);
+    setPositionLabel(saved.positionLabel);
+    setActiveMatchId(saved.matchId);
+    archivedMatchRef.current = null;
+    setMoves(saved.moves);
+    setHistoryVersion((v) => v + 1);
+    setViewPly(saved.moves.length);
+    setResignedBy(null);
+    setTimeoutLoser(null);
+    setAgreedDraw(false);
+    setGameOverDismissed(false);
+    setGameOverModalReady(false);
+    setHintArrow(null);
+
+    const lastMove = saved.moves[saved.moves.length - 1];
+    const latestSavedFen = lastMove ? lastMove.fenAfter : saved.initialFen;
+    const latestSavedRights =
+      saved.variant === 'chess960'
+        ? lastMove?.castlingRights960 ?? saved.initialChess960Rights
+        : null;
+
+    resetDisplayedEval(
+      saved.variant === 'chess960' && latestSavedRights
+        ? toShredderFen(latestSavedFen, latestSavedRights)
+        : latestSavedFen,
+      lastMove?.evalAfter ?? { type: 'cp', value: saved.variant === 'standard' ? 20 : 0 },
+      0
+    );
+
+    setShowNewMatchModal(false);
+    setShowGameSettingsModal(false);
+    setResumePromptDismissedForId(saved.matchId);
+    cancelPendingExit();
+
+    const currentTurn: Color = latestSavedFen.split(' ')[1] === 'b' ? 'b' : 'w';
+    const tc = TIME_CONTROLS.find((t) => t.id === saved.matchSettings.timeControlId) ?? TIME_CONTROLS[4];
+    if (tc.initialSeconds === 0 || saved.whiteClock === null || saved.blackClock === null) {
+      clearMatchClock();
+    } else {
+      restoreMatchClock(saved.whiteClock, saved.blackClock, saved.incrementSeconds, currentTurn);
+    }
+
+    setShowBestArrow(false);
+    setRightTab('moves');
+    setAppState('playing');
+    playChessSound('matchStart', preferencesRef.current);
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, [
+    savedActiveMatch,
+    cancelOngoingReview,
+    resetDisplayedEval,
+    cancelPendingExit,
+    clearMatchClock,
+    restoreMatchClock,
+    preferencesRef,
+  ]);
+
+  const handleDiscardSavedMatch = useCallback(() => {
+    clearActiveMatch(undefined, activeUidRef.current);
+    setSavedActiveMatch(null);
+    setResumePromptDismissedForId(null);
+  }, []);
 
   const moveContextRef = useRef({
     appState,
@@ -797,6 +1001,9 @@ export default function App() {
       setAppState('gameover');
       setGameOverDismissed(false);
       terminateBot();
+      clearActiveMatch(undefined, activeUidRef.current);
+      setSavedActiveMatch(null);
+      setResumePromptDismissedForId(null);
 
       if (moves.length >= 2 && activeMatchId && archivedMatchRef.current !== activeMatchId) {
         archivedMatchRef.current = activeMatchId;
@@ -1261,6 +1468,15 @@ export default function App() {
 
   const returnToHub = useCallback(
     (targetSection: HubSection) => {
+      const snap = buildActiveMatchSnapshotRef.current();
+      if (snap) {
+        if (saveActiveMatch(snap, undefined, activeUidRef.current)) {
+          setSavedActiveMatch(snap);
+          // Dismiss the automatic modal right after explicit exit so the user isn't trapped in a loop,
+          // while keeping the hub banner active and re-triggering the modal when they re-enter the app or return to Home.
+          setResumePromptDismissedForId(targetSection === 'home' ? snap.matchId : null);
+        }
+      }
       matchSessionIdRef.current += 1;
       cancelOngoingReview();
       terminateBot();
@@ -1276,13 +1492,27 @@ export default function App() {
   );
   returnToHubRef.current = returnToHub;
 
+  const handleChangeHubSection = useCallback((nextSection: HubSection) => {
+    setHubSection((prev) => {
+      if (prev !== 'home' && nextSection === 'home') {
+        setResumePromptDismissedForId(null);
+      }
+      return nextSection;
+    });
+  }, []);
+
   if (appState === 'title') {
+    const showResumeSavedMatchModal =
+      hubSection === 'home' &&
+      savedActiveMatch !== null &&
+      resumePromptDismissedForId !== savedActiveMatch.matchId;
+
     return (
       <FirestoreErrorBoundary>
         <LanguageProvider lang={preferences.language}>
           <MainHub
             section={hubSection}
-            onChangeSection={setHubSection}
+            onChangeSection={handleChangeHubSection}
             preferences={preferences}
             onUpdatePreferences={updatePreferences}
             profile={profile}
@@ -1311,7 +1541,18 @@ export default function App() {
             onResetPassword={resetPasswordForEmail}
             onClearAuthError={clearAuthError}
             onSignOutGoogle={signOutAccount}
+            savedActiveMatch={savedActiveMatch}
+            onResumeSavedMatch={handleResumeSavedMatch}
+            onDiscardSavedMatch={handleDiscardSavedMatch}
           />
+          {showResumeSavedMatchModal && savedActiveMatch && (
+            <ResumeSavedMatchModal
+              savedMatch={savedActiveMatch}
+              onResume={handleResumeSavedMatch}
+              onDiscard={handleDiscardSavedMatch}
+              onDismiss={() => setResumePromptDismissedForId(savedActiveMatch.matchId)}
+            />
+          )}
         </LanguageProvider>
       </FirestoreErrorBoundary>
     );
@@ -1657,14 +1898,17 @@ export default function App() {
           {!isViewingLatest && activeMode !== 'analysis' && (
             <div className="mt-1 px-3 py-2 rounded-lg bg-[var(--app-surface)] border border-[#E6A832]/40 flex items-center justify-between text-xs">
               <span className="text-[var(--app-text)]">
-                Viewing move {Math.ceil(viewPly / 2)} of {Math.ceil(moves.length / 2)}
+                {translate(preferences.language, 'viewingMoveStatus', {
+                  current: Math.ceil(viewPly / 2),
+                  total: Math.ceil(moves.length / 2),
+                })}
               </span>
               <button
                 type="button"
                 onClick={() => setViewPly(moves.length)}
                 className="font-semibold text-[var(--app-accent)] hover:underline cursor-pointer"
               >
-                Return to Live Position
+                {translate(preferences.language, 'returnToLivePosition')}
               </button>
             </div>
           )}

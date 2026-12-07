@@ -142,6 +142,41 @@ export function useMatchClock({
     []
   );
 
+  const restoreMatchClock = useCallback(
+    (
+      whiteRemainingSeconds: number | null,
+      blackRemainingSeconds: number | null,
+      incrementSeconds: number,
+      initialTurn: Color
+    ) => {
+      lastLowTimeTickRef.current = null;
+      if (
+        whiteRemainingSeconds === null ||
+        blackRemainingSeconds === null ||
+        whiteRemainingSeconds <= 0 ||
+        blackRemainingSeconds <= 0
+      ) {
+        clockRef.current = null;
+        setWhiteClock(null);
+        setBlackClock(null);
+        incrementSecRef.current = 0;
+      } else {
+        const wSec = Math.ceil(whiteRemainingSeconds);
+        const bSec = Math.ceil(blackRemainingSeconds);
+        clockRef.current = {
+          w: wSec,
+          b: bSec,
+          activeTurn: initialTurn,
+          turnStartedAtMs: Date.now(),
+        };
+        setWhiteClock(wSec);
+        setBlackClock(bSec);
+        incrementSecRef.current = Math.max(0, Math.floor(incrementSeconds));
+      }
+    },
+    []
+  );
+
   const clearMatchClock = useCallback(() => {
     lastLowTimeTickRef.current = null;
     clockRef.current = null;
@@ -219,6 +254,7 @@ export function useMatchClock({
     whiteClock,
     blackClock,
     initMatchClock,
+    restoreMatchClock,
     clearMatchClock,
     checkPreMoveClock,
     prepareCommitClock,

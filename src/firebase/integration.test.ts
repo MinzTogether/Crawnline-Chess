@@ -1,5 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   EmulatorTimestamp,
   FirestoreRulesEmulator,
@@ -26,6 +28,7 @@ import {
   parseSavedMatchDocs,
   parseUserAccountDoc,
   planSavedMatchesSync,
+  resolveAccountSnapshotWithPendingPreferences,
 } from './userSync';
 import {
   clearGuestPartition,
@@ -1063,4 +1066,337 @@ describe('Integration Suite 6 — Firestore Sync Resilience: Schema Healing, Ech
     });
     assert.equal(parsedUntrustedDoc.profile.avatarImage, null);
   });
+
+  it('keeps error status, userDocExists=false, and signature=null when schema migration fails so the next sync does not skip writing unchanged data', async () => {
+    const fullCurrentDoc = buildUserAccountPayload(
+      'uid_resilient',
+      DEFAULT_PROFILE,
+      DEFAULT_PREFERENCES,
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+
+    const legacyDoc = { ...fullCurrentDoc };
+    delete legacyDoc.uiAnimationLevel;
+    delete legacyDoc.uiTransitionStyle;
+    delete legacyDoc.uiStaggerDelayMs;
+    delete legacyDoc.uiMicroLiftPx;
+    delete legacyDoc.uiPageTransition;
+    delete legacyDoc.uiStaggerAnimation;
+    delete legacyDoc.uiModalAnimation;
+    delete legacyDoc.uiHoverMicroMotion;
+    delete legacyDoc.uiThemeTransition;
+
+    emulator.seedDocument('/users/uid_resilient', legacyDoc);
+
+    let isNetworkOnline = false;
+    let userDocExists = false;
+    let lastSyncedAccountSignature: string | null = null;
+    let pendingSchemaUpgrade: { hasUidAndCreatedAt: boolean; createdAt: unknown } | null = null;
+    let cloudSyncStatus: CloudSyncStatus = 'syncing';
+    let cloudSyncError: string | null = null;
+
+    const handleUserAccountSnapshot = async (rawData: Record<string, unknown>) => {
+      const parsed = parseUserAccountDoc(rawData);
+      const remoteSig = computeUserAccountSignature(parsed.profile, parsed.preferences);
+
+      if (needsUserAccountSchemaUpgrade(rawData, 'uid_resilient')) {
+        const hasUidAndCreatedAt =
+          typeof rawData.uid === 'string' &&
+          rawData.uid === 'uid_resilient' &&
+          Boolean(rawData.createdAt);
+        try {
+          if (!isNetworkOnline) {
+            throw new Error('Failed to update document because the client is offline.');
+          }
+          const upgradePayload = buildUserAccountUpdatePayload(
+            'uid_resilient',
+            parsed.profile,
+            parsed.preferences,
+            NOW
+          );
+          const mergedDoc = { ...rawData, ...upgradePayload };
+          const evalRes = emulator.evaluate({
+            operation: 'update',
+            path: '/users/uid_resilient',
+            auth: authOwner,
+            time: NOW,
+            requestData: mergedDoc,
+          });
+          if (!evalRes.allowed) {
+            throw new Error('PERMISSION_DENIED');
+          }
+          emulator.seedDocument('/users/uid_resilient', mergedDoc);
+          pendingSchemaUpgrade = null;
+        } catch (err) {
+          userDocExists = false;
+          lastSyncedAccountSignature = null;
+          pendingSchemaUpgrade = {
+            hasUidAndCreatedAt,
+            createdAt: rawData.createdAt ?? null,
+          };
+          const errInfo = recordFirestoreError(err, OperationType.UPDATE, 'users/uid_resilient');
+          cloudSyncStatus = 'error';
+          cloudSyncError = errInfo.error;
+          return;
+        }
+      } else {
+        pendingSchemaUpgrade = null;
+      }
+
+      userDocExists = true;
+      lastSyncedAccountSignature = remoteSig;
+      cloudSyncStatus = 'synced';
+      cloudSyncError = null;
+    };
+
+    const pushAccountUpdateToFirestore = async (
+      nextProfile: UserProfile,
+      nextPrefs: AppPreferences
+    ): Promise<{ ok: boolean; skipped: boolean }> => {
+      if (!userDocExists && pendingSchemaUpgrade === null) {
+        return { ok: true, skipped: true };
+      }
+      const nextSignature = computeUserAccountSignature(nextProfile, nextPrefs);
+      if (pendingSchemaUpgrade === null && lastSyncedAccountSignature === nextSignature) {
+        cloudSyncStatus = 'synced';
+        cloudSyncError = null;
+        return { ok: true, skipped: true };
+      }
+
+      cloudSyncStatus = 'syncing';
+      try {
+        if (!isNetworkOnline) {
+          throw new Error('Failed to update document because the client is offline.');
+        }
+        const updatePayload = buildUserAccountUpdatePayload(
+          'uid_resilient',
+          nextProfile,
+          nextPrefs,
+          NOW
+        );
+        const mergedDoc = { ...legacyDoc, ...updatePayload };
+        const evalRes = emulator.evaluate({
+          operation: 'update',
+          path: '/users/uid_resilient',
+          auth: authOwner,
+          time: NOW,
+          requestData: mergedDoc,
+        });
+        if (!evalRes.allowed) {
+          throw new Error('PERMISSION_DENIED');
+        }
+        emulator.seedDocument('/users/uid_resilient', mergedDoc);
+        pendingSchemaUpgrade = null;
+        userDocExists = true;
+        lastSyncedAccountSignature = nextSignature;
+        cloudSyncStatus = 'synced';
+        cloudSyncError = null;
+        return { ok: true, skipped: false };
+      } catch (err) {
+        lastSyncedAccountSignature = null;
+        const errInfo = recordFirestoreError(err, OperationType.UPDATE, 'users/uid_resilient');
+        cloudSyncStatus = 'error';
+        cloudSyncError = errInfo.error;
+        return { ok: false, skipped: false };
+      }
+    };
+
+    // 1. Snapshot arrives with legacy document while offline -> migration fails
+    await handleUserAccountSnapshot(legacyDoc);
+    assert.equal(
+      cloudSyncStatus as CloudSyncStatus,
+      'error',
+      'Failed schema migration must leave cloudSyncStatus in error state, not synced'
+    );
+    assert.ok(String(cloudSyncError ?? '').includes('client is offline'));
+    assert.equal(
+      Boolean(userDocExists),
+      false,
+      'Failed schema migration must not mark userDocExists as true'
+    );
+    assert.equal(
+      lastSyncedAccountSignature,
+      null,
+      'Failed schema migration must not store remoteSig in lastSyncedAccountSignature'
+    );
+    assert.ok(pendingSchemaUpgrade !== null);
+
+    // 2. Network recovers; next sync executes with UNCHANGED profile and preferences
+    isNetworkOnline = true;
+    const parsedUnchanged = parseUserAccountDoc(legacyDoc);
+    const pushRes = await pushAccountUpdateToFirestore(
+      parsedUnchanged.profile,
+      parsedUnchanged.preferences
+    );
+    assert.equal(
+      pushRes.skipped,
+      false,
+      'Next sync after failed migration must NOT skip write even when profile/preferences data is unchanged'
+    );
+    assert.equal(pushRes.ok, true);
+    assert.equal(userDocExists, true);
+    assert.equal(cloudSyncStatus, 'synced');
+    assert.equal(cloudSyncError, null);
+    assert.equal(
+      lastSyncedAccountSignature,
+      computeUserAccountSignature(parsedUnchanged.profile, parsedUnchanged.preferences)
+    );
+  });
+
+  it('preserves pending Settings changes in the 150ms debounce window when a remote Firestore snapshot arrives and pushes the merged result to cloud', async () => {
+    const storage = createMemoryStorage();
+    const uid = 'uid_resilient';
+
+    // Initial state stored in LocalStorage
+    const initialPrefs: AppPreferences = {
+      ...DEFAULT_PREFERENCES,
+      appTheme: 'dark-slate',
+      boardTheme: 'tournament',
+      soundVolume: 75,
+    };
+    saveProfile(DEFAULT_PROFILE, storage, uid);
+    savePreferences(initialPrefs, storage, uid);
+
+    // User changes Settings locally (inside 150ms debounce window: not saved to LocalStorage yet)
+    const pendingPatch: Partial<AppPreferences> = {
+      appTheme: 'crimson-noir',
+      pieceSpeedMs: 180,
+      soundVolume: 40,
+    };
+    const pendingPreferences: AppPreferences = {
+      ...initialPrefs,
+      ...pendingPatch,
+    };
+
+    // Before the 150ms timer fires, a remote snapshot arrives (where another device updated boardTheme to 'jade-glass',
+    // while still having old appTheme='dark-slate' and soundVolume=75)
+    const incomingRemoteDoc = buildUserAccountPayload(
+      uid,
+      DEFAULT_PROFILE,
+      {
+        ...initialPrefs,
+        boardTheme: 'jade-glass',
+      },
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+
+    const parsedRemote = parseUserAccountDoc(incomingRemoteDoc);
+    const conflictResolution = resolveAccountSnapshotWithPendingPreferences({
+      remoteProfile: parsedRemote.profile,
+      remotePreferences: parsedRemote.preferences,
+      pendingPreferences,
+      pendingPatch,
+    });
+
+    assert.equal(conflictResolution.hasPendingLocalChanges, true);
+    assert.equal(
+      conflictResolution.preferences.appTheme,
+      'crimson-noir',
+      'Local pending appTheme change within 150ms debounce window must not be overwritten by remote snapshot'
+    );
+    assert.equal(
+      conflictResolution.preferences.pieceSpeedMs,
+      180,
+      'Local pending pieceSpeedMs change within 150ms debounce window must not be overwritten'
+    );
+    assert.equal(
+      conflictResolution.preferences.soundVolume,
+      40,
+      'Local pending soundVolume change within 150ms debounce window must not be overwritten'
+    );
+    assert.equal(
+      conflictResolution.preferences.boardTheme,
+      'jade-glass',
+      'Non-conflicting remote boardTheme update must be merged into resolved preferences'
+    );
+    assert.equal(
+      conflictResolution.shouldPushToCloud,
+      true,
+      'Merged preferences differing from remote snapshot must trigger an immediate cloud push'
+    );
+
+    // Persist resolved preferences to LocalStorage and verify
+    savePreferences(conflictResolution.preferences, storage, uid);
+    const persistedLocal = loadPreferences(storage, uid);
+    assert.equal(persistedLocal.appTheme, 'crimson-noir');
+    assert.equal(persistedLocal.boardTheme, 'jade-glass');
+    assert.equal(persistedLocal.soundVolume, 40);
+
+    // Verify the merged update payload passes firestore.rules
+    emulator.seedDocument(`/users/${uid}`, incomingRemoteDoc);
+    const updatePayload = buildUserAccountUpdatePayload(
+      uid,
+      conflictResolution.profile,
+      conflictResolution.preferences,
+      NOW
+    );
+    const mergedCloudDoc = { ...incomingRemoteDoc, ...updatePayload };
+    const evalRes = emulator.evaluate({
+      operation: 'update',
+      path: `/users/${uid}`,
+      auth: authOwner,
+      time: NOW,
+      requestData: mergedCloudDoc,
+    });
+    assert.equal(evalRes.allowed, true);
+
+    // When an echo snapshot arrives matching the resolved state, shouldPushToCloud must be false
+    const echoResolution = resolveAccountSnapshotWithPendingPreferences({
+      remoteProfile: conflictResolution.profile,
+      remotePreferences: conflictResolution.preferences,
+      pendingPreferences: null,
+      pendingPatch: null,
+    });
+    assert.equal(echoResolution.hasPendingLocalChanges, false);
+    assert.equal(echoResolution.shouldPushToCloud, false);
+  });
 });
+
+describe('Integration Suite 7 — CI Workflow & Branch Protection Enforcement for Pull Requests', () => {
+  it('configures .github/workflows/ci.yml to run typecheck, lint, test, and build on pull_request and enforces main branch protection policy', () => {
+    const ciWorkflowPath = path.resolve(process.cwd(), '.github/workflows/ci.yml');
+    const branchProtectionPath = path.resolve(process.cwd(), '.github/branch-protection.json');
+
+    assert.equal(fs.existsSync(ciWorkflowPath), true, '.github/workflows/ci.yml must exist');
+    assert.equal(
+      fs.existsSync(branchProtectionPath),
+      true,
+      '.github/branch-protection.json must exist'
+    );
+
+    const ciContent = fs.readFileSync(ciWorkflowPath, 'utf8');
+    assert.match(ciContent, /^\s*pull_request:\s*$/m, 'CI workflow must trigger on pull_request');
+    assert.match(ciContent, /^\s*push:\s*$/m, 'CI workflow must trigger on push');
+    assert.match(ciContent, /^\s*build:\s*$/m, 'CI workflow must define the build job');
+    assert.ok(ciContent.includes('bun install --frozen-lockfile'));
+    assert.ok(ciContent.includes('bun run typecheck'));
+    assert.ok(ciContent.includes('bun run lint'));
+    assert.ok(ciContent.includes('bun run test'));
+    assert.ok(ciContent.includes('bun run build'));
+
+    const policy = JSON.parse(fs.readFileSync(branchProtectionPath, 'utf8')) as {
+      branch: string;
+      protection: {
+        required_status_checks: { strict: boolean; contexts: string[] };
+        enforce_admins: boolean;
+        allow_force_pushes: boolean;
+        allow_deletions: boolean;
+        required_conversation_resolution: boolean;
+      };
+    };
+
+    assert.equal(policy.branch, 'main');
+    assert.equal(policy.protection.required_status_checks.strict, true);
+    assert.ok(
+      policy.protection.required_status_checks.contexts.includes('build'),
+      'Branch protection required_status_checks must require the "build" status check'
+    );
+    assert.equal(policy.protection.enforce_admins, true);
+    assert.equal(policy.protection.allow_force_pushes, false);
+    assert.equal(policy.protection.allow_deletions, false);
+    assert.equal(policy.protection.required_conversation_resolution, true);
+  });
+});
+

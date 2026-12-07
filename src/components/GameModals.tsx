@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Award, Crown, Home, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Award, Clock, Crown, Home, Play, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   STOCKFISH_LEVELS,
   TIME_CONTROLS,
@@ -10,10 +10,19 @@ import {
   type PlayerSideChoice,
 } from '../types/chess';
 import type { AppPreferences, SoundPackId } from '../types/preferences';
+import type { SavedActiveMatch } from '../game/activeMatchStorage';
 import { SOUND_PACKS } from '../utils/soundConfig';
 import { previewSoundPack } from '../utils/sound';
 import { buildGameOverSummary, type SideOutcome } from '../game/matchSummary';
 import { useI18n } from '../i18n/LanguageContext';
+
+function formatModalClock(seconds: number | null): string | null {
+  if (seconds === null || !Number.isFinite(seconds)) return null;
+  const safe = Math.max(0, Math.ceil(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
 
 interface PauseModalProps {
   onResume: () => void;
@@ -120,6 +129,133 @@ export const ExitMatchConfirmModal: React.FC<ExitMatchConfirmModalProps> = ({
             className="w-full py-2.5 px-4 rounded-lg bg-[#C84B4B] hover:bg-[#D95959] text-white text-sm font-extrabold transition-colors cursor-pointer anim-interactive"
           >
             {t('confirmYes')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface ResumeSavedMatchModalProps {
+  savedMatch: SavedActiveMatch;
+  onResume: () => void;
+  onDiscard: () => void;
+  onDismiss: () => void;
+}
+
+export const ResumeSavedMatchModal: React.FC<ResumeSavedMatchModalProps> = ({
+  savedMatch,
+  onResume,
+  onDiscard,
+  onDismiss,
+}) => {
+  const { t } = useI18n();
+  const lastMove = savedMatch.moves[savedMatch.moves.length - 1];
+  const nextTurn = lastMove?.color === 'w' ? 'b' : 'w';
+  const movesCount = Math.ceil(savedMatch.moves.length / 2);
+  const wClockStr = formatModalClock(savedMatch.whiteClock);
+  const bClockStr = formatModalClock(savedMatch.blackClock);
+
+  return (
+    <div
+      className="fixed inset-0 z-[65] bg-black/72 flex items-center justify-center p-4 anim-backdrop-enter"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onDismiss();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="resume-saved-match-title"
+        aria-describedby="resume-saved-match-desc"
+        data-testid="resume-saved-match-modal"
+        className="w-full max-w-md bg-[var(--app-surface)] border border-[var(--app-border-strong)] rounded-xl p-6 shadow-2xl flex flex-col gap-5 anim-modal-enter"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[var(--app-accent)]/15 text-[var(--app-accent)] border border-[var(--app-accent)]/35 mb-2">
+              {savedMatch.mode === 'stockfish'
+                ? t('savedMatchModeStockfish')
+                : t('savedMatchModeLocal')}
+            </span>
+            <h2
+              id="resume-saved-match-title"
+              className="text-xl font-extrabold text-[var(--app-text)]"
+            >
+              {t('savedMatchModalTitle')}
+            </h2>
+          </div>
+          <button
+            type="button"
+            data-testid="dismiss-saved-match-modal-btn"
+            onClick={onDismiss}
+            aria-label={t('close')}
+            className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <p
+          id="resume-saved-match-desc"
+          className="text-sm text-[var(--app-text-muted)] leading-relaxed"
+        >
+          {t('savedMatchModalDesc')}
+        </p>
+
+        <div className="rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border)] p-4 flex flex-col gap-2">
+          <div className="text-sm font-extrabold text-[var(--app-text)] truncate">
+            {savedMatch.whiteName} vs {savedMatch.blackName}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--app-text-muted)] font-mono tabular-nums">
+            <span className="font-sans font-semibold text-[var(--app-accent)]">
+              {nextTurn === 'w' ? t('savedMatchTurnWhite') : t('savedMatchTurnBlack')}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {movesCount} {t('movesUnit')}
+            </span>
+            {lastMove && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {lastMove.moveNumber}
+                  {lastMove.color === 'w' ? '.' : '...'} {lastMove.san}
+                </span>
+              </>
+            )}
+            {wClockStr && bClockStr && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-[var(--app-text-muted)]" />
+                  <span>
+                    {wClockStr} / {bClockStr}
+                  </span>
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <button
+            type="button"
+            data-testid="resume-saved-match-btn"
+            onClick={onResume}
+            className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-sm font-extrabold transition-colors cursor-pointer anim-interactive"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>{t('savedMatchResumeBtn')}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="discard-saved-match-btn"
+            onClick={onDiscard}
+            className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-lg bg-[var(--app-surface-2)] hover:bg-[#C94A4A]/20 border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text-muted)] hover:text-[#E04F4F] transition-colors cursor-pointer anim-interactive"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{t('savedMatchDiscardBtn')}</span>
           </button>
         </div>
       </div>

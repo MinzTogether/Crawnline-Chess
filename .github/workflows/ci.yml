@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - "**"
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      apply_branch_protection:
+        description: 'Apply main branch protection rules via GitHub API (requires BRANCH_PROTECTION_TOKEN secret)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  NODE_VERSION: '22.14.0'
+  BUN_VERSION: '1.4.2'
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Unit & integration tests
+        run: bun run test
+
+      - name: Build
+        run: bun run build
+
+      - name: Verify production build & branch protection policy
+        run: |
+          set -euo pipefail
+          test -s dist/index.html || {
+            echo "::error::Could not find dist/index.html after building the app."
+            exit 1
+          }
+          node .github/scripts/configure-branch-protection.mjs --verify
+
+  branch-protection:
+    name: Enforce Branch Protection
+    needs: [build]
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.apply_branch_protection == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Apply branch protection rules to main
+        env:
+          BRANCH_PROTECTION_TOKEN: ${{ secrets.BRANCH_PROTECTION_TOKEN }}
+        run: |
+          node .github/scripts/configure-branch-protection.mjs \
+            --apply \
+            --repo "${{ github.repository }}" \
+            --branch main

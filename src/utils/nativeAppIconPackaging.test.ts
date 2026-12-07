@@ -272,13 +272,20 @@ test('CI workflows and package.json enforce pinned versions, Node 24 actions run
     path.join(REPO_ROOT, '.github/workflows/discord.yml'),
     'utf8'
   );
+  const ciYml = fs.readFileSync(
+    path.join(REPO_ROOT, '.github/workflows/ci.yml'),
+    'utf8'
+  );
 
   assert.equal(buildReleaseYml.includes('bun-version: latest'), false);
   assert.equal(discordYml.includes('bun-version: latest'), false);
-  assert.match(buildReleaseYml, /BUN_VERSION:\s*'1\.2\.5'/);
-  assert.match(discordYml, /BUN_VERSION:\s*'1\.2\.5'/);
+  assert.equal(ciYml.includes('bun-version: latest'), false);
+  assert.match(buildReleaseYml, /BUN_VERSION:\s*'1\.4\.2'/);
+  assert.match(discordYml, /BUN_VERSION:\s*'1\.4\.2'/);
+  assert.match(ciYml, /BUN_VERSION:\s*'1\.4\.2'/);
   assert.match(buildReleaseYml, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*'true'/);
   assert.match(discordYml, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*'true'/);
+  assert.match(ciYml, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24:\s*'true'/);
   assert.match(buildReleaseYml, /CAPACITOR_VERSION:\s*'8\.0\.0'/);
   assert.match(buildReleaseYml, /ELECTRON_VERSION:\s*'35\.0\.0'/);
   assert.match(buildReleaseYml, /ELECTRON_BUILDER_VERSION:\s*'26\.0\.12'/);
@@ -290,6 +297,10 @@ test('CI workflows and package.json enforce pinned versions, Node 24 actions run
   assert.match(discordYml, /bun run lint/);
   assert.match(discordYml, /bun run test/);
   assert.match(discordYml, /bun run build/);
+  assert.match(ciYml, /bun run typecheck/);
+  assert.match(ciYml, /bun run lint/);
+  assert.match(ciYml, /bun run test/);
+  assert.match(ciYml, /bun run build/);
   assert.match(buildReleaseYml, /build-metadata\.json/);
   assert.match(buildReleaseYml, /package-lock\.json/);
 });

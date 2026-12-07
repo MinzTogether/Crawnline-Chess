@@ -63,6 +63,7 @@ import {
   parseSavedMatchDocs,
   parseUserAccountDoc,
   planSavedMatchesSync,
+  resolveAccountSnapshotWithPendingPreferences,
 } from '../firebase/userSync';
 import { resolveAnimationTokens } from '../utils/animationConfig';
 import { resolveAppIconId } from '../utils/appIconCatalog';
@@ -121,6 +122,10 @@ export function usePreferencesController() {
   const activePartitionUidRef = useRef<string | null>(initialUid);
   const switchingPartitionRef = useRef<boolean>(false);
   const userDocExistsRef = useRef<boolean>(false);
+  const pendingSchemaUpgradeRef = useRef<{
+    hasUidAndCreatedAt: boolean;
+    createdAt: unknown;
+  } | null>(null);
   const remoteApplyingAccountRef = useRef<boolean>(false);
   const remoteApplyingMatchesRef = useRef<boolean>(false);
   const lastSyncedAccountSignatureRef = useRef<string | null>(null);
@@ -133,6 +138,7 @@ export function usePreferencesController() {
 
   const lastSyncedAppIconRef = useRef<AppIconId | null>(null);
   const pendingPrefsSaveRef = useRef<AppPreferences | null>(null);
+  const pendingPrefsPatchRef = useRef<Partial<AppPreferences> | null>(null);
   const prefsSaveTimerRef = useRef<number | null>(null);
 
   const reportCloudFailure = useCallback(
@@ -188,6 +194,7 @@ export function usePreferencesController() {
         pendingPrefsSaveRef.current = null;
         savePreferences(toSave, undefined, activePartitionUidRef.current);
       }
+      pendingPrefsPatchRef.current = null;
 
       activePartitionUidRef.current = nextUid;
       switchingPartitionRef.current = true;
@@ -216,13 +223,19 @@ export function usePreferencesController() {
   const pushAccountUpdateToFirestore = useCallback(
     async (nextProfile: UserProfile, nextPrefs: AppPreferences): Promise<CloudOperationResult> => {
       const currentUser = authUserRef.current;
-      if (!currentUser || !currentUser.emailVerified || !userDocExistsRef.current) {
+      const pendingUpgrade = pendingSchemaUpgradeRef.current;
+      if (
+        !currentUser ||
+        !currentUser.emailVerified ||
+        (!userDocExistsRef.current && pendingUpgrade === null)
+      ) {
         return { ok: true, error: null };
       }
       const sessionEpoch = authSessionEpochRef.current;
       const uid = currentUser.uid;
       const nextSignature = computeUserAccountSignature(nextProfile, nextPrefs);
-      if (lastSyncedAccountSignatureRef.current === nextSignature) {
+      if (pendingUpgrade === null && lastSyncedAccountSignatureRef.current === nextSignature) {
+        pendingPrefsPatchRef.current = null;
         if (authSessionEpochRef.current === sessionEpoch && authUserRef.current?.uid === uid) {
           setCloudSyncStatus('synced');
           setCloudSyncError(null);
@@ -231,17 +244,34 @@ export function usePreferencesController() {
       }
 
       const userPath = `users/${uid}`;
+      const patchSnapshotBeforeWrite = pendingPrefsPatchRef.current;
       setCloudSyncStatus('syncing');
       try {
-        const updatePayload = buildUserAccountUpdatePayload(
-          uid,
-          nextProfile,
-          nextPrefs,
-          serverTimestamp()
-        );
-        lastSyncedAccountSignatureRef.current = nextSignature;
-        await updateDoc(doc(db, 'users', uid), updatePayload);
+        if (pendingUpgrade !== null && !pendingUpgrade.hasUidAndCreatedAt) {
+          const fullPayload = buildUserAccountPayload(
+            uid,
+            nextProfile,
+            nextPrefs,
+            pendingUpgrade.createdAt ?? serverTimestamp(),
+            serverTimestamp()
+          );
+          await setDoc(doc(db, 'users', uid), fullPayload);
+        } else {
+          const updatePayload = buildUserAccountUpdatePayload(
+            uid,
+            nextProfile,
+            nextPrefs,
+            serverTimestamp()
+          );
+          await updateDoc(doc(db, 'users', uid), updatePayload);
+        }
         if (authSessionEpochRef.current === sessionEpoch && authUserRef.current?.uid === uid) {
+          pendingSchemaUpgradeRef.current = null;
+          userDocExistsRef.current = true;
+          lastSyncedAccountSignatureRef.current = nextSignature;
+          if (pendingPrefsPatchRef.current === patchSnapshotBeforeWrite) {
+            pendingPrefsPatchRef.current = null;
+          }
           setCloudSyncStatus('synced');
           setCloudSyncError(null);
         }
@@ -385,6 +415,7 @@ export function usePreferencesController() {
       if (prevUid !== nextUid) {
         authSessionEpochRef.current += 1;
         userDocExistsRef.current = false;
+        pendingSchemaUpgradeRef.current = null;
         lastSyncedAccountSignatureRef.current = null;
         remoteMatchSignaturesRef.current.clear();
         remoteMatchSortOrdersRef.current.clear();
@@ -399,6 +430,7 @@ export function usePreferencesController() {
 
       if (!user) {
         userDocExistsRef.current = false;
+        pendingSchemaUpgradeRef.current = null;
         lastSyncedAccountSignatureRef.current = null;
         remoteMatchSignaturesRef.current.clear();
         remoteMatchSortOrdersRef.current.clear();
@@ -483,6 +515,14 @@ export function usePreferencesController() {
           if (!snapshot.exists()) {
             seedingAccount = true;
             try {
+              if (prefsSaveTimerRef.current !== null) {
+                window.clearTimeout(prefsSaveTimerRef.current);
+                prefsSaveTimerRef.current = null;
+              }
+              const pendingSeedPrefs = pendingPrefsSaveRef.current;
+              const pendingSeedPatch = pendingPrefsPatchRef.current;
+              pendingPrefsSaveRef.current = null;
+
               const uidPartitionProfile = loadProfile(undefined, uid);
               const uidPartitionPrefs = loadPreferences(undefined, uid);
               const mergedProfile = mergeGoogleIdentityIntoProfile(
@@ -490,29 +530,45 @@ export function usePreferencesController() {
                 authUser.displayName,
                 authUser.photoURL
               );
+              const seedResolution = resolveAccountSnapshotWithPendingPreferences({
+                remoteProfile: mergedProfile,
+                remotePreferences: uidPartitionPrefs,
+                pendingPreferences: pendingSeedPrefs,
+                pendingPatch: pendingSeedPatch,
+              });
+              const effectiveSeedPrefs = seedResolution.preferences;
+
               profileRef.current = mergedProfile;
-              preferencesRef.current = uidPartitionPrefs;
+              preferencesRef.current = effectiveSeedPrefs;
               saveProfile(mergedProfile, undefined, uid);
-              savePreferences(uidPartitionPrefs, undefined, uid);
+              savePreferences(effectiveSeedPrefs, undefined, uid);
               setProfile(mergedProfile);
-              setPreferences(uidPartitionPrefs);
+              setPreferences(effectiveSeedPrefs);
 
               const initialPayload = buildUserAccountPayload(
                 uid,
                 mergedProfile,
-                uidPartitionPrefs,
+                effectiveSeedPrefs,
                 serverTimestamp(),
                 serverTimestamp()
               );
               await setDoc(doc(db, 'users', uid), initialPayload);
               if (unmounted || authSessionEpochRef.current !== sessionEpoch) return;
+              pendingSchemaUpgradeRef.current = null;
               lastSyncedAccountSignatureRef.current = computeUserAccountSignature(
                 mergedProfile,
-                uidPartitionPrefs
+                effectiveSeedPrefs
               );
               userDocExistsRef.current = true;
-              setCloudSyncStatus('synced');
-              setCloudSyncError(null);
+              if (pendingPrefsPatchRef.current === pendingSeedPatch) {
+                pendingPrefsPatchRef.current = null;
+              }
+              if (pendingPrefsPatchRef.current !== null) {
+                await pushAccountUpdateToFirestore(profileRef.current, preferencesRef.current);
+              } else {
+                setCloudSyncStatus('synced');
+                setCloudSyncError(null);
+              }
               if (
                 matchesSnapshotReadyForUidRef.current === uid &&
                 initialMatchesSyncedToCloudForUidRef.current !== uid
@@ -523,6 +579,8 @@ export function usePreferencesController() {
                 }
               }
             } catch (error) {
+              userDocExistsRef.current = false;
+              lastSyncedAccountSignatureRef.current = null;
               reportCloudFailure(
                 error,
                 OperationType.CREATE,
@@ -540,9 +598,13 @@ export function usePreferencesController() {
           const remoteSig = computeUserAccountSignature(parsed.profile, parsed.preferences);
 
           if (needsUserAccountSchemaUpgrade(rawData, uid)) {
+            const hasUidAndCreatedAt =
+              typeof rawData.uid === 'string' &&
+              rawData.uid === uid.trim().slice(0, 128) &&
+              Boolean(rawData.createdAt);
             seedingAccount = true;
             try {
-              if ('uid' in rawData && 'createdAt' in rawData) {
+              if (hasUidAndCreatedAt) {
                 const upgradePayload = buildUserAccountUpdatePayload(
                   uid,
                   parsed.profile,
@@ -560,17 +622,27 @@ export function usePreferencesController() {
                 );
                 await setDoc(doc(db, 'users', uid), fullUpgradePayload);
               }
+              pendingSchemaUpgradeRef.current = null;
             } catch (error) {
+              userDocExistsRef.current = false;
+              lastSyncedAccountSignatureRef.current = null;
+              pendingSchemaUpgradeRef.current = {
+                hasUidAndCreatedAt,
+                createdAt: rawData.createdAt ?? null,
+              };
               reportCloudFailure(
                 error,
                 OperationType.UPDATE,
                 userPath,
                 unmounted || authSessionEpochRef.current !== sessionEpoch
               );
+              return;
             } finally {
               seedingAccount = false;
             }
             if (unmounted || authSessionEpochRef.current !== sessionEpoch) return;
+          } else {
+            pendingSchemaUpgradeRef.current = null;
           }
 
           userDocExistsRef.current = true;
@@ -580,28 +652,47 @@ export function usePreferencesController() {
             window.clearTimeout(prefsSaveTimerRef.current);
             prefsSaveTimerRef.current = null;
           }
+          const pendingPrefsToResolve = pendingPrefsSaveRef.current;
+          const pendingPatchToResolve = pendingPrefsPatchRef.current;
           pendingPrefsSaveRef.current = null;
+
+          const conflictResolution = resolveAccountSnapshotWithPendingPreferences({
+            remoteProfile: parsed.profile,
+            remotePreferences: parsed.preferences,
+            pendingPreferences: pendingPrefsToResolve,
+            pendingPatch: pendingPatchToResolve,
+          });
 
           const currentLocalSig = computeUserAccountSignature(
             profileRef.current,
             preferencesRef.current
           );
-          saveProfile(parsed.profile, undefined, uid);
-          savePreferences(parsed.preferences, undefined, uid);
+          saveProfile(conflictResolution.profile, undefined, uid);
+          savePreferences(conflictResolution.preferences, undefined, uid);
 
-          if (currentLocalSig !== remoteSig) {
+          if (currentLocalSig !== conflictResolution.resolvedSignature) {
             remoteApplyingAccountRef.current = true;
-            profileRef.current = parsed.profile;
-            preferencesRef.current = parsed.preferences;
-            setProfile(parsed.profile);
-            setPreferences(parsed.preferences);
+            profileRef.current = conflictResolution.profile;
+            preferencesRef.current = conflictResolution.preferences;
+            setProfile(conflictResolution.profile);
+            setPreferences(conflictResolution.preferences);
             window.setTimeout(() => {
               remoteApplyingAccountRef.current = false;
             }, 0);
           }
 
-          setCloudSyncStatus('synced');
-          setCloudSyncError(null);
+          if (conflictResolution.shouldPushToCloud) {
+            await pushAccountUpdateToFirestore(
+              conflictResolution.profile,
+              conflictResolution.preferences
+            );
+          } else {
+            if (pendingPrefsPatchRef.current === pendingPatchToResolve) {
+              pendingPrefsPatchRef.current = null;
+            }
+            setCloudSyncStatus('synced');
+            setCloudSyncError(null);
+          }
 
           if (
             matchesSnapshotReadyForUidRef.current === uid &&
@@ -743,7 +834,14 @@ export function usePreferencesController() {
       unsubUser();
       unsubMatches();
     };
-  }, [authReady, authUser, isEmailVerified, reportCloudFailure, syncMatchesListToFirestore]);
+  }, [
+    authReady,
+    authUser,
+    isEmailVerified,
+    pushAccountUpdateToFirestore,
+    reportCloudFailure,
+    syncMatchesListToFirestore,
+  ]);
 
   const flushImmediatePreferencesSave = useCallback(
     (nextPrefs: AppPreferences) => {
@@ -891,6 +989,11 @@ export function usePreferencesController() {
     (patch: Partial<AppPreferences>) => {
       const nextPrefs: AppPreferences = { ...preferencesRef.current, ...patch };
       preferencesRef.current = nextPrefs;
+      pendingPrefsPatchRef.current = {
+        ...(pendingPrefsPatchRef.current ?? {}),
+        ...patch,
+      };
+      pendingPrefsSaveRef.current = nextPrefs;
 
       if (patch.appIcon !== undefined) {
         const iconChanged = lastSyncedAppIconRef.current !== nextPrefs.appIcon;

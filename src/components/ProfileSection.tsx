@@ -175,10 +175,22 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       : cloudSyncStatus === 'syncing'
         ? t('cloudStatusSyncing')
         : cloudSyncStatus === 'unverified'
-          ? 'Verify Email Required'
+          ? t('cloudStatusUnverified')
           : cloudSyncStatus === 'error'
             ? t('cloudStatusError')
             : t('cloudStatusLocal');
+
+  const guestSummaryParts = pendingGuestMigration
+    ? [
+        pendingGuestMigration.hasCustomProfile
+          ? t('guestMigrationItemProfile', { name: pendingGuestMigration.guestDisplayName })
+          : null,
+        pendingGuestMigration.hasCustomPreferences ? t('guestMigrationItemSettings') : null,
+        pendingGuestMigration.hasMatches
+          ? t('guestMigrationItemMatches', { count: pendingGuestMigration.guestMatchCount })
+          : null,
+      ].filter(Boolean)
+    : [];
 
   return (
     <div
@@ -260,7 +272,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   onClick={() => onClearCloudSyncError()}
                   className="text-[11px] font-bold underline cursor-pointer shrink-0"
                 >
-                  Dismiss
+                  {t('dismissBtn')}
                 </button>
               )}
             </div>
@@ -330,12 +342,12 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         >
           <div className="flex flex-col gap-1 min-w-0">
             <h3 className="text-xs font-extrabold text-[#D99B3C]">
-              Email Verification Required for Cloud Sync
+              {t('emailVerifyTitle')}
             </h3>
             <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
               {verificationEmailSent
-                ? `Verification link sent to ${authUser.email ?? 'your email'}. Please click the link in your inbox, then refresh your status below.`
-                : `Please verify ${authUser.email ?? 'your email address'} to enable Firestore cloud synchronization across devices.`}
+                ? t('emailVerifySentDesc', { email: authUser.email ?? 'email' })
+                : t('emailVerifyPendingDesc', { email: authUser.email ?? 'email' })}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -348,7 +360,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               }}
               className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
             >
-              Resend Verification Email
+              {t('emailVerifyResendBtn')}
             </button>
             <button
               type="button"
@@ -359,7 +371,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               }}
               className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
             >
-              I&apos;ve Verified — Refresh Status
+              {t('emailVerifyRefreshBtn')}
             </button>
           </div>
         </section>
@@ -372,22 +384,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         >
           <div className="flex flex-col gap-1 min-w-0">
             <h3 className="text-xs font-extrabold text-[var(--app-accent)]">
-              Import Local Guest Data into This Account?
+              {t('guestMigrationTitle')}
             </h3>
             <p className="text-xs text-[var(--app-text-muted)] leading-relaxed">
-              We found local guest data on this browser (
-              {[
-                pendingGuestMigration.hasCustomProfile
-                  ? `profile "${pendingGuestMigration.guestDisplayName}"`
-                  : null,
-                pendingGuestMigration.hasCustomPreferences ? 'custom settings' : null,
-                pendingGuestMigration.hasMatches
-                  ? `${pendingGuestMigration.guestMatchCount} match(es)`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(', ')}
-              ). Would you like to merge it into your signed-in account or keep it separate?
+              {t('guestMigrationDesc', { summary: guestSummaryParts.join(', ') })}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -398,7 +398,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               onClick={() => onDeclineGuestMigration?.()}
               className="px-3 py-1.5 rounded-lg bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
             >
-              Keep Separate
+              {t('guestMigrationKeepSeparateBtn')}
             </button>
             <button
               type="button"
@@ -409,7 +409,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               }}
               className="px-3 py-1.5 rounded-lg bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold cursor-pointer disabled:opacity-50 whitespace-nowrap anim-interactive"
             >
-              Import Guest Data
+              {t('guestMigrationImportBtn')}
             </button>
           </div>
         </section>

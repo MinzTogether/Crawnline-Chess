@@ -339,6 +339,78 @@ export function parseUserAccountDoc(data: Record<string, unknown>): {
   };
 }
 
+export interface PendingPreferencesConflictResolution {
+  profile: UserProfile;
+  preferences: AppPreferences;
+  remoteSignature: string;
+  resolvedSignature: string;
+  hasPendingLocalChanges: boolean;
+  shouldPushToCloud: boolean;
+}
+
+/**
+ * Resolves conflicts when a remote Firestore account snapshot arrives while local
+ * preference changes are still pending in the 150ms debounce queue or awaiting cloud flush.
+ *
+ * Conflict policy ("Local Pending Writes Win — Field-Level Merge"):
+ * - If no local preference save/patch is pending, the remote snapshot is authoritative.
+ * - If a granular `pendingPatch` is present, locally modified fields override the remote
+ *   snapshot while non-conflicting remote fields are adopted.
+ * - If only a full `pendingPreferences` snapshot is present without a granular patch,
+ *   the pending local preferences take precedence.
+ * - `shouldPushToCloud` is true whenever the resolved account signature differs from
+ *   the incoming remote snapshot signature.
+ */
+export function resolveAccountSnapshotWithPendingPreferences(params: {
+  remoteProfile: UserProfile;
+  remotePreferences: AppPreferences;
+  pendingPreferences: AppPreferences | null;
+  pendingPatch?: Partial<AppPreferences> | null;
+}): PendingPreferencesConflictResolution {
+  const remotePreferences = sanitizePreferences(params.remotePreferences);
+  const remoteSignature = computeUserAccountSignature(params.remoteProfile, remotePreferences);
+
+  const patchEntries =
+    params.pendingPatch && typeof params.pendingPatch === 'object'
+      ? Object.entries(params.pendingPatch).filter(([, value]) => value !== undefined)
+      : [];
+  const hasPatch = patchEntries.length > 0;
+  const hasPendingPrefs = params.pendingPreferences !== null;
+  const hasPendingLocalChanges = hasPatch || hasPendingPrefs;
+
+  if (!hasPendingLocalChanges) {
+    return {
+      profile: params.remoteProfile,
+      preferences: remotePreferences,
+      remoteSignature,
+      resolvedSignature: remoteSignature,
+      hasPendingLocalChanges: false,
+      shouldPushToCloud: false,
+    };
+  }
+
+  let mergedPreferences: AppPreferences;
+  if (hasPatch) {
+    const cleanPatch = Object.fromEntries(patchEntries) as Partial<AppPreferences>;
+    mergedPreferences = sanitizePreferences({
+      ...remotePreferences,
+      ...cleanPatch,
+    });
+  } else {
+    mergedPreferences = sanitizePreferences(params.pendingPreferences!);
+  }
+
+  const resolvedSignature = computeUserAccountSignature(params.remoteProfile, mergedPreferences);
+  return {
+    profile: params.remoteProfile,
+    preferences: mergedPreferences,
+    remoteSignature,
+    resolvedSignature,
+    hasPendingLocalChanges: true,
+    shouldPushToCloud: resolvedSignature !== remoteSignature,
+  };
+}
+
 export function buildSavedMatchPayload(
   uid: string,
   match: SavedMatch,
