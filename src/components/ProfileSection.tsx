@@ -3,6 +3,7 @@ import { Camera, CheckCircle2, ChevronRight, Cloud, CloudOff, LogIn, LogOut, Ref
 import {
   isValidAvatarDataUrl,
   MAX_AVATAR_DATA_URL_LENGTH,
+  type PieceStyleId,
   type SavedMatch,
   type StorageWriteResult,
   type UserProfile,
@@ -12,7 +13,10 @@ import type {
   CloudSyncStatus,
   PendingGuestMigrationInfo,
 } from '../hooks/usePreferencesController';
+import type { PersistedOpeningUnlock } from '../game/openingBook';
+import type { BoardThemeId } from '../types/chess';
 import type { AuthModalMode } from './AuthModal';
+import { OpeningBookSection } from './OpeningBookSection';
 import { useI18n } from '../i18n/LanguageContext';
 
 const AVATAR_COLORS = ['#81B64C', '#5C9CE6', '#D99B3C', '#26C2A3', '#D96666', '#9C7EE6'];
@@ -106,6 +110,9 @@ interface ProfileSectionProps {
   onOpenAuthModal?: (mode: AuthModalMode) => void;
   onSignInWithGoogle?: () => void;
   onSignOutGoogle?: () => void;
+  boardTheme?: BoardThemeId;
+  pieceStyle?: PieceStyleId;
+  persistedOpeningUnlocks?: Record<string, PersistedOpeningUnlock>;
 }
 
 export const ProfileSection: React.FC<ProfileSectionProps> = ({
@@ -132,6 +139,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   onOpenAuthModal,
   onSignInWithGoogle,
   onSignOutGoogle,
+  boardTheme = 'tournament',
+  pieceStyle = 'classic',
+  persistedOpeningUnlocks,
 }) => {
   const { t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -611,6 +621,15 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           </div>
         ))}
       </div>
+
+      <OpeningBookSection
+        savedMatches={savedMatches}
+        activeUid={authUser?.uid ?? null}
+        persistedUnlocks={persistedOpeningUnlocks}
+        boardTheme={boardTheme}
+        pieceStyle={pieceStyle}
+        onExploreOpening={(pgn, title) => onOpenMatchRating(pgn, title)}
+      />
 
       <section
         style={{ '--stagger': 6 } as React.CSSProperties}

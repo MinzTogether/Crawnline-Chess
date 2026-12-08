@@ -439,8 +439,9 @@ describe('Regression suite: fixed bugs, optimizations, and dead-code cleanup', (
     const prefsHook = readSource('src/hooks/usePreferencesController.ts');
     assert.equal(prefsHook.includes('mutedRef'), false);
     assert.ok(
-      prefsHook.includes('useEffect(() => () => flushPendingPreferencesSave(), [flushPendingPreferencesSave])')
+      prefsHook.includes('useEffect(() => () => { void flushPendingPreferencesSave(); }, [flushPendingPreferencesSave])')
     );
+    assert.ok(prefsHook.includes('await flushPendingPreferencesSave();'));
 
     const clockHook = readSource('src/hooks/useMatchClock.ts');
     assert.equal(clockHook.includes('setIncrementSec'), false);

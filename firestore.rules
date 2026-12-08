@@ -35,213 +35,8 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
     }
 
-    function validAppThemes() {
-      return [
-        'dark-slate',
-        'midnight-emerald',
-        'walnut-lounge',
-        'light-classic',
-        'obsidian-cyber',
-        'deep-ocean',
-        'amethyst-velvet',
-        'crimson-noir',
-        'jade-temple',
-        'nordic-frost',
-        'desert-parchment',
-        'sakura-daylight',
-        'solar-amber',
-        'arctic-mint',
-        'cobalt-carbon',
-        'emerald-velvet',
-        'rosewood-atelier',
-        'titanium-mist',
-        'monochrome-ink',
-        'indigo-nebula',
-        'copper-forge',
-        'matcha-noir',
-        'burgundy-club',
-        'teal-abyss',
-        'ivory-linen',
-        'matcha-studio',
-        'lavender-cloud',
-        'champagne-silk',
-        'porcelain-slate',
-        'terracotta-sun',
-        'chesscom-dark',
-        'chesscom-charcoal',
-        'chesscom-wood',
-        'chesscom-blue',
-        'chesscom-purple',
-        'chesscom-red',
-        'chesscom-light',
-        'chesscom-sky'
-      ];
-    }
-
-    function validAppIcons() {
-      return [
-        'white-king',
-        'white-queen',
-        'white-rook',
-        'white-bishop',
-        'white-knight',
-        'white-pawn',
-        'black-king',
-        'black-queen',
-        'black-rook',
-        'black-bishop',
-        'black-knight',
-        'black-pawn',
-        'pastel-king',
-        'pastel-queen',
-        'pastel-rook',
-        'pastel-bishop',
-        'pastel-knight',
-        'pastel-pawn'
-      ];
-    }
-
-    function validBoardThemes() {
-      return [
-        'tournament',
-        'walnut',
-        'slate',
-        'graphite',
-        'jade-glass',
-        'ocean-reef',
-        'royal-amethyst',
-        'marble-cream',
-        'terracotta',
-        'obsidian-neon',
-        'sakura-blush',
-        'honey-birch',
-        'arctic-ice',
-        'crimson-mahogany',
-        'emerald-felt',
-        'rosewood-royale',
-        'midnight-gold',
-        'olive-grove',
-        'nordic-ash',
-        'cobalt-tournament',
-        'espresso-oak',
-        'lavender-mist',
-        'copper-patina',
-        'matcha-zen',
-        'sandstone-dune',
-        'plum-velvet',
-        'carbon-monolith',
-        'coral-bay',
-        'alpine-pine',
-        'gilded-onyx',
-        'cc-green',
-        'cc-brown',
-        'cc-icy-sea',
-        'cc-blue',
-        'cc-walnut',
-        'cc-tournament',
-        'cc-newspaper',
-        'cc-glass',
-        'cc-purple',
-        'cc-bubblegum',
-        'cc-burled-wood',
-        'cc-dark-wood',
-        'cc-orange',
-        'cc-tan',
-        'cc-red',
-        'cc-sky'
-      ];
-    }
-
-    function validPieceStyles() {
-      return [
-        'classic',
-        'staunton-neo',
-        'bauhaus-geo',
-        'pixel-retro',
-        'gothic-spire',
-        'minimal-flat',
-        'monogram-coin',
-        'art-deco',
-        'ivory',
-        'gold',
-        'jade-crystal',
-        'sapphire-ice',
-        'crimson-ruby',
-        'obsidian-chrome',
-        'amethyst-dusk',
-        'rose-quartz',
-        'arctic-glass',
-        'vintage-cedar',
-        'emerald-mint',
-        'solar-bronze'
-      ];
-    }
-
-    function userAccountAllKeys() {
-      return [
-        'uid',
-        'displayName',
-        'title',
-        'avatarColor',
-        'avatarImage',
-        'bio',
-        'appTheme',
-        'appIcon',
-        'boardTheme',
-        'pieceStyle',
-        'language',
-        'animationLevel',
-        'pieceAnimationType',
-        'captureEffect',
-        'pieceSpeedMs',
-        'uiSpeedMultiplier',
-        'pieceArcHeight',
-        'impactIntensity',
-        'animationEasing',
-        'pieceLiftEffect',
-        'pieceMoveAnimation',
-        'moveTrailEffect',
-        'landingRippleEffect',
-        'castleRookAnimation',
-        'promotionEffect',
-        'checkmateAnimation',
-        'badgePopAnimation',
-        'boardHighlightsAnimation',
-        'evalBarAnimation',
-        'uiTransitions',
-        'uiAnimationLevel',
-        'uiTransitionStyle',
-        'uiStaggerDelayMs',
-        'uiMicroLiftPx',
-        'uiPageTransition',
-        'uiStaggerAnimation',
-        'uiModalAnimation',
-        'uiHoverMicroMotion',
-        'uiThemeTransition',
-        'showCoordinates',
-        'showLegalMoves',
-        'showEvalBar',
-        'showMaterialDifference',
-        'muted',
-        'soundPack',
-        'soundVolume',
-        'soundMoveCapture',
-        'soundCheckAlerts',
-        'soundMatchEvents',
-        'soundClockAlerts',
-        'soundUiCues',
-        'analysisDepth',
-        'multiPv',
-        'createdAt',
-        'updatedAt'
-      ];
-    }
-
     function isValidUserProfilePart(data, userId) {
       return data.uid is string &&
-        data.uid.size() >= 1 &&
-        data.uid.size() <= 128 &&
-        data.uid == request.auth.uid &&
         data.uid == userId &&
         data.displayName is string &&
         data.displayName.size() >= 1 &&
@@ -250,7 +45,6 @@ service cloud.firestore {
         data.title.size() >= 1 &&
         data.title.size() <= 32 &&
         data.avatarColor is string &&
-        data.avatarColor.size() == 7 &&
         data.avatarColor.matches('^#[0-9A-Fa-f]{6}$') &&
         data.avatarImage is string &&
         data.avatarImage.size() <= 512000 &&
@@ -260,40 +54,24 @@ service cloud.firestore {
 
     function isValidUserThemePart(data) {
       return data.appTheme is string &&
-        data.appTheme.size() >= 1 &&
-        data.appTheme.size() <= 40 &&
-        data.appTheme in validAppThemes() &&
+        data.appTheme.matches('^(dark-slate|midnight-emerald|walnut-lounge|light-classic|obsidian-cyber|deep-ocean|amethyst-velvet|crimson-noir|jade-temple|nordic-frost|desert-parchment|sakura-daylight|solar-amber|arctic-mint|cobalt-carbon|emerald-velvet|rosewood-atelier|titanium-mist|monochrome-ink|indigo-nebula|copper-forge|matcha-noir|burgundy-club|teal-abyss|ivory-linen|matcha-studio|lavender-cloud|champagne-silk|porcelain-slate|terracotta-sun|chesscom-dark|chesscom-charcoal|chesscom-wood|chesscom-blue|chesscom-purple|chesscom-red|chesscom-light|chesscom-sky)$') &&
         data.appIcon is string &&
-        data.appIcon.size() >= 1 &&
-        data.appIcon.size() <= 40 &&
-        data.appIcon in validAppIcons() &&
+        data.appIcon.matches('^((white|black|pastel)-(king|queen|rook|bishop|knight|pawn))$') &&
         data.boardTheme is string &&
-        data.boardTheme.size() >= 1 &&
-        data.boardTheme.size() <= 40 &&
-        data.boardTheme in validBoardThemes() &&
+        data.boardTheme.matches('^(tournament|walnut|slate|graphite|jade-glass|ocean-reef|royal-amethyst|marble-cream|terracotta|obsidian-neon|sakura-blush|honey-birch|arctic-ice|crimson-mahogany|emerald-felt|rosewood-royale|midnight-gold|olive-grove|nordic-ash|cobalt-tournament|espresso-oak|lavender-mist|copper-patina|matcha-zen|sandstone-dune|plum-velvet|carbon-monolith|coral-bay|alpine-pine|gilded-onyx|cc-green|cc-brown|cc-icy-sea|cc-blue|cc-walnut|cc-tournament|cc-newspaper|cc-glass|cc-purple|cc-bubblegum|cc-burled-wood|cc-dark-wood|cc-orange|cc-tan|cc-red|cc-sky)$') &&
         data.pieceStyle is string &&
-        data.pieceStyle.size() >= 1 &&
-        data.pieceStyle.size() <= 40 &&
-        data.pieceStyle in validPieceStyles() &&
+        data.pieceStyle.matches('^(classic|staunton-neo|bauhaus-geo|pixel-retro|gothic-spire|minimal-flat|monogram-coin|art-deco|ivory|gold|jade-crystal|sapphire-ice|crimson-ruby|obsidian-chrome|amethyst-dusk|rose-quartz|arctic-glass|vintage-cedar|emerald-mint|solar-bronze)$') &&
         data.language is string &&
-        data.language.size() >= 2 &&
-        data.language.size() <= 8 &&
-        data.language in ['en', 'vi', 'zh-TW', 'ja'];
+        data.language.matches('^(en|vi|zh-TW|ja)$');
     }
 
     function isValidUserMotionPart(data) {
       return data.animationLevel is string &&
-        data.animationLevel.size() >= 3 &&
-        data.animationLevel.size() <= 16 &&
-        data.animationLevel in ['off', 'subtle', 'smooth', 'expressive'] &&
+        data.animationLevel.matches('^(off|subtle|smooth|expressive)$') &&
         data.pieceAnimationType is string &&
-        data.pieceAnimationType.size() >= 3 &&
-        data.pieceAnimationType.size() <= 16 &&
-        data.pieceAnimationType in ['glide', 'arc', 'snap', 'slam', 'hop', 'warp'] &&
+        data.pieceAnimationType.matches('^(glide|arc|snap|slam|hop|warp)$') &&
         data.captureEffect is string &&
-        data.captureEffect.size() >= 4 &&
-        data.captureEffect.size() <= 16 &&
-        data.captureEffect in ['ring', 'shatter', 'knockback', 'vaporize', 'none'] &&
+        data.captureEffect.matches('^(ring|shatter|knockback|vaporize|none)$') &&
         data.pieceSpeedMs is int &&
         data.pieceSpeedMs >= 60 &&
         data.pieceSpeedMs <= 600 &&
@@ -307,9 +85,7 @@ service cloud.firestore {
         data.impactIntensity >= 0 &&
         data.impactIntensity <= 200 &&
         data.animationEasing is string &&
-        data.animationEasing.size() >= 1 &&
-        data.animationEasing.size() <= 32 &&
-        data.animationEasing in ['linear', 'ease-out', 'smooth', 'snappy', 'spring', 'cinematic'];
+        data.animationEasing.matches('^(linear|ease-out|smooth|snappy|spring|cinematic)$');
     }
 
     function isValidUserMotionTogglesPart(data) {
@@ -325,13 +101,9 @@ service cloud.firestore {
         data.evalBarAnimation is bool &&
         data.uiTransitions is bool &&
         data.uiAnimationLevel is string &&
-        data.uiAnimationLevel.size() >= 3 &&
-        data.uiAnimationLevel.size() <= 16 &&
-        data.uiAnimationLevel in ['off', 'subtle', 'smooth', 'expressive'] &&
+        data.uiAnimationLevel.matches('^(off|subtle|smooth|expressive)$') &&
         data.uiTransitionStyle is string &&
-        data.uiTransitionStyle.size() >= 3 &&
-        data.uiTransitionStyle.size() <= 16 &&
-        data.uiTransitionStyle in ['slide', 'scale', 'fade', 'pop'] &&
+        data.uiTransitionStyle.matches('^(slide|scale|fade|pop)$') &&
         data.uiStaggerDelayMs is int &&
         data.uiStaggerDelayMs >= 0 &&
         data.uiStaggerDelayMs <= 90 &&
@@ -352,16 +124,7 @@ service cloud.firestore {
         data.showMaterialDifference is bool &&
         data.muted is bool &&
         data.soundPack is string &&
-        data.soundPack.size() >= 1 &&
-        data.soundPack.size() <= 32 &&
-        data.soundPack in [
-          'classic-wood',
-          'marble-hall',
-          'arcade-8bit',
-          'zen-bamboo',
-          'cyber-synth',
-          'mechanical-click'
-        ] &&
+        data.soundPack.matches('^(classic-wood|marble-hall|arcade-8bit|zen-bamboo|cyber-synth|mechanical-click)$') &&
         data.soundVolume is int &&
         data.soundVolume >= 0 &&
         data.soundVolume <= 100 &&
@@ -381,8 +144,7 @@ service cloud.firestore {
     }
 
     function isValidUserAccount(data, userId) {
-      return data.keys().hasAll(userAccountAllKeys()) &&
-        data.keys().hasOnly(userAccountAllKeys()) &&
+      return data.size() == 55 &&
         isValidUserProfilePart(data, userId) &&
         isValidUserThemePart(data) &&
         isValidUserMotionPart(data) &&
@@ -390,39 +152,11 @@ service cloud.firestore {
         isValidUserGameplayAndAudioPart(data);
     }
 
-    function savedMatchAllKeys() {
-      return [
-        'uid',
-        'id',
-        'date',
-        'whiteName',
-        'blackName',
-        'result',
-        'reason',
-        'openingName',
-        'movesCount',
-        'pgn',
-        'whiteAccuracy',
-        'blackAccuracy',
-        'whiteGameElo',
-        'blackGameElo',
-        'userSide',
-        'sortOrder',
-        'createdAt',
-        'updatedAt'
-      ];
-    }
-
     function isValidSavedMatchMetaPart(data, userId, matchId) {
       return data.uid is string &&
-        data.uid.size() >= 1 &&
-        data.uid.size() <= 128 &&
-        data.uid == request.auth.uid &&
         data.uid == userId &&
         data.id is string &&
-        data.id.size() >= 1 &&
         data.id.size() <= 80 &&
-        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.id == matchId &&
         data.date is string &&
         data.date.size() >= 1 &&
@@ -434,9 +168,7 @@ service cloud.firestore {
         data.blackName.size() >= 1 &&
         data.blackName.size() <= 60 &&
         data.result is string &&
-        data.result.size() >= 1 &&
-        data.result.size() <= 10 &&
-        data.result in ['1-0', '0-1', '1/2-1/2', '*'];
+        data.result.matches('^(1-0|0-1|1/2-1/2|\\*)$');
     }
 
     function isValidSavedMatchStatsPart(data) {
@@ -464,9 +196,7 @@ service cloud.firestore {
         data.blackGameElo >= -1 &&
         data.blackGameElo <= 2900 &&
         data.userSide is string &&
-        data.userSide.size() >= 1 &&
-        data.userSide.size() <= 8 &&
-        data.userSide in ['w', 'b', 'both'] &&
+        data.userSide.matches('^(w|b|both)$') &&
         data.sortOrder is int &&
         data.sortOrder >= 0 &&
         data.createdAt is timestamp &&
@@ -474,8 +204,7 @@ service cloud.firestore {
     }
 
     function isValidSavedMatchRecord(data, userId, matchId) {
-      return data.keys().hasAll(savedMatchAllKeys()) &&
-        data.keys().hasOnly(savedMatchAllKeys()) &&
+      return data.size() == 18 &&
         isValidSavedMatchMetaPart(data, userId, matchId) &&
         isValidSavedMatchStatsPart(data);
     }
@@ -495,8 +224,7 @@ service cloud.firestore {
         isValidUserAccount(incoming(), userId) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(userAccountAllKeys());
+        incoming().updatedAt == request.time;
 
       allow delete: if false;
 
@@ -525,7 +253,6 @@ service cloud.firestore {
           incoming().id == existing().id &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(savedMatchAllKeys()) &&
           isParentUserOwner(userId);
 
         allow delete: if isOwner(userId) &&

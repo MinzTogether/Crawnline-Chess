@@ -303,4 +303,16 @@ test('CI workflows and package.json enforce pinned versions, Node 24 actions run
   assert.match(ciYml, /bun run build/);
   assert.match(buildReleaseYml, /build-metadata\.json/);
   assert.match(buildReleaseYml, /package-lock\.json/);
+
+  // P1: Release tag builds must require signing secrets, never fall back to Debug APK,
+  // reject *-debug.apk in release job, and verify signature + certificate SHA-256 fingerprint.
+  assert.match(
+    buildReleaseYml,
+    /if \[ "\$GITHUB_REF_TYPE" = "tag" \]; then[\s\S]*?: "\$\{KEYSTORE_BASE64:\?Release requires a signing keystore\}"[\s\S]*?: "\$\{KEYSTORE_PASSWORD:\?Missing keystore password\}"[\s\S]*?: "\$\{KEY_ALIAS:\?Missing signing alias\}"/
+  );
+  assert.match(buildReleaseYml, /find release -maxdepth 1 -type f -name '\*-debug\.apk'/);
+  assert.match(buildReleaseYml, /RELEASE_APK="release\/\$\{APP_SLUG\}-\$\{VERSION\}-Android\.apk"/);
+  assert.match(buildReleaseYml, /apksigner" verify --verbose --print-certs/);
+  assert.match(buildReleaseYml, /CN=Android Debug/);
+  assert.match(buildReleaseYml, /Signer #1 certificate SHA-256 digest:/);
 });

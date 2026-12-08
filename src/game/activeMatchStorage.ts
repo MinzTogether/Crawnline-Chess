@@ -9,7 +9,19 @@ import type {
   RandomChessStyle,
 } from '../types/chess';
 import { getPartitionedStorageKey, type StorageLike } from '../types/preferences';
-import type { Chess960CastlingRights } from './chess960';
+import {
+  applyChess960Move,
+  applyChess960SanMove,
+  createChess960Position,
+  parseShredderFen,
+  toShredderFen,
+  type Chess960CastlingRights,
+} from './chess960';
+import {
+  applyRuleMove,
+  evaluateGameTermination,
+  sanitizeFenForRules,
+} from './chessLogic';
 
 export const ACTIVE_MATCH_STORAGE_KEY = 'crownline_chess_active_match_v1';
 
@@ -116,6 +128,13 @@ function sanitizeChess960Rights(raw: unknown): Chess960CastlingRights | null {
   };
 }
 
+function castlingRightsEqual(
+  a: Chess960CastlingRights,
+  b: Chess960CastlingRights
+): boolean {
+  return a.wK === b.wK && a.wQ === b.wQ && a.bK === b.bK && a.bQ === b.bQ;
+}
+
 function sanitizeMoveRecord(raw: unknown, expectedPly: number): MoveRecord | null {
   if (!isRecord(raw)) return null;
   const color: Color | null = raw.color === 'w' || raw.color === 'b' ? raw.color : null;
@@ -127,10 +146,12 @@ function sanitizeMoveRecord(raw: unknown, expectedPly: number): MoveRecord | nul
   if (typeof raw.piece !== 'string' || !VALID_PIECES.has(raw.piece as PieceSymbol)) return null;
   if (!isValidFen(raw.fenBefore) || !isValidFen(raw.fenAfter)) return null;
 
-  const ply =
-    typeof raw.ply === 'number' && Number.isInteger(raw.ply) && raw.ply > 0
-      ? raw.ply
-      : expectedPly;
+  if (raw.ply !== undefined) {
+    if (typeof raw.ply !== 'number' || !Number.isInteger(raw.ply) || raw.ply !== expectedPly) {
+      return null;
+    }
+  }
+  const ply = expectedPly;
   const moveNumber =
     typeof raw.moveNumber === 'number' && Number.isInteger(raw.moveNumber) && raw.moveNumber > 0
       ? raw.moveNumber
@@ -155,7 +176,10 @@ function sanitizeMoveRecord(raw: unknown, expectedPly: number): MoveRecord | nul
   if (typeof raw.promotion === 'string' && VALID_PIECES.has(raw.promotion as PieceSymbol)) {
     record.promotion = raw.promotion as PieceSymbol;
   }
-  if (typeof raw.engineFenAfter === 'string' && isValidFen(raw.engineFenAfter)) {
+  if (
+    typeof raw.engineFenAfter === 'string' &&
+    (isValidFen(raw.engineFenAfter) || parseShredderFen(raw.engineFenAfter).ok)
+  ) {
     record.engineFenAfter = raw.engineFenAfter.trim();
   }
   const castlingRights960 = sanitizeChess960Rights(raw.castlingRights960);
@@ -192,38 +216,11 @@ export function sanitizeSavedActiveMatch(raw: unknown): SavedActiveMatch | null 
   if (!mode) return null;
 
   if (!isValidFen(raw.initialFen)) return null;
-  const initialFen = raw.initialFen.trim();
+  const rawInitialFen = raw.initialFen.trim();
 
   if (!Array.isArray(raw.moves) || raw.moves.length === 0 || raw.moves.length > 600) {
     return null;
   }
-
-  const moves: MoveRecord[] = [];
-  for (let i = 0; i < raw.moves.length; i++) {
-    const sanitizedMove = sanitizeMoveRecord(raw.moves[i], i + 1);
-    if (!sanitizedMove) return null;
-    moves.push(sanitizedMove);
-  }
-
-  const lastMove = moves[moves.length - 1];
-  try {
-    const checkGame = new Chess(lastMove.fenAfter);
-    if (checkGame.isGameOver()) {
-      return null;
-    }
-  } catch {
-    return null;
-  }
-
-  const matchId =
-    typeof raw.matchId === 'string' && raw.matchId.trim().length > 0
-      ? raw.matchId.trim().slice(0, 80)
-      : `active-${Date.now()}`;
-
-  const savedAt =
-    typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && raw.savedAt > 0
-      ? Math.floor(raw.savedAt)
-      : Date.now();
 
   const variant: MatchVariant =
     typeof raw.variant === 'string' && VALID_VARIANTS.has(raw.variant as MatchVariant)
@@ -243,7 +240,142 @@ export function sanitizeSavedActiveMatch(raw: unknown): SavedActiveMatch | null 
       ? raw.chess960Id
       : null;
 
-  const initialChess960Rights = sanitizeChess960Rights(raw.initialChess960Rights);
+  const parsedInitialChess960Rights = sanitizeChess960Rights(raw.initialChess960Rights);
+  const shredderInitial = parseShredderFen(rawInitialFen);
+  const initialChess960Rights: Chess960CastlingRights | null =
+    variant === 'chess960'
+      ? parsedInitialChess960Rights ??
+        (chess960Id !== null
+          ? createChess960Position(chess960Id).castlingRights
+          : shredderInitial.ok
+            ? shredderInitial.castlingRights
+            : {
+                wK: null,
+                wQ: null,
+                bK: null,
+                bQ: null,
+              })
+      : parsedInitialChess960Rights;
+
+  const allowCastling = variant === 'standard';
+  const initialFen = sanitizeFenForRules(rawInitialFen, { allowCastling });
+
+  const moves: MoveRecord[] = [];
+  let curFen = initialFen;
+  let curRights: Chess960CastlingRights | null =
+    variant === 'chess960' ? initialChess960Rights : null;
+
+  for (let i = 0; i < raw.moves.length; i++) {
+    const sanitizedMove = sanitizeMoveRecord(raw.moves[i], i + 1);
+    if (!sanitizedMove) return null;
+
+    const normalizedBefore = sanitizeFenForRules(sanitizedMove.fenBefore, { allowCastling });
+    const normalizedAfter = sanitizeFenForRules(sanitizedMove.fenAfter, { allowCastling });
+    if (normalizedBefore !== curFen) {
+      return null;
+    }
+
+    const expectedTurn: Color = curFen.split(' ')[1] === 'b' ? 'b' : 'w';
+    if (sanitizedMove.color !== expectedTurn) {
+      return null;
+    }
+
+    if (variant === 'chess960' && curRights) {
+      const isCastleSan = /^O-O(-O)?[+#]?$/.test(sanitizedMove.san);
+      const applied960 = isCastleSan
+        ? applyChess960SanMove(curFen, curRights, sanitizedMove.san)
+        : applyChess960Move(
+            curFen,
+            curRights,
+            sanitizedMove.from,
+            sanitizedMove.to,
+            sanitizedMove.promotion
+          );
+      if (!applied960) return null;
+      if (
+        applied960.color !== sanitizedMove.color ||
+        applied960.from !== sanitizedMove.from ||
+        applied960.to !== sanitizedMove.to ||
+        applied960.piece !== sanitizedMove.piece ||
+        applied960.san !== sanitizedMove.san ||
+        applied960.uci !== sanitizedMove.uci
+      ) {
+        return null;
+      }
+      if (normalizedAfter !== sanitizeFenForRules(applied960.fenAfter, { allowCastling: false })) {
+        return null;
+      }
+      if (
+        sanitizedMove.castlingRights960 &&
+        !castlingRightsEqual(sanitizedMove.castlingRights960, applied960.castlingRightsAfter)
+      ) {
+        return null;
+      }
+      sanitizedMove.fenBefore = curFen;
+      sanitizedMove.fenAfter = applied960.fenAfter;
+      sanitizedMove.castlingRights960 = applied960.castlingRightsAfter;
+      sanitizedMove.engineFenAfter = applied960.shredderFenAfter;
+      curFen = applied960.fenAfter;
+      curRights = applied960.castlingRightsAfter;
+    } else {
+      const applied = applyRuleMove({
+        initialFen,
+        moves,
+        from: sanitizedMove.from,
+        to: sanitizedMove.to,
+        promotion: sanitizedMove.promotion,
+        allowCastling,
+      });
+      if (!applied) return null;
+      if (
+        applied.color !== sanitizedMove.color ||
+        applied.from !== sanitizedMove.from ||
+        applied.to !== sanitizedMove.to ||
+        applied.piece !== sanitizedMove.piece ||
+        applied.san !== sanitizedMove.san ||
+        applied.uci !== sanitizedMove.uci
+      ) {
+        return null;
+      }
+      if (normalizedAfter !== applied.fenAfter) {
+        return null;
+      }
+      sanitizedMove.fenBefore = curFen;
+      sanitizedMove.fenAfter = applied.fenAfter;
+      curFen = applied.fenAfter;
+    }
+
+    moves.push(sanitizedMove);
+  }
+
+  const initialEngineFen =
+    variant === 'chess960' && initialChess960Rights
+      ? toShredderFen(initialFen, initialChess960Rights)
+      : initialFen;
+  const termination = evaluateGameTermination({
+    fen: curFen,
+    initialFen,
+    initialEngineFen,
+    moves,
+    allowCastling,
+    chess960Rights: variant === 'chess960' ? curRights : null,
+    timeoutLoser: null,
+    resignedBy: null,
+    agreedDraw: false,
+  });
+  if (termination.isOver) {
+    return null;
+  }
+
+  const matchId =
+    typeof raw.matchId === 'string' && raw.matchId.trim().length > 0
+      ? raw.matchId.trim().slice(0, 80)
+      : `active-${Date.now()}`;
+
+  const savedAt =
+    typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && raw.savedAt > 0
+      ? Math.floor(raw.savedAt)
+      : Date.now();
 
   const positionLabel =
     typeof raw.positionLabel === 'string' && raw.positionLabel.trim().length > 0

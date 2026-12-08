@@ -49,6 +49,12 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      - name: Set up Java for Firebase Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -63,8 +69,10 @@ jobs:
       - name: Lint
         run: bun run lint
 
-      - name: Unit & integration tests
-        run: bun run test
+      - name: Unit & integration tests (with Firebase Firestore Emulator)
+        env:
+          REQUIRE_FIRESTORE_EMULATOR: '1'
+        run: bunx firebase-tools emulators:exec --only firestore --project demo-crownline-chess "bun run test"
 
       - name: Build
         run: bun run build

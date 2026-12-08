@@ -717,6 +717,8 @@ export interface SavedMatch {
   whiteGameElo?: number | null;
   blackGameElo?: number | null;
   userSide?: 'w' | 'b' | 'both';
+  updatedAtMs?: number | null;
+  revision?: number | null;
 }
 
 export interface AppPreferences {
@@ -832,6 +834,7 @@ export const SEEDED_MATCHES: SavedMatch[] = [];
 const REMOVED_SEEDED_MATCH_IDS = new Set<string>(['seed-italian-match', 'seed-opera-match']);
 
 export const PREFERENCES_STORAGE_KEY = 'crownline_preferences_v1';
+export const PENDING_PREFERENCES_PATCH_STORAGE_KEY = 'crownline_pending_preferences_patch_v1';
 export const PROFILE_STORAGE_KEY = 'crownline_profile_v1';
 export const MATCHES_STORAGE_KEY = 'crownline_matches_v1';
 export const MAX_AVATAR_DATA_URL_LENGTH = 512_000;
@@ -1201,6 +1204,19 @@ function extractValidSavedMatches(raw: unknown): SavedMatch[] | null {
     const rawWhiteElo = item.whiteGameElo !== undefined ? item.whiteGameElo : item.whiteElo;
     const rawBlackElo = item.blackGameElo !== undefined ? item.blackGameElo : item.blackElo;
 
+    const updatedAtMs =
+      typeof item.updatedAtMs === 'number' &&
+      Number.isFinite(item.updatedAtMs) &&
+      item.updatedAtMs > 0
+        ? Math.round(Math.min(9_999_999_999_999, item.updatedAtMs))
+        : undefined;
+    const revision =
+      typeof item.revision === 'number' &&
+      Number.isFinite(item.revision) &&
+      item.revision >= 1
+        ? Math.round(Math.min(1_000_000, item.revision))
+        : undefined;
+
     valid.push({
       id,
       date: readString(item.date, 'Today', 40) || 'Today',
@@ -1216,6 +1232,8 @@ function extractValidSavedMatches(raw: unknown): SavedMatch[] | null {
       whiteGameElo: readNullableNumber(rawWhiteElo, 400, 2900),
       blackGameElo: readNullableNumber(rawBlackElo, 400, 2900),
       userSide,
+      ...(updatedAtMs !== undefined ? { updatedAtMs } : {}),
+      ...(revision !== undefined ? { revision } : {}),
     });
     if (valid.length >= MAX_SAVED_MATCHES) break;
   }
@@ -1326,6 +1344,92 @@ export function resetStoredPreferences(
   const store = storage !== undefined ? storage : getSafeLocalStorage();
   if (!store) return;
   const key = getPartitionedStorageKey(PREFERENCES_STORAGE_KEY, uid);
+  try {
+    store.removeItem(key);
+  } catch {
+  }
+}
+
+const VALID_PREFERENCE_KEYS = new Set<keyof AppPreferences>(
+  Object.keys(DEFAULT_PREFERENCES) as Array<keyof AppPreferences>
+);
+
+export function sanitizePreferencesPatch(raw: unknown): Partial<AppPreferences> | null {
+  if (!isRecord(raw)) return null;
+  const sanitizedFull = sanitizePreferences(raw);
+  const patch: Partial<AppPreferences> = {};
+  let hasAnyKey = false;
+  for (const key of Object.keys(raw)) {
+    if (VALID_PREFERENCE_KEYS.has(key as keyof AppPreferences)) {
+      const typedKey = key as keyof AppPreferences;
+      if (raw[typedKey] !== undefined) {
+        (patch as Record<string, unknown>)[typedKey] = sanitizedFull[typedKey];
+        hasAnyKey = true;
+      }
+    }
+  }
+  return hasAnyKey ? patch : null;
+}
+
+export function mergePendingPreferencesPatch(
+  existing: Partial<AppPreferences> | null | undefined,
+  nextPatch: Partial<AppPreferences> | null | undefined
+): Partial<AppPreferences> | null {
+  const cleanExisting = existing ? sanitizePreferencesPatch(existing) : null;
+  const cleanNext = nextPatch ? sanitizePreferencesPatch(nextPatch) : null;
+  if (!cleanExisting && !cleanNext) return null;
+  return sanitizePreferencesPatch({
+    ...(cleanExisting ?? {}),
+    ...(cleanNext ?? {}),
+  });
+}
+
+export function loadPendingPreferencesPatch(
+  storage?: StorageLike | null,
+  uid?: string | null
+): Partial<AppPreferences> | null {
+  const store = resolveStorage(storage);
+  if (!store) return null;
+  const key = getPartitionedStorageKey(PENDING_PREFERENCES_PATCH_STORAGE_KEY, uid);
+  try {
+    const raw = store.getItem(key);
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return sanitizePreferencesPatch(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function savePendingPreferencesPatch(
+  patch: Partial<AppPreferences> | null | undefined,
+  storage?: StorageLike | null,
+  uid?: string | null
+): StorageWriteResult {
+  const store = resolveStorage(storage);
+  if (!store) {
+    return { ok: false, error: 'unavailable' };
+  }
+  const sanitized = patch ? sanitizePreferencesPatch(patch) : null;
+  const key = getPartitionedStorageKey(PENDING_PREFERENCES_PATCH_STORAGE_KEY, uid);
+  if (!sanitized) {
+    try {
+      store.removeItem(key);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'unavailable' };
+    }
+  }
+  return safeWriteItem(store, key, sanitized);
+}
+
+export function clearPendingPreferencesPatch(
+  storage?: Pick<Storage, 'removeItem'> | null,
+  uid?: string | null
+): void {
+  const store = storage !== undefined ? storage : getSafeLocalStorage();
+  if (!store) return;
+  const key = getPartitionedStorageKey(PENDING_PREFERENCES_PATCH_STORAGE_KEY, uid);
   try {
     store.removeItem(key);
   } catch {

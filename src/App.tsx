@@ -49,6 +49,11 @@ import {
   type Chess960CastlingRights,
 } from './game/chess960';
 import { detectOpening, MAX_OPENING_PLIES } from './game/openings';
+import {
+  loadUnlockedOpeningBookMap,
+  recordUnlockedOpeningsFromMoves,
+  type PersistedOpeningUnlock,
+} from './game/openingBook';
 import { getGameOverModalDelayMs, type BoardOutcomeInput } from './game/moveAnimation';
 import { playChessSound, type ChessSoundType } from './utils/sound';
 import { resolveMoveSoundKind } from './utils/soundConfig';
@@ -167,8 +172,12 @@ export default function App() {
     autostartFlag ? null : loadActiveMatch(undefined, null)
   );
   const [resumePromptDismissedForId, setResumePromptDismissedForId] = useState<string | null>(null);
+  const [persistedOpeningUnlocks, setPersistedOpeningUnlocks] = useState<
+    Record<string, PersistedOpeningUnlock>
+  >(() => loadUnlockedOpeningBookMap(undefined, null));
 
   useEffect(() => {
+    setPersistedOpeningUnlocks(loadUnlockedOpeningBookMap(undefined, activeUid));
     if (autostartFlag) return;
     const loaded = loadActiveMatch(undefined, activeUid);
     setSavedActiveMatch(loaded);
@@ -320,6 +329,21 @@ export default function App() {
       : null;
   }, [historyVersion, activeVariant]);
 
+  useEffect(() => {
+    if (
+      (activeMode !== 'stockfish' && activeMode !== 'local') ||
+      activeVariant !== 'standard' ||
+      moves.length === 0
+    ) {
+      return;
+    }
+    const sanList = moves.slice(0, MAX_OPENING_PLIES).map((m) => m.san);
+    const { map, newlyUnlocked } = recordUnlockedOpeningsFromMoves(sanList, undefined, activeUid);
+    if (newlyUnlocked.length > 0) {
+      setPersistedOpeningUnlocks(map);
+    }
+  }, [moves, activeMode, activeVariant, activeUid]);
+
   const material = useMemo(() => {
     void historyVersion;
     const currentMoves = movesRef.current;
@@ -459,6 +483,7 @@ export default function App() {
   const {
     whiteClock,
     blackClock,
+    getClockSnapshot,
     initMatchClock,
     restoreMatchClock,
     clearMatchClock,
@@ -489,6 +514,9 @@ export default function App() {
       return null;
     }
     const tc = TIME_CONTROLS.find((t) => t.id === matchSettings.timeControlId) ?? TIME_CONTROLS[4];
+    const liveClock = getClockSnapshot();
+    const resolvedWhiteClock = liveClock.whiteClock ?? whiteClock;
+    const resolvedBlackClock = liveClock.blackClock ?? blackClock;
     return {
       matchId: activeMatchId ?? `match-${Date.now()}`,
       savedAt: Date.now(),
@@ -509,8 +537,8 @@ export default function App() {
         chess960Id: activeChess960Id,
       },
       moves,
-      whiteClock,
-      blackClock,
+      whiteClock: resolvedWhiteClock,
+      blackClock: resolvedBlackClock,
       incrementSeconds: tc.incrementSeconds,
       whiteName,
       blackName,
@@ -521,6 +549,7 @@ export default function App() {
     termination.isOver,
     moves,
     matchSettings,
+    getClockSnapshot,
     activeMatchId,
     activeVariant,
     activeRandomStyle,
@@ -558,12 +587,45 @@ export default function App() {
     blackName,
   ]);
 
+  // Periodically persist live remaining clock time every 5 seconds while a timed match is actively running
+  useEffect(() => {
+    if (
+      appState !== 'playing' ||
+      isDocumentHidden ||
+      whiteClock === null ||
+      blackClock === null ||
+      !isEligibleForActiveMatchSave({
+        activeMode,
+        isGameOver: termination.isOver,
+        movesCount: moves.length,
+      })
+    ) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      const snap = buildActiveMatchSnapshotRef.current();
+      if (snap && saveActiveMatch(snap, undefined, activeUidRef.current)) {
+        setSavedActiveMatch(snap);
+      }
+    }, 5000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [
+    appState,
+    activeMode,
+    isDocumentHidden,
+    termination.isOver,
+    moves.length,
+    whiteClock !== null && blackClock !== null,
+  ]);
+
   useEffect(() => {
     const handleVisibilityChange = () => {
       const hidden = document.visibilityState === 'hidden';
       setIsDocumentHidden(hidden);
       if (hidden) {
-        flushPendingPreferencesSave();
+        void flushPendingPreferencesSave();
         const snap = buildActiveMatchSnapshotRef.current();
         if (snap) {
           saveActiveMatch(snap, undefined, activeUidRef.current);
@@ -571,7 +633,7 @@ export default function App() {
       }
     };
     const handlePageHide = () => {
-      flushPendingPreferencesSave();
+      void flushPendingPreferencesSave();
       const snap = buildActiveMatchSnapshotRef.current();
       if (snap) {
         saveActiveMatch(snap, undefined, activeUidRef.current);
@@ -584,7 +646,7 @@ export default function App() {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
-      flushPendingPreferencesSave();
+      void flushPendingPreferencesSave();
       invalidateReviewOnUnmount();
       matchSessionIdRef.current += 1;
       analyzerRef.current?.terminate();
@@ -1025,6 +1087,8 @@ export default function App() {
           whiteGameElo: report.white.estimatedElo,
           blackGameElo: report.black.estimatedElo,
           userSide: activeMode === 'stockfish' ? humanColor : 'both',
+          updatedAtMs: Date.now(),
+          revision: 1,
         };
         setSavedMatches((prev) => [entry, ...prev.filter((m) => m.id !== activeMatchId)].slice(0, 25));
       }
@@ -1544,6 +1608,7 @@ export default function App() {
             savedActiveMatch={savedActiveMatch}
             onResumeSavedMatch={handleResumeSavedMatch}
             onDiscardSavedMatch={handleDiscardSavedMatch}
+            persistedOpeningUnlocks={persistedOpeningUnlocks}
           />
           {showResumeSavedMatchModal && savedActiveMatch && (
             <ResumeSavedMatchModal

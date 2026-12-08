@@ -1,3 +1,4 @@
+import { Timestamp } from 'firebase/firestore';
 import {
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
@@ -286,9 +287,14 @@ export function computeUserAccountSignature(
   return JSON.stringify(comparableFields);
 }
 
+export function isFirestoreTimestamp(value: unknown): value is Timestamp {
+  return value instanceof Timestamp;
+}
+
 export function needsUserAccountSchemaUpgrade(
   data: Record<string, unknown>,
-  uid: string
+  uid: string,
+  options?: { hasPendingWrites?: boolean }
 ): boolean {
   const dataKeys = Object.keys(data);
   if (dataKeys.length !== USER_ACCOUNT_KEYS.length) {
@@ -303,8 +309,19 @@ export function needsUserAccountSchemaUpgrade(
   if (typeof data.uid !== 'string' || data.uid !== uid.trim().slice(0, 128)) {
     return true;
   }
-  if (!data.createdAt || !data.updatedAt) {
-    return true;
+  if (
+    !(data.createdAt instanceof Timestamp) ||
+    !(data.updatedAt instanceof Timestamp)
+  ) {
+    if (
+      options?.hasPendingWrites &&
+      (data.createdAt instanceof Timestamp || data.createdAt === null) &&
+      (data.updatedAt instanceof Timestamp || data.updatedAt === null)
+    ) {
+      // Allow local latency-compensated snapshots while serverTimestamp() is still pending
+    } else {
+      return true;
+    }
   }
 
   const parsed = parseUserAccountDoc(data);
@@ -592,12 +609,181 @@ export function planSavedMatchesSync(
   };
 }
 
+function hasSavedMatchRating(match: SavedMatch): boolean {
+  return (
+    (typeof match.whiteAccuracy === 'number' &&
+      Number.isFinite(match.whiteAccuracy) &&
+      match.whiteAccuracy >= 0) ||
+    (typeof match.blackAccuracy === 'number' &&
+      Number.isFinite(match.blackAccuracy) &&
+      match.blackAccuracy >= 0) ||
+    (typeof match.whiteGameElo === 'number' &&
+      Number.isFinite(match.whiteGameElo) &&
+      match.whiteGameElo >= 400) ||
+    (typeof match.blackGameElo === 'number' &&
+      Number.isFinite(match.blackGameElo) &&
+      match.blackGameElo >= 400)
+  );
+}
+
+export function extractSavedMatchUpdatedAtMs(doc: Record<string, unknown>): number | undefined {
+  const rawUpdatedAt = doc.updatedAt;
+  if (rawUpdatedAt instanceof Timestamp) {
+    const ms = rawUpdatedAt.toMillis();
+    if (Number.isFinite(ms) && ms > 0) return Math.round(ms);
+  }
+  if (
+    typeof rawUpdatedAt === 'object' &&
+    rawUpdatedAt !== null &&
+    typeof (rawUpdatedAt as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    const ms = (rawUpdatedAt as { toMillis: () => number }).toMillis();
+    if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) {
+      return Math.round(ms);
+    }
+  }
+  if (
+    typeof rawUpdatedAt === 'object' &&
+    rawUpdatedAt !== null &&
+    typeof (rawUpdatedAt as { seconds?: unknown }).seconds === 'number' &&
+    Number.isFinite((rawUpdatedAt as { seconds: number }).seconds)
+  ) {
+    const seconds = (rawUpdatedAt as { seconds: number }).seconds;
+    const nanoseconds =
+      typeof (rawUpdatedAt as { nanoseconds?: unknown }).nanoseconds === 'number' &&
+      Number.isFinite((rawUpdatedAt as { nanoseconds: number }).nanoseconds)
+        ? (rawUpdatedAt as { nanoseconds: number }).nanoseconds
+        : 0;
+    const ms = Math.round(seconds * 1000 + nanoseconds / 1_000_000);
+    if (ms > 0) return ms;
+  }
+  if (
+    typeof doc.updatedAtMs === 'number' &&
+    Number.isFinite(doc.updatedAtMs) &&
+    doc.updatedAtMs > 0
+  ) {
+    return Math.round(doc.updatedAtMs);
+  }
+  if (typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt) && rawUpdatedAt > 0) {
+    return Math.round(rawUpdatedAt);
+  }
+  return undefined;
+}
+
+export function resolveSavedMatchConflict(
+  localMatch: SavedMatch,
+  remoteMatch: SavedMatch
+): SavedMatch {
+  const localTime =
+    typeof localMatch.updatedAtMs === 'number' &&
+    Number.isFinite(localMatch.updatedAtMs) &&
+    localMatch.updatedAtMs > 0
+      ? Math.round(localMatch.updatedAtMs)
+      : null;
+  const remoteTime =
+    typeof remoteMatch.updatedAtMs === 'number' &&
+    Number.isFinite(remoteMatch.updatedAtMs) &&
+    remoteMatch.updatedAtMs > 0
+      ? Math.round(remoteMatch.updatedAtMs)
+      : null;
+  const localRev =
+    typeof localMatch.revision === 'number' &&
+    Number.isFinite(localMatch.revision) &&
+    localMatch.revision >= 1
+      ? Math.round(localMatch.revision)
+      : null;
+  const remoteRev =
+    typeof remoteMatch.revision === 'number' &&
+    Number.isFinite(remoteMatch.revision) &&
+    remoteMatch.revision >= 1
+      ? Math.round(remoteMatch.revision)
+      : null;
+
+  const mergedUpdatedAtMs =
+    localTime !== null && remoteTime !== null
+      ? Math.max(localTime, remoteTime)
+      : (localTime ?? remoteTime ?? undefined);
+  const mergedRevision =
+    localRev !== null || remoteRev !== null
+      ? Math.max(localRev ?? 1, remoteRev ?? 1)
+      : undefined;
+
+  const localHasRating = hasSavedMatchRating(localMatch);
+  const remoteHasRating = hasSavedMatchRating(remoteMatch);
+
+  if (localHasRating && !remoteHasRating) {
+    return {
+      ...remoteMatch,
+      whiteAccuracy: localMatch.whiteAccuracy,
+      blackAccuracy: localMatch.blackAccuracy,
+      whiteGameElo: localMatch.whiteGameElo,
+      blackGameElo: localMatch.blackGameElo,
+      ...(mergedUpdatedAtMs !== undefined ? { updatedAtMs: mergedUpdatedAtMs } : {}),
+      ...(mergedRevision !== undefined ? { revision: mergedRevision } : {}),
+    };
+  }
+
+  if (!localHasRating && remoteHasRating) {
+    return {
+      ...remoteMatch,
+      ...(mergedUpdatedAtMs !== undefined ? { updatedAtMs: mergedUpdatedAtMs } : {}),
+      ...(mergedRevision !== undefined ? { revision: mergedRevision } : {}),
+    };
+  }
+
+  const localSig = computeSavedMatchSignature(
+    localMatch as unknown as Partial<SavedMatch> & Record<string, unknown>
+  );
+  const remoteSig = computeSavedMatchSignature(
+    remoteMatch as unknown as Partial<SavedMatch> & Record<string, unknown>
+  );
+
+  if (localSig === remoteSig) {
+    return {
+      ...remoteMatch,
+      ...(mergedUpdatedAtMs !== undefined ? { updatedAtMs: mergedUpdatedAtMs } : {}),
+      ...(mergedRevision !== undefined ? { revision: mergedRevision } : {}),
+    };
+  }
+
+  let localIsNewer = false;
+  if (localTime !== null && remoteTime !== null && localTime !== remoteTime) {
+    localIsNewer = localTime > remoteTime;
+  } else if (localRev !== null && remoteRev !== null && localRev !== remoteRev) {
+    localIsNewer = localRev > remoteRev;
+  } else if (localRev !== null && localRev > 1 && remoteRev === null) {
+    localIsNewer = true;
+  } else if (localTime !== null && remoteTime === null) {
+    localIsNewer = true;
+  }
+
+  if (localIsNewer) {
+    return {
+      ...remoteMatch,
+      ...localMatch,
+      id: remoteMatch.id,
+      ...(mergedUpdatedAtMs !== undefined ? { updatedAtMs: mergedUpdatedAtMs } : {}),
+      ...(mergedRevision !== undefined ? { revision: mergedRevision } : {}),
+    };
+  }
+
+  return {
+    ...localMatch,
+    ...remoteMatch,
+    id: remoteMatch.id,
+    ...(mergedUpdatedAtMs !== undefined ? { updatedAtMs: mergedUpdatedAtMs } : {}),
+    ...(mergedRevision !== undefined ? { revision: mergedRevision } : {}),
+  };
+}
+
 export function mergeLocalAndRemoteMatches(
   localUidMatches: SavedMatch[],
   remoteMatches: SavedMatch[],
-  maxMatches = MAX_SAVED_MATCHES
+  maxMatches = MAX_SAVED_MATCHES,
+  options?: { includeLocalOnly?: boolean }
 ): { mergedMatches: SavedMatch[]; hasUnsyncedLocalChanges: boolean } {
   const cap = Math.max(1, Math.min(MAX_SAVED_MATCHES, Math.floor(maxMatches)));
+  const includeLocalOnly = options?.includeLocalOnly ?? true;
   const remoteById = new Map<string, SavedMatch>();
   const remoteSignatures = new Map<string, string>();
 
@@ -625,7 +811,7 @@ export function mergeLocalAndRemoteMatches(
     seenLocalIds.add(matchId);
     const normalized: SavedMatch = { ...lm, id: matchId };
     localById.set(matchId, normalized);
-    if (!remoteById.has(matchId)) {
+    if (includeLocalOnly && !remoteById.has(matchId)) {
       newLocalOnly.push(normalized);
     }
   }
@@ -634,20 +820,8 @@ export function mergeLocalAndRemoteMatches(
   for (const [matchId, remoteMatch] of remoteById.entries()) {
     const localMatch = localById.get(matchId);
     if (localMatch) {
-      const localHasRating =
-        typeof localMatch.whiteAccuracy === 'number' && localMatch.whiteAccuracy >= 0;
-      const remoteHasRating =
-        typeof remoteMatch.whiteAccuracy === 'number' && remoteMatch.whiteAccuracy >= 0;
-      if (localHasRating && !remoteHasRating) {
-        mergedRemote.push({
-          ...remoteMatch,
-          whiteAccuracy: localMatch.whiteAccuracy,
-          blackAccuracy: localMatch.blackAccuracy,
-          whiteGameElo: localMatch.whiteGameElo,
-          blackGameElo: localMatch.blackGameElo,
-        });
-        continue;
-      }
+      mergedRemote.push(resolveSavedMatchConflict(localMatch, remoteMatch));
+      continue;
     }
     mergedRemote.push(remoteMatch);
   }
@@ -694,17 +868,21 @@ export function parseSavedMatchDocs(docs: Array<Record<string, unknown>>): Saved
     return bOrder - aOrder;
   });
 
-  const normalized = sorted.slice(0, MAX_SAVED_MATCHES).map((doc) => ({
-    ...doc,
-    whiteAccuracy:
-      typeof doc.whiteAccuracy === 'number' && doc.whiteAccuracy >= 0 ? doc.whiteAccuracy : null,
-    blackAccuracy:
-      typeof doc.blackAccuracy === 'number' && doc.blackAccuracy >= 0 ? doc.blackAccuracy : null,
-    whiteGameElo:
-      typeof doc.whiteGameElo === 'number' && doc.whiteGameElo >= 400 ? doc.whiteGameElo : null,
-    blackGameElo:
-      typeof doc.blackGameElo === 'number' && doc.blackGameElo >= 400 ? doc.blackGameElo : null,
-  }));
+  const normalized = sorted.slice(0, MAX_SAVED_MATCHES).map((doc) => {
+    const updatedAtMs = extractSavedMatchUpdatedAtMs(doc);
+    return {
+      ...doc,
+      whiteAccuracy:
+        typeof doc.whiteAccuracy === 'number' && doc.whiteAccuracy >= 0 ? doc.whiteAccuracy : null,
+      blackAccuracy:
+        typeof doc.blackAccuracy === 'number' && doc.blackAccuracy >= 0 ? doc.blackAccuracy : null,
+      whiteGameElo:
+        typeof doc.whiteGameElo === 'number' && doc.whiteGameElo >= 400 ? doc.whiteGameElo : null,
+      blackGameElo:
+        typeof doc.blackGameElo === 'number' && doc.blackGameElo >= 400 ? doc.blackGameElo : null,
+      ...(updatedAtMs !== undefined ? { updatedAtMs } : {}),
+    };
+  });
 
   return sanitizeSavedMatches(normalized);
 }

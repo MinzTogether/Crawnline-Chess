@@ -21,7 +21,9 @@ import {
   buildUserAccountUpdatePayload,
   computeSavedMatchSignature,
   computeUserAccountSignature,
+  extractSavedMatchUpdatedAtMs,
   findExcessRemoteMatchIds,
+  isFirestoreTimestamp,
   mergeGoogleIdentityIntoProfile,
   mergeLocalAndRemoteMatches,
   needsUserAccountSchemaUpgrade,
@@ -29,19 +31,24 @@ import {
   parseUserAccountDoc,
   planSavedMatchesSync,
   resolveAccountSnapshotWithPendingPreferences,
+  resolveSavedMatchConflict,
 } from './userSync';
 import {
   clearGuestPartition,
+  clearPendingPreferencesPatch,
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
   getGuestMigrationDecision,
   inspectGuestPartition,
+  loadPendingPreferencesPatch,
   loadPreferences,
   loadProfile,
   loadSavedMatches,
   MAX_SAVED_MATCHES,
-   sanitizeProfile,
+  mergePendingPreferencesPatch,
+  sanitizeProfile,
   saveMatches,
+  savePendingPreferencesPatch,
   savePreferences,
   saveProfile,
   setGuestMigrationDecision,
@@ -1352,10 +1359,332 @@ describe('Integration Suite 6 — Firestore Sync Resilience: Schema Healing, Ech
     assert.equal(echoResolution.hasPendingLocalChanges, false);
     assert.equal(echoResolution.shouldPushToCloud, false);
   });
+
+  it('persists UID-scoped pending Settings across rapid sign-out (<150ms), offline sign-out recovery, and prevents cross-account leakage', async () => {
+    const storage = createMemoryStorage();
+    const uidA = 'uid_A';
+    const uidB = 'uid_B';
+
+    const authA: EmulatorAuthContext = {
+      uid: uidA,
+      token: { email: 'a@example.com', email_verified: true },
+    };
+
+    const remoteOldDocA = buildUserAccountPayload(
+      uidA,
+      { ...DEFAULT_PROFILE, displayName: 'Alice' },
+      { ...DEFAULT_PREFERENCES, appTheme: 'dark-slate', soundVolume: 80 },
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+    emulator.seedDocument(`/users/${uidA}`, remoteOldDocA);
+
+    saveProfile({ ...DEFAULT_PROFILE, displayName: 'Alice' }, storage, uidA);
+    savePreferences({ ...DEFAULT_PREFERENCES, appTheme: 'dark-slate', soundVolume: 80 }, storage, uidA);
+    saveProfile({ ...DEFAULT_PROFILE, displayName: 'Bob' }, storage, uidB);
+    savePreferences({ ...DEFAULT_PREFERENCES, appTheme: 'light-classic', soundVolume: 90 }, storage, uidB);
+
+    // Scenario 1 & 3: Account A updates theme and volume within the 150ms debounce window and signs out while offline
+    let isNetworkOnline = false;
+    const localPatchA: Partial<AppPreferences> = {
+      appTheme: 'obsidian-cyber',
+      soundVolume: 35,
+    };
+    const mergedPatchA = mergePendingPreferencesPatch(
+      loadPendingPreferencesPatch(storage, uidA),
+      localPatchA
+    );
+    savePendingPreferencesPatch(mergedPatchA, storage, uidA);
+    savePreferences(
+      { ...loadPreferences(storage, uidA), ...mergedPatchA },
+      storage,
+      uidA
+    );
+
+    const flushPendingPreferencesSaveForUid = async (targetUid: string): Promise<boolean> => {
+      const pendingPatch = loadPendingPreferencesPatch(storage, targetUid);
+      if (!pendingPatch) return true;
+      const currentPrefs = { ...loadPreferences(storage, targetUid), ...pendingPatch };
+      savePreferences(currentPrefs, storage, targetUid);
+      if (!isNetworkOnline) {
+        return false;
+      }
+      const existingDoc = emulator.getDocument(`/users/${targetUid}`) ?? remoteOldDocA;
+      const updatePayload = buildUserAccountUpdatePayload(
+        targetUid,
+        loadProfile(storage, targetUid),
+        currentPrefs,
+        NOW
+      );
+      const nextDoc = { ...existingDoc, ...updatePayload };
+      const evalRes = emulator.evaluate({
+        operation: 'update',
+        path: `/users/${targetUid}`,
+        auth: authA,
+        time: NOW,
+        requestData: nextDoc,
+      });
+      if (!evalRes.allowed) return false;
+      emulator.seedDocument(`/users/${targetUid}`, nextDoc);
+      clearPendingPreferencesPatch(storage, targetUid);
+      return true;
+    };
+
+    // Flush during offline sign-out fails to reach Firestore, so UID-scoped pending patch MUST remain persisted
+    const offlineFlushOk = await flushPendingPreferencesSaveForUid(uidA);
+    assert.equal(offlineFlushOk, false);
+    assert.deepEqual(loadPendingPreferencesPatch(storage, uidA), {
+      appTheme: 'obsidian-cyber',
+      soundVolume: 35,
+    });
+
+    // Scenario 2 & 4: Switch to Account B -> Account A's pending patch must NEVER leak into Account B or Guest
+    assert.equal(loadPendingPreferencesPatch(storage, uidB), null);
+    assert.equal(loadPendingPreferencesPatch(storage, null), null);
+    const bobPrefs = loadPreferences(storage, uidB);
+    assert.equal(bobPrefs.appTheme, 'light-classic');
+    assert.equal(bobPrefs.soundVolume, 90);
+
+    // Scenario 1 & 3 continued: Account A signs back in while online; Firestore delivers the OLD snapshot ('dark-slate', 80)
+    isNetworkOnline = true;
+    const restoredPatchA = loadPendingPreferencesPatch(storage, uidA);
+    assert.ok(restoredPatchA, 'Account A pending patch must be restored from LocalStorage on re-login');
+
+    const incomingOldSnapshot = parseUserAccountDoc(emulator.getDocument(`/users/${uidA}`)!);
+    assert.equal(incomingOldSnapshot.preferences.appTheme, 'dark-slate');
+
+    const conflictRes = resolveAccountSnapshotWithPendingPreferences({
+      remoteProfile: incomingOldSnapshot.profile,
+      remotePreferences: incomingOldSnapshot.preferences,
+      pendingPreferences: null,
+      pendingPatch: restoredPatchA,
+    });
+
+    assert.equal(conflictRes.hasPendingLocalChanges, true);
+    assert.equal(conflictRes.shouldPushToCloud, true);
+    assert.equal(
+      conflictRes.preferences.appTheme,
+      'obsidian-cyber',
+      'Persisted UID-scoped pending patch must prevent stale remote snapshot from overwriting new theme after re-login'
+    );
+    assert.equal(conflictRes.preferences.soundVolume, 35);
+
+    // Push merged result to Firestore and confirm pending patch is cleared only after sync succeeds
+    const onlineSyncOk = await flushPendingPreferencesSaveForUid(uidA);
+    assert.equal(onlineSyncOk, true);
+    assert.equal(
+      loadPendingPreferencesPatch(storage, uidA),
+      null,
+      'Pending patch must be cleared from LocalStorage once Firestore confirms the write'
+    );
+    const syncedCloudDocA = parseUserAccountDoc(emulator.getDocument(`/users/${uidA}`)!);
+    assert.equal(syncedCloudDocA.preferences.appTheme, 'obsidian-cyber');
+    assert.equal(syncedCloudDocA.preferences.soundVolume, 35);
+  });
+
+  it('requires createdAt and updatedAt to be valid Firestore Timestamp instances in needsUserAccountSchemaUpgrade', () => {
+    const validDoc = buildUserAccountPayload(
+      'uid_resilient',
+      DEFAULT_PROFILE,
+      DEFAULT_PREFERENCES,
+      NOW,
+      NOW
+    ) as unknown as Record<string, unknown>;
+
+    assert.equal(isFirestoreTimestamp(NOW), true);
+    assert.equal(isFirestoreTimestamp('2026-12-01'), false);
+    assert.equal(isFirestoreTimestamp(1736000000000), false);
+    assert.equal(isFirestoreTimestamp({ seconds: 1736000000, nanoseconds: 0 }), false);
+    assert.equal(needsUserAccountSchemaUpgrade(validDoc, 'uid_resilient'), false);
+
+    // String createdAt / updatedAt must trigger schema upgrade
+    assert.equal(
+      needsUserAccountSchemaUpgrade(
+        { ...validDoc, createdAt: '2026-12-01T00:00:00Z' },
+        'uid_resilient'
+      ),
+      true,
+      'Document with string createdAt must be flagged for schema upgrade'
+    );
+    assert.equal(
+      needsUserAccountSchemaUpgrade(
+        { ...validDoc, updatedAt: 1736000000000 },
+        'uid_resilient'
+      ),
+      true,
+      'Document with numeric updatedAt must be flagged for schema upgrade'
+    );
+    assert.equal(
+      needsUserAccountSchemaUpgrade(
+        { ...validDoc, createdAt: { seconds: 100, nanoseconds: 0 } },
+        'uid_resilient'
+      ),
+      true,
+      'Document with plain map createdAt (not Timestamp instance) must be flagged for schema upgrade'
+    );
+
+    // Pending local serverTimestamp() writes where createdAt/updatedAt is temporarily null
+    assert.equal(
+      needsUserAccountSchemaUpgrade(
+        { ...validDoc, updatedAt: null },
+        'uid_resilient',
+        { hasPendingWrites: true }
+      ),
+      false,
+      'Latency-compensated pending write with null updatedAt must not trigger redundant migration'
+    );
+    assert.equal(
+      needsUserAccountSchemaUpgrade(
+        { ...validDoc, updatedAt: null },
+        'uid_resilient',
+        { hasPendingWrites: false }
+      ),
+      true,
+      'Settled snapshot with null updatedAt must be flagged for schema upgrade'
+    );
+  });
+
+  it('resolves SavedMatch conflicts when BOTH local and remote already have ratings using updatedAtMs and revision metadata', () => {
+    const remoteInitialTime = new EmulatorTimestamp(1_736_000_000, 0);
+    const remoteNewerTime = new EmulatorTimestamp(1_736_001_000, 0);
+
+    assert.equal(
+      extractSavedMatchUpdatedAtMs({ updatedAt: remoteInitialTime }),
+      1_736_000_000_000
+    );
+
+    // Case 1: Match was initially saved with live-game ratings (81.0% / 1550 Elo) and synced to Firestore.
+    // User then goes offline and runs full depth-10 Game Review locally (94.8% / 2210 Elo, newer updatedAtMs & revision=2).
+    const parsedRemoteDocs = parseSavedMatchDocs([
+      {
+        ...buildSavedMatchPayload(
+          'uid_resilient',
+          makeSampleMatch(1, {
+            id: 'match-both-rated',
+            whiteAccuracy: 81.0,
+            blackAccuracy: 76.5,
+            whiteGameElo: 1550,
+            blackGameElo: 1480,
+          }),
+          1_736_000_000_000,
+          remoteInitialTime,
+          remoteInitialTime
+        ),
+      },
+    ]);
+    assert.equal(parsedRemoteDocs.length, 1);
+    assert.equal(parsedRemoteDocs[0].updatedAtMs, 1_736_000_000_000);
+
+    const localReviewedOffline: SavedMatch[] = [
+      makeSampleMatch(1, {
+        id: 'match-both-rated',
+        whiteAccuracy: 94.8,
+        blackAccuracy: 89.2,
+        whiteGameElo: 2210,
+        blackGameElo: 1980,
+        updatedAtMs: 1_736_000_500_000,
+        revision: 2,
+      }),
+    ];
+
+    const localNewerMerge = mergeLocalAndRemoteMatches(
+      localReviewedOffline,
+      parsedRemoteDocs,
+      MAX_SAVED_MATCHES
+    );
+    assert.equal(
+      localNewerMerge.hasUnsyncedLocalChanges,
+      true,
+      'Newer local offline Game Review must flag hasUnsyncedLocalChanges=true so updated ratings sync to Firestore'
+    );
+    assert.equal(
+      localNewerMerge.mergedMatches[0].whiteAccuracy,
+      94.8,
+      'Newer local offline Game Review accuracy must win over older remote rating'
+    );
+    assert.equal(localNewerMerge.mergedMatches[0].blackAccuracy, 89.2);
+    assert.equal(localNewerMerge.mergedMatches[0].whiteGameElo, 2210);
+    assert.equal(localNewerMerge.mergedMatches[0].blackGameElo, 1980);
+    assert.equal(localNewerMerge.mergedMatches[0].updatedAtMs, 1_736_000_500_000);
+    assert.equal(localNewerMerge.mergedMatches[0].revision, 2);
+
+    // Case 2: Another device ran Game Review more recently on Firestore (remote updatedAtMs > local updatedAtMs).
+    const parsedNewerRemoteDocs = parseSavedMatchDocs([
+      {
+        ...buildSavedMatchPayload(
+          'uid_resilient',
+          makeSampleMatch(1, {
+            id: 'match-both-rated',
+            whiteAccuracy: 96.5,
+            blackAccuracy: 91.0,
+            whiteGameElo: 2380,
+            blackGameElo: 2110,
+          }),
+          1_736_000_000_000,
+          remoteInitialTime,
+          remoteNewerTime
+        ),
+      },
+    ]);
+
+    const remoteNewerMerge = mergeLocalAndRemoteMatches(
+      localReviewedOffline,
+      parsedNewerRemoteDocs,
+      MAX_SAVED_MATCHES
+    );
+    assert.equal(
+      remoteNewerMerge.hasUnsyncedLocalChanges,
+      false,
+      'When remote has the newer rating timestamp, no redundant local-to-cloud update is needed'
+    );
+    assert.equal(
+      remoteNewerMerge.mergedMatches[0].whiteAccuracy,
+      96.5,
+      'Newer remote rating must win over older local rating'
+    );
+    assert.equal(remoteNewerMerge.mergedMatches[0].whiteGameElo, 2380);
+    assert.equal(remoteNewerMerge.mergedMatches[0].updatedAtMs, 1_736_001_000_000);
+
+    // Case 3: Equal or missing timestamps tie-break via monotonic revision counter.
+    const tieBreakResolved = resolveSavedMatchConflict(
+      makeSampleMatch(1, {
+        id: 'match-tie',
+        whiteAccuracy: 93.1,
+        whiteGameElo: 2100,
+        updatedAtMs: 1_736_000_000_000,
+        revision: 3,
+      }),
+      makeSampleMatch(1, {
+        id: 'match-tie',
+        whiteAccuracy: 80.4,
+        whiteGameElo: 1520,
+        updatedAtMs: 1_736_000_000_000,
+        revision: 1,
+      })
+    );
+    assert.equal(tieBreakResolved.whiteAccuracy, 93.1);
+    assert.equal(tieBreakResolved.whiteGameElo, 2100);
+    assert.equal(tieBreakResolved.revision, 3);
+
+    // Case 4: Subsequent snapshot (includeLocalOnly: false) preserves newer local ratings without resurrecting deleted matches.
+    const midSessionMerge = mergeLocalAndRemoteMatches(
+      [
+        makeSampleMatch(99, { id: 'deleted-on-remote' }),
+        ...localReviewedOffline,
+      ],
+      parsedRemoteDocs,
+      MAX_SAVED_MATCHES,
+      { includeLocalOnly: false }
+    );
+    assert.equal(midSessionMerge.mergedMatches.length, 1);
+    assert.equal(midSessionMerge.mergedMatches[0].id, 'match-both-rated');
+    assert.equal(midSessionMerge.mergedMatches[0].whiteAccuracy, 94.8);
+    assert.equal(midSessionMerge.hasUnsyncedLocalChanges, true);
+  });
 });
 
 describe('Integration Suite 7 — CI Workflow & Branch Protection Enforcement for Pull Requests', () => {
-  it('configures .github/workflows/ci.yml to run typecheck, lint, test, and build on pull_request and enforces main branch protection policy', () => {
+  it('configures .github/workflows/ci.yml to run typecheck, lint, test (inside Firebase Firestore Emulator), and build on pull_request and enforces main branch protection policy', () => {
     const ciWorkflowPath = path.resolve(process.cwd(), '.github/workflows/ci.yml');
     const branchProtectionPath = path.resolve(process.cwd(), '.github/branch-protection.json');
 
@@ -1370,10 +1699,16 @@ describe('Integration Suite 7 — CI Workflow & Branch Protection Enforcement fo
     assert.match(ciContent, /^\s*pull_request:\s*$/m, 'CI workflow must trigger on pull_request');
     assert.match(ciContent, /^\s*push:\s*$/m, 'CI workflow must trigger on push');
     assert.match(ciContent, /^\s*build:\s*$/m, 'CI workflow must define the build job');
+    assert.ok(ciContent.includes('actions/setup-java@v4'));
     assert.ok(ciContent.includes('bun install --frozen-lockfile'));
     assert.ok(ciContent.includes('bun run typecheck'));
     assert.ok(ciContent.includes('bun run lint'));
-    assert.ok(ciContent.includes('bun run test'));
+    assert.ok(
+      ciContent.includes(
+        'emulators:exec --only firestore --project demo-crownline-chess "bun run test"'
+      )
+    );
+    assert.ok(ciContent.includes("REQUIRE_FIRESTORE_EMULATOR: '1'"));
     assert.ok(ciContent.includes('bun run build'));
 
     const policy = JSON.parse(fs.readFileSync(branchProtectionPath, 'utf8')) as {
@@ -1399,4 +1734,5 @@ describe('Integration Suite 7 — CI Workflow & Branch Protection Enforcement fo
     assert.equal(policy.protection.required_conversation_resolution, true);
   });
 });
+
 

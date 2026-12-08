@@ -13,14 +13,18 @@ import {
 } from 'firebase/firestore';
 import {
   clearGuestPartition,
+  clearPendingPreferencesPatch,
   getGuestMigrationDecision,
   inspectGuestPartition,
+  loadPendingPreferencesPatch,
   loadPreferences,
   loadPreferencesWithStatus,
   loadProfile,
   loadSavedMatches,
   MAX_SAVED_MATCHES,
+  mergePendingPreferencesPatch,
   saveMatches,
+  savePendingPreferencesPatch,
   savePreferences,
   saveProfile,
   setGuestMigrationDecision,
@@ -57,6 +61,7 @@ import {
   computeSavedMatchSignature,
   computeUserAccountSignature,
   findExcessRemoteMatchIds,
+  isFirestoreTimestamp,
   mergeGoogleIdentityIntoProfile,
   mergeLocalAndRemoteMatches,
   needsUserAccountSchemaUpgrade,
@@ -88,7 +93,8 @@ export function usePreferencesController() {
   const [preferences, setPreferences] = useState<AppPreferences>(() => {
     const loaded = loadPreferencesWithStatus(undefined, initialUid);
     initialPrefsStatusRef.current = loaded.status;
-    return loaded.data;
+    const initialPatch = loadPendingPreferencesPatch(undefined, initialUid);
+    return initialPatch ? { ...loaded.data, ...initialPatch } : loaded.data;
   });
   const [profile, setProfile] = useState<UserProfile>(() => loadProfile(undefined, initialUid));
   const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() =>
@@ -138,7 +144,9 @@ export function usePreferencesController() {
 
   const lastSyncedAppIconRef = useRef<AppIconId | null>(null);
   const pendingPrefsSaveRef = useRef<AppPreferences | null>(null);
-  const pendingPrefsPatchRef = useRef<Partial<AppPreferences> | null>(null);
+  const pendingPrefsPatchRef = useRef<Partial<AppPreferences> | null>(
+    loadPendingPreferencesPatch(undefined, initialUid)
+  );
   const prefsSaveTimerRef = useRef<number | null>(null);
 
   const reportCloudFailure = useCallback(
@@ -185,6 +193,7 @@ export function usePreferencesController() {
 
   const switchActiveStoragePartition = useCallback(
     (nextUid: string | null) => {
+      const prevUid = activePartitionUidRef.current;
       if (prefsSaveTimerRef.current !== null) {
         window.clearTimeout(prefsSaveTimerRef.current);
         prefsSaveTimerRef.current = null;
@@ -192,14 +201,26 @@ export function usePreferencesController() {
       if (pendingPrefsSaveRef.current) {
         const toSave = pendingPrefsSaveRef.current;
         pendingPrefsSaveRef.current = null;
-        savePreferences(toSave, undefined, activePartitionUidRef.current);
+        savePreferences(toSave, undefined, prevUid);
       }
-      pendingPrefsPatchRef.current = null;
+      if (pendingPrefsPatchRef.current) {
+        const mergedPrevPatch = mergePendingPreferencesPatch(
+          loadPendingPreferencesPatch(undefined, prevUid),
+          pendingPrefsPatchRef.current
+        );
+        savePendingPreferencesPatch(mergedPrevPatch, undefined, prevUid);
+      }
 
       activePartitionUidRef.current = nextUid;
       switchingPartitionRef.current = true;
 
-      const partitionPrefs = loadPreferences(undefined, nextUid);
+      const restoredNextPatch = loadPendingPreferencesPatch(undefined, nextUid);
+      pendingPrefsPatchRef.current = restoredNextPatch;
+
+      const basePartitionPrefs = loadPreferences(undefined, nextUid);
+      const partitionPrefs = restoredNextPatch
+        ? { ...basePartitionPrefs, ...restoredNextPatch }
+        : basePartitionPrefs;
       const partitionProfile = loadProfile(undefined, nextUid);
       const partitionMatches = loadSavedMatches(undefined, nextUid);
 
@@ -236,6 +257,7 @@ export function usePreferencesController() {
       const nextSignature = computeUserAccountSignature(nextProfile, nextPrefs);
       if (pendingUpgrade === null && lastSyncedAccountSignatureRef.current === nextSignature) {
         pendingPrefsPatchRef.current = null;
+        clearPendingPreferencesPatch(undefined, uid);
         if (authSessionEpochRef.current === sessionEpoch && authUserRef.current?.uid === uid) {
           setCloudSyncStatus('synced');
           setCloudSyncError(null);
@@ -248,11 +270,14 @@ export function usePreferencesController() {
       setCloudSyncStatus('syncing');
       try {
         if (pendingUpgrade !== null && !pendingUpgrade.hasUidAndCreatedAt) {
+          const validCreatedAt = isFirestoreTimestamp(pendingUpgrade.createdAt)
+            ? pendingUpgrade.createdAt
+            : serverTimestamp();
           const fullPayload = buildUserAccountPayload(
             uid,
             nextProfile,
             nextPrefs,
-            pendingUpgrade.createdAt ?? serverTimestamp(),
+            validCreatedAt,
             serverTimestamp()
           );
           await setDoc(doc(db, 'users', uid), fullPayload);
@@ -271,6 +296,7 @@ export function usePreferencesController() {
           lastSyncedAccountSignatureRef.current = nextSignature;
           if (pendingPrefsPatchRef.current === patchSnapshotBeforeWrite) {
             pendingPrefsPatchRef.current = null;
+            clearPendingPreferencesPatch(undefined, uid);
           }
           setCloudSyncStatus('synced');
           setCloudSyncError(null);
@@ -520,7 +546,11 @@ export function usePreferencesController() {
                 prefsSaveTimerRef.current = null;
               }
               const pendingSeedPrefs = pendingPrefsSaveRef.current;
-              const pendingSeedPatch = pendingPrefsPatchRef.current;
+              const pendingSeedPatch = mergePendingPreferencesPatch(
+                loadPendingPreferencesPatch(undefined, uid),
+                pendingPrefsPatchRef.current
+              );
+              pendingPrefsPatchRef.current = pendingSeedPatch;
               pendingPrefsSaveRef.current = null;
 
               const uidPartitionProfile = loadProfile(undefined, uid);
@@ -562,6 +592,7 @@ export function usePreferencesController() {
               userDocExistsRef.current = true;
               if (pendingPrefsPatchRef.current === pendingSeedPatch) {
                 pendingPrefsPatchRef.current = null;
+                clearPendingPreferencesPatch(undefined, uid);
               }
               if (pendingPrefsPatchRef.current !== null) {
                 await pushAccountUpdateToFirestore(profileRef.current, preferencesRef.current);
@@ -597,11 +628,15 @@ export function usePreferencesController() {
           const parsed = parseUserAccountDoc(rawData);
           const remoteSig = computeUserAccountSignature(parsed.profile, parsed.preferences);
 
-          if (needsUserAccountSchemaUpgrade(rawData, uid)) {
+          if (
+            needsUserAccountSchemaUpgrade(rawData, uid, {
+              hasPendingWrites: snapshot.metadata.hasPendingWrites,
+            })
+          ) {
             const hasUidAndCreatedAt =
               typeof rawData.uid === 'string' &&
               rawData.uid === uid.trim().slice(0, 128) &&
-              Boolean(rawData.createdAt);
+              isFirestoreTimestamp(rawData.createdAt);
             seedingAccount = true;
             try {
               if (hasUidAndCreatedAt) {
@@ -613,11 +648,14 @@ export function usePreferencesController() {
                 );
                 await updateDoc(doc(db, 'users', uid), upgradePayload);
               } else {
+                const validCreatedAt = isFirestoreTimestamp(rawData.createdAt)
+                  ? rawData.createdAt
+                  : serverTimestamp();
                 const fullUpgradePayload = buildUserAccountPayload(
                   uid,
                   parsed.profile,
                   parsed.preferences,
-                  rawData.createdAt ?? serverTimestamp(),
+                  validCreatedAt,
                   serverTimestamp()
                 );
                 await setDoc(doc(db, 'users', uid), fullUpgradePayload);
@@ -628,7 +666,7 @@ export function usePreferencesController() {
               lastSyncedAccountSignatureRef.current = null;
               pendingSchemaUpgradeRef.current = {
                 hasUidAndCreatedAt,
-                createdAt: rawData.createdAt ?? null,
+                createdAt: isFirestoreTimestamp(rawData.createdAt) ? rawData.createdAt : null,
               };
               reportCloudFailure(
                 error,
@@ -653,7 +691,11 @@ export function usePreferencesController() {
             prefsSaveTimerRef.current = null;
           }
           const pendingPrefsToResolve = pendingPrefsSaveRef.current;
-          const pendingPatchToResolve = pendingPrefsPatchRef.current;
+          const pendingPatchToResolve = mergePendingPreferencesPatch(
+            loadPendingPreferencesPatch(undefined, uid),
+            pendingPrefsPatchRef.current
+          );
+          pendingPrefsPatchRef.current = pendingPatchToResolve;
           pendingPrefsSaveRef.current = null;
 
           const conflictResolution = resolveAccountSnapshotWithPendingPreferences({
@@ -689,6 +731,7 @@ export function usePreferencesController() {
           } else {
             if (pendingPrefsPatchRef.current === pendingPatchToResolve) {
               pendingPrefsPatchRef.current = null;
+              clearPendingPreferencesPatch(undefined, uid);
             }
             setCloudSyncStatus('synced');
             setCloudSyncError(null);
@@ -786,17 +829,18 @@ export function usePreferencesController() {
           let nextMatches = parsedRemoteMatches;
           let shouldPushMergedDiff = false;
 
-          if (isInitialSnapshot) {
-            const localUidMatches = loadSavedMatches(undefined, uid);
-            if (localUidMatches.length > 0) {
-              const merged = mergeLocalAndRemoteMatches(
-                localUidMatches,
-                parsedRemoteMatches,
-                MAX_SAVED_MATCHES
-              );
-              nextMatches = merged.mergedMatches;
-              shouldPushMergedDiff = merged.hasUnsyncedLocalChanges;
-            }
+          const localUidMatches = isInitialSnapshot
+            ? loadSavedMatches(undefined, uid)
+            : savedMatchesRef.current;
+          if (localUidMatches.length > 0) {
+            const merged = mergeLocalAndRemoteMatches(
+              localUidMatches,
+              parsedRemoteMatches,
+              MAX_SAVED_MATCHES,
+              { includeLocalOnly: isInitialSnapshot }
+            );
+            nextMatches = merged.mergedMatches;
+            shouldPushMergedDiff = merged.hasUnsyncedLocalChanges;
           }
 
           remoteApplyingMatchesRef.current = true;
@@ -858,19 +902,31 @@ export function usePreferencesController() {
     [pushAccountUpdateToFirestore]
   );
 
-  const flushPendingPreferencesSave = useCallback(() => {
+  const flushPendingPreferencesSave = useCallback(async (): Promise<CloudOperationResult> => {
     if (prefsSaveTimerRef.current !== null) {
       window.clearTimeout(prefsSaveTimerRef.current);
       prefsSaveTimerRef.current = null;
     }
-    if (pendingPrefsSaveRef.current) {
-      const toSave = pendingPrefsSaveRef.current;
-      pendingPrefsSaveRef.current = null;
-      savePreferences(toSave, undefined, activePartitionUidRef.current);
-      if (!remoteApplyingAccountRef.current && !switchingPartitionRef.current) {
-        void pushAccountUpdateToFirestore(profileRef.current, toSave);
-      }
+    const activeUid = activePartitionUidRef.current;
+    const mergedPatch = mergePendingPreferencesPatch(
+      loadPendingPreferencesPatch(undefined, activeUid),
+      pendingPrefsPatchRef.current
+    );
+    pendingPrefsPatchRef.current = mergedPatch;
+    if (mergedPatch) {
+      savePendingPreferencesPatch(mergedPatch, undefined, activeUid);
     }
+    const toSave = pendingPrefsSaveRef.current;
+    if (toSave) {
+      pendingPrefsSaveRef.current = null;
+      savePreferences(toSave, undefined, activeUid);
+    }
+    const targetPrefs =
+      toSave ?? (mergedPatch ? { ...preferencesRef.current, ...mergedPatch } : null);
+    if (targetPrefs && !remoteApplyingAccountRef.current && !switchingPartitionRef.current) {
+      return await pushAccountUpdateToFirestore(profileRef.current, targetPrefs);
+    }
+    return { ok: true, error: null };
   }, [pushAccountUpdateToFirestore]);
 
   useEffect(() => {
@@ -983,16 +1039,22 @@ export function usePreferencesController() {
     }
   }, [savedMatches, syncMatchesListToFirestore]);
 
-  useEffect(() => () => flushPendingPreferencesSave(), [flushPendingPreferencesSave]);
+  useEffect(() => () => { void flushPendingPreferencesSave(); }, [flushPendingPreferencesSave]);
 
   const updatePreferences = useCallback(
     (patch: Partial<AppPreferences>) => {
       const nextPrefs: AppPreferences = { ...preferencesRef.current, ...patch };
       preferencesRef.current = nextPrefs;
-      pendingPrefsPatchRef.current = {
-        ...(pendingPrefsPatchRef.current ?? {}),
-        ...patch,
-      };
+      const activeUid = activePartitionUidRef.current;
+      const mergedPatch = mergePendingPreferencesPatch(
+        mergePendingPreferencesPatch(
+          loadPendingPreferencesPatch(undefined, activeUid),
+          pendingPrefsPatchRef.current
+        ),
+        patch
+      );
+      pendingPrefsPatchRef.current = mergedPatch;
+      savePendingPreferencesPatch(mergedPatch, undefined, activeUid);
       pendingPrefsSaveRef.current = nextPrefs;
 
       if (patch.appIcon !== undefined) {
@@ -1223,7 +1285,7 @@ export function usePreferencesController() {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      flushPendingPreferencesSave();
+      await flushPendingPreferencesSave();
       await signOut(auth);
       setCloudSyncError(null);
       setCloudSyncStatus('local');

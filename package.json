@@ -11,10 +11,12 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && tsc --noEmit",
     "test": "tsx --test \"src/**/*.test.ts\"",
+    "test:rules:emulator": "firebase emulators:exec --only firestore --project demo-crownline-chess \"REQUIRE_FIRESTORE_EMULATOR=1 tsx --test src/firebase/firestore.rules.test.ts\"",
     "test:regressions": "tsx --test src/game/regressionFixes.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "chess.js": "^1.4.0",

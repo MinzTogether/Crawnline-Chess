@@ -15,6 +15,20 @@ import {
 } from '../game/clock';
 import { playChessSound, type SoundPreferencesSnapshot } from '../utils/sound';
 
+export function computeLiveClockSnapshot(
+  clockState: ClockState | null,
+  nowMs = Date.now()
+): { whiteClock: number | null; blackClock: number | null } {
+  if (!clockState) {
+    return { whiteClock: null, blackClock: null };
+  }
+  const rem = getClockRemaining(clockState, nowMs);
+  return {
+    whiteClock: quantizeClockDisplay(rem.w),
+    blackClock: quantizeClockDisplay(rem.b),
+  };
+}
+
 export interface UseMatchClockParams {
   autostart: boolean;
   appState: AppState;
@@ -250,9 +264,14 @@ export function useMatchClock({
     setBlackClock(quantizeClockDisplay(clockRef.current.b));
   }, []);
 
+  const getClockSnapshot = useCallback((nowMs = Date.now()) => {
+    return computeLiveClockSnapshot(clockRef.current, nowMs);
+  }, []);
+
   return {
     whiteClock,
     blackClock,
+    getClockSnapshot,
     initMatchClock,
     restoreMatchClock,
     clearMatchClock,

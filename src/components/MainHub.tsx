@@ -33,6 +33,7 @@ import {
   type UserProfile,
 } from '../types/preferences';
 import type { SavedActiveMatch } from '../game/activeMatchStorage';
+import type { PersistedOpeningUnlock } from '../game/openingBook';
 import type {
   AuthAccountSummary,
   CloudSyncStatus,
@@ -116,6 +117,7 @@ interface MainHubProps {
   savedActiveMatch?: SavedActiveMatch | null;
   onResumeSavedMatch?: () => void;
   onDiscardSavedMatch?: () => void;
+  persistedOpeningUnlocks?: Record<string, PersistedOpeningUnlock>;
 }
 
 export const MainHub: React.FC<MainHubProps> = ({
@@ -152,6 +154,7 @@ export const MainHub: React.FC<MainHubProps> = ({
   savedActiveMatch = null,
   onResumeSavedMatch,
   onDiscardSavedMatch,
+  persistedOpeningUnlocks,
 }) => {
   const { t } = useI18n();
   const [pgnQuickInput, setPgnQuickInput] = useState('');
@@ -1640,6 +1643,9 @@ export const MainHub: React.FC<MainHubProps> = ({
               void onSignInWithGoogle?.();
             }}
             onSignOutGoogle={onSignOutGoogle}
+            boardTheme={preferences.boardTheme}
+            pieceStyle={preferences.pieceStyle}
+            persistedOpeningUnlocks={persistedOpeningUnlocks}
           />
         )}
         </main>

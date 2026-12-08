@@ -126,16 +126,31 @@ export function useMatchReviewController({
         }
 
         if (result.completed && matchIdToUpdate) {
+          const reviewedAtMs = Date.now();
           setSavedMatches((prev) =>
             prev.map((item) => {
               if (item.id !== matchIdToUpdate) return item;
               const report = buildMatchRatingReport(result.reviewedMoves, { result: item.result });
+              const prevUpdatedAtMs =
+                typeof item.updatedAtMs === 'number' &&
+                Number.isFinite(item.updatedAtMs) &&
+                item.updatedAtMs > 0
+                  ? Math.round(item.updatedAtMs)
+                  : 0;
+              const prevRevision =
+                typeof item.revision === 'number' &&
+                Number.isFinite(item.revision) &&
+                item.revision >= 1
+                  ? Math.round(item.revision)
+                  : 1;
               return {
                 ...item,
                 whiteAccuracy: report.white.accuracy,
                 blackAccuracy: report.black.accuracy,
                 whiteGameElo: report.white.estimatedElo,
                 blackGameElo: report.black.estimatedElo,
+                updatedAtMs: Math.max(reviewedAtMs, prevUpdatedAtMs + 1),
+                revision: prevRevision + 1,
               };
             })
           );

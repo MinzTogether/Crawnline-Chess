@@ -1,8 +1,30 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import {
   EmulatorTimestamp,
   FirestoreRulesEmulator,
+  MAX_FIRESTORE_RULE_EXPRESSIONS,
   type EmulatorAuthContext,
 } from './rulesEmulator';
 import {
@@ -635,6 +657,95 @@ describe('Firestore Security Rules Emulator — Direct AST Execution of firestor
       }
     }
   });
+
+  it('keeps actual evaluated expression counts of every rule branch well below the 1,000-expression Firestore limit', () => {
+    const validUser1 = makeValidUserAccountPayload('user_1');
+    const validMatch1 = makeValidSavedMatchPayload('user_1', 'match_1');
+
+    const userCreateRes = emulator.evaluate({
+      operation: 'create',
+      path: '/users/user_1',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      requestData: validUser1,
+    });
+    assert.equal(userCreateRes.allowed, true);
+    assert.ok(
+      userCreateRes.expressionCount > 0 &&
+        userCreateRes.expressionCount < MAX_FIRESTORE_RULE_EXPRESSIONS * 0.65,
+      `Expected /users/{userId} create expressionCount (${userCreateRes.expressionCount}) to be well under 650 (limit ${MAX_FIRESTORE_RULE_EXPRESSIONS})`
+    );
+
+    const userGetRes = emulator.evaluate({
+      operation: 'get',
+      path: '/users/user_1',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+    });
+    assert.equal(userGetRes.allowed, true);
+    assert.ok(userGetRes.expressionCount < 100);
+
+    const userUpdateRes = emulator.evaluate({
+      operation: 'update',
+      path: '/users/user_1',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      requestData: { ...validUser1, displayName: 'Updated Name' },
+    });
+    assert.equal(userUpdateRes.allowed, true);
+    assert.ok(
+      userUpdateRes.expressionCount > 0 &&
+        userUpdateRes.expressionCount < MAX_FIRESTORE_RULE_EXPRESSIONS * 0.65,
+      `Expected /users/{userId} update expressionCount (${userUpdateRes.expressionCount}) to be well under 650 (limit ${MAX_FIRESTORE_RULE_EXPRESSIONS})`
+    );
+
+    const matchCreateRes = emulator.evaluate({
+      operation: 'create',
+      path: '/users/user_1/matches/match_1',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      requestData: validMatch1,
+    });
+    assert.equal(matchCreateRes.allowed, true);
+    assert.ok(
+      matchCreateRes.expressionCount > 0 &&
+        matchCreateRes.expressionCount < MAX_FIRESTORE_RULE_EXPRESSIONS * 0.4,
+      `Expected /users/{userId}/matches/{matchId} create expressionCount (${matchCreateRes.expressionCount}) to be well under 400`
+    );
+
+    const matchUpdateRes = emulator.evaluate({
+      operation: 'update',
+      path: '/users/user_1/matches/match_1',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      requestData: { ...validMatch1, whiteAccuracy: 95.5 },
+    });
+    assert.equal(matchUpdateRes.allowed, true);
+    assert.ok(
+      matchUpdateRes.expressionCount > 0 &&
+        matchUpdateRes.expressionCount < MAX_FIRESTORE_RULE_EXPRESSIONS * 0.4,
+      `Expected /users/{userId}/matches/{matchId} update expressionCount (${matchUpdateRes.expressionCount}) to be well under 400`
+    );
+
+    const matchListRes = emulator.evaluate({
+      operation: 'list',
+      path: '/users/user_1/matches',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+      queryConstraints: [{ field: 'uid', op: '==', value: 'user_1' }],
+    });
+    assert.equal(matchListRes.allowed, true);
+    assert.ok(matchListRes.expressionCount < 100);
+
+    const matchDeleteRes = emulator.evaluate({
+      operation: 'delete',
+      path: '/users/user_1/matches/match_1',
+      auth: VERIFIED_USER_1,
+      time: NOW,
+    });
+    assert.equal(matchDeleteRes.allowed, true);
+    assert.ok(matchDeleteRes.expressionCount < 150);
+  });
 });
 
 describe('P1 #1 — LocalStorage UID Partitioning & Explicit Guest Migration Consent', () => {
@@ -762,3 +873,256 @@ describe('P1 #1 — LocalStorage UID Partitioning & Explicit Guest Migration Con
     assert.equal(afterClear.hasAnyGuestData, false);
   });
 });
+
+export function parseFirestoreEmulatorHost(
+  rawHost: string | undefined
+): { host: string; port: number } | null {
+  if (!rawHost || !rawHost.trim()) return null;
+  const trimmed = rawHost.trim();
+  const lastColon = trimmed.lastIndexOf(':');
+  if (lastColon <= 0) return null;
+  const host = trimmed.slice(0, lastColon).trim();
+  const port = Number.parseInt(trimmed.slice(lastColon + 1).trim(), 10);
+  if (!host || !Number.isFinite(port) || port <= 0 || port > 65535) {
+    return null;
+  }
+  return { host, port };
+}
+
+export async function executeRealFirestoreRulesUnitTestingSuite(
+  testEnv: RulesTestEnvironment
+): Promise<void> {
+  await testEnv.clearFirestore();
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const anonymousDb = testEnv
+    .authenticatedContext('user_1', {
+      email_verified: false,
+      firebase: { sign_in_provider: 'anonymous' },
+    })
+    .firestore();
+  const unverifiedDb = testEnv
+    .authenticatedContext('user_1', {
+      email: 'user1@example.com',
+      email_verified: false,
+      firebase: { sign_in_provider: 'password' },
+    })
+    .firestore();
+  const verifiedUser1Db = testEnv
+    .authenticatedContext('user_1', {
+      email: 'user1@example.com',
+      email_verified: true,
+      firebase: { sign_in_provider: 'password' },
+    })
+    .firestore();
+  const verifiedUser2Db = testEnv
+    .authenticatedContext('user_2', {
+      email: 'user2@example.com',
+      email_verified: true,
+      firebase: { sign_in_provider: 'google.com' },
+    })
+    .firestore();
+
+  const validUser1Payload = {
+    ...makeValidUserAccountPayload('user_1'),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  // Default-deny safety net on unmapped paths
+  await assertFails(getDoc(doc(verifiedUser1Db, 'unmapped_collection', 'doc_1')));
+
+  // Dirty 01: Unauthenticated user create
+  await assertFails(setDoc(doc(unauthDb, 'users', 'user_1'), validUser1Payload));
+
+  // Anonymous user create
+  await assertFails(setDoc(doc(anonymousDb, 'users', 'user_1'), validUser1Payload));
+
+  // Dirty 02: Unverified email create
+  await assertFails(setDoc(doc(unverifiedDb, 'users', 'user_1'), validUser1Payload));
+
+  // Cross-UID create
+  await assertFails(setDoc(doc(verifiedUser2Db, 'users', 'user_1'), validUser1Payload));
+
+  // Dirty 04: UID spoofing on create
+  await assertFails(
+    setDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      ...validUser1Payload,
+      uid: 'user_2',
+    })
+  );
+
+  // Dirty 10: Orphaned match creation before parent /users/user_1 exists
+  const validMatch1Payload = {
+    ...makeValidSavedMatchPayload('user_1', 'match_1'),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  await assertFails(
+    setDoc(doc(verifiedUser1Db, 'users', 'user_1', 'matches', 'match_1'), validMatch1Payload)
+  );
+
+  // Verified owner creates /users/user_1
+  await assertSucceeds(setDoc(doc(verifiedUser1Db, 'users', 'user_1'), validUser1Payload));
+
+  // Dirty 03: Cross-user read & unverified/anonymous read
+  await assertFails(getDoc(doc(verifiedUser2Db, 'users', 'user_1')));
+  await assertFails(getDoc(doc(unverifiedDb, 'users', 'user_1')));
+  await assertFails(getDoc(doc(anonymousDb, 'users', 'user_1')));
+  await assertSucceeds(getDoc(doc(verifiedUser1Db, 'users', 'user_1')));
+
+  // Dirty 05: Shadow field injection
+  await assertFails(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      isAdmin: true,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Dirty 06: Oversized payload
+  await assertFails(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      bio: 'x'.repeat(1000),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Dirty 07: Invalid color regex & invalid enum
+  await assertFails(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      avatarColor: 'javascript:1',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      appTheme: 'neon-cyberpunk-unknown',
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Dirty 08: Forged timestamp (client timestamp instead of request.time / serverTimestamp())
+  await assertFails(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      displayName: 'Forged Time',
+      updatedAt: Timestamp.fromMillis(1_700_000_000_000),
+    })
+  );
+
+  // Dirty 09: Mutating immutable createdAt
+  await assertFails(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      createdAt: Timestamp.fromMillis(1_700_000_000_000),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Valid update by verified owner with serverTimestamp()
+  await assertSucceeds(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1'), {
+      displayName: 'Verified Grandmaster',
+      appTheme: 'obsidian-cyber',
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Dirty 11: Match ID mismatch
+  await assertFails(
+    setDoc(doc(verifiedUser1Db, 'users', 'user_1', 'matches', 'match_1'), {
+      ...validMatch1Payload,
+      id: 'match_other',
+    })
+  );
+
+  // Valid match creation after parent /users/user_1 exists
+  await assertSucceeds(
+    setDoc(doc(verifiedUser1Db, 'users', 'user_1', 'matches', 'match_1'), validMatch1Payload)
+  );
+
+  // Valid match rating update
+  await assertSucceeds(
+    updateDoc(doc(verifiedUser1Db, 'users', 'user_1', 'matches', 'match_1'), {
+      whiteAccuracy: 96.4,
+      whiteGameElo: 2350,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Dirty 12 & P1 #3: Cross-user match listing & unconstrained list query
+  await assertFails(
+    getDocs(
+      query(collection(verifiedUser2Db, 'users', 'user_1', 'matches'), where('uid', '==', 'user_1'))
+    )
+  );
+  await assertFails(getDocs(collection(verifiedUser1Db, 'users', 'user_1', 'matches')));
+  await assertSucceeds(
+    getDocs(
+      query(collection(verifiedUser1Db, 'users', 'user_1', 'matches'), where('uid', '==', 'user_1'))
+    )
+  );
+
+  // Valid match deletion by verified owner
+  await assertSucceeds(deleteDoc(doc(verifiedUser1Db, 'users', 'user_1', 'matches', 'match_1')));
+}
+
+describe('Firebase Emulator Suite (@firebase/rules-unit-testing) — Live Firestore Security Rules Verification', () => {
+  it('configures firebase.json and @firebase/rules-unit-testing assertions and requires an active emulator when REQUIRE_FIRESTORE_EMULATOR=1', async () => {
+    const firebaseJsonPath = path.resolve(process.cwd(), 'firebase.json');
+    assert.equal(fs.existsSync(firebaseJsonPath), true, 'firebase.json must exist at repository root');
+    const firebaseConfig = JSON.parse(fs.readFileSync(firebaseJsonPath, 'utf8')) as {
+      firestore?: { rules?: string };
+      emulators?: { firestore?: { host?: string; port?: number } };
+    };
+    assert.equal(firebaseConfig.firestore?.rules, 'firestore.rules');
+    assert.equal(firebaseConfig.emulators?.firestore?.port, 8080);
+
+    // Verify @firebase/rules-unit-testing assertion helpers are active
+    await assertSucceeds(Promise.resolve('allowed'));
+    await assertFails(Promise.reject(Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' })));
+
+    assert.deepEqual(parseFirestoreEmulatorHost('127.0.0.1:8080'), {
+      host: '127.0.0.1',
+      port: 8080,
+    });
+    assert.equal(parseFirestoreEmulatorHost(undefined), null);
+
+    if (process.env.REQUIRE_FIRESTORE_EMULATOR === '1') {
+      assert.ok(
+        parseFirestoreEmulatorHost(process.env.FIRESTORE_EMULATOR_HOST) !== null,
+        'FIRESTORE_EMULATOR_HOST must be set when REQUIRE_FIRESTORE_EMULATOR=1'
+      );
+    }
+  });
+
+  it('executes all Auth states, Dirty Dozen 01-12, and query constraints against the official Firebase Firestore Emulator when FIRESTORE_EMULATOR_HOST is active', async (t) => {
+    const emulatorEndpoint = parseFirestoreEmulatorHost(process.env.FIRESTORE_EMULATOR_HOST);
+    if (!emulatorEndpoint) {
+      if (process.env.REQUIRE_FIRESTORE_EMULATOR === '1') {
+        assert.fail(
+          'REQUIRE_FIRESTORE_EMULATOR=1 is set, but FIRESTORE_EMULATOR_HOST is not configured.'
+        );
+      }
+      t.skip(
+        'FIRESTORE_EMULATOR_HOST is not set in local environment; live emulator suite runs via `npm run test:rules:emulator` and in CI.'
+      );
+      return;
+    }
+
+    const rulesSource = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    const testEnv = await initializeTestEnvironment({
+      projectId: 'demo-crownline-chess',
+      firestore: {
+        rules: rulesSource,
+        host: emulatorEndpoint.host,
+        port: emulatorEndpoint.port,
+      },
+    });
+
+    try {
+      await executeRealFirestoreRulesUnitTestingSuite(testEnv);
+    } finally {
+      await testEnv.cleanup();
+    }
+  });
+});
+

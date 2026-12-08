@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { Timestamp } from 'firebase/firestore';
 
 const require = createRequire(import.meta.url);
 const rawSecurityRulesModule = require('@firebase/eslint-plugin-security-rules') as {
@@ -36,21 +37,9 @@ interface AntlrNode {
   getText(): string;
 }
 
-export class EmulatorTimestamp {
-  readonly seconds: number;
-  readonly nanoseconds: number;
-
+export class EmulatorTimestamp extends Timestamp {
   constructor(seconds: number, nanoseconds = 0) {
-    this.seconds = seconds;
-    this.nanoseconds = nanoseconds;
-  }
-
-  equals(other: unknown): boolean {
-    return (
-      other instanceof EmulatorTimestamp &&
-      this.seconds === other.seconds &&
-      this.nanoseconds === other.nanoseconds
-    );
+    super(seconds, nanoseconds);
   }
 }
 
@@ -163,8 +152,8 @@ class UnconstrainedResourceVariableError extends Error {
 }
 
 function valuesEqual(a: unknown, b: unknown): boolean {
-  if (a instanceof EmulatorTimestamp && b instanceof EmulatorTimestamp) {
-    return a.equals(b);
+  if (a instanceof Timestamp && b instanceof Timestamp) {
+    return a.isEqual(b);
   }
   return a === b;
 }
@@ -373,9 +362,23 @@ function collectMatchingPermissions(
 
 const parsedRulesAstCache = new Map<string, ParsedMatchBlock[]>();
 
+export const MAX_FIRESTORE_RULE_EXPRESSIONS = 1000;
+
+class ExpressionLimitExceededError extends Error {
+  readonly count: number;
+
+  constructor(count: number) {
+    super(
+      `Unable to evaluate the expression as the maximum of ${MAX_FIRESTORE_RULE_EXPRESSIONS} expressions to evaluate has been reached.`
+    );
+    this.count = count;
+  }
+}
+
 export class FirestoreRulesEmulator {
   private readonly rootMatches: ParsedMatchBlock[];
   private readonly store = new Map<string, Record<string, unknown>>();
+  private activeExprCount = 0;
 
   constructor(rulesSourceText: string) {
     let cached = parsedRulesAstCache.get(rulesSourceText);
@@ -417,7 +420,11 @@ export class FirestoreRulesEmulator {
     return trimmed;
   }
 
-  evaluate(input: EvaluateRequestInput): { allowed: boolean; reason?: string } {
+  evaluate(input: EvaluateRequestInput): {
+    allowed: boolean;
+    expressionCount: number;
+    reason?: string;
+  } {
     const relPath = this.normalizeRelativeDocPath(input.path);
     const relSegments = relPath.split('/').filter(Boolean);
     if (input.operation === 'list' && relSegments.length % 2 === 1) {
@@ -436,7 +443,7 @@ export class FirestoreRulesEmulator {
     );
 
     if (candidates.length === 0) {
-      return { allowed: false, reason: 'No matching rule found' };
+      return { allowed: false, expressionCount: 0, reason: 'No matching rule found' };
     }
 
     const now = input.time ?? new EmulatorTimestamp(1_735_000_000, 0);
@@ -459,29 +466,39 @@ export class FirestoreRulesEmulator {
       });
 
       let lastReason = 'List permission denied';
+      let maxExprCount = 0;
       for (const cand of candidates) {
+        this.activeExprCount = 0;
         try {
           const ok = this.evalCandidate(cand, input, now, { data: queryResourceProxy });
+          maxExprCount = Math.max(maxExprCount, this.activeExprCount);
           if (ok) {
-            return { allowed: true };
+            return { allowed: true, expressionCount: this.activeExprCount };
           }
         } catch (err) {
-          if (err instanceof UnconstrainedResourceVariableError) {
-            lastReason = err.message;
-          } else if (err instanceof Error) {
+          maxExprCount = Math.max(maxExprCount, this.activeExprCount);
+          if (
+            err instanceof UnconstrainedResourceVariableError ||
+            err instanceof ExpressionLimitExceededError ||
+            err instanceof Error
+          ) {
             lastReason = err.message;
           }
         }
       }
-      return { allowed: false, reason: lastReason };
+      return { allowed: false, expressionCount: maxExprCount, reason: lastReason };
     }
 
     const existingDoc = this.store.get(relPath);
     const existingResource = existingDoc ? { data: existingDoc } : null;
+    let lastReason = 'Permission denied by security rules';
+    let maxExprCount = 0;
 
     for (const cand of candidates) {
+      this.activeExprCount = 0;
       try {
         const ok = this.evalCandidate(cand, input, now, existingResource);
+        maxExprCount = Math.max(maxExprCount, this.activeExprCount);
         if (ok) {
           if (input.operation === 'create' || input.operation === 'update') {
             if (input.requestData) {
@@ -490,13 +507,17 @@ export class FirestoreRulesEmulator {
           } else if (input.operation === 'delete') {
             this.store.delete(relPath);
           }
-          return { allowed: true };
+          return { allowed: true, expressionCount: this.activeExprCount };
         }
-      } catch {
+      } catch (err) {
+        maxExprCount = Math.max(maxExprCount, this.activeExprCount);
+        if (err instanceof ExpressionLimitExceededError) {
+          lastReason = err.message;
+        }
       }
     }
 
-    return { allowed: false, reason: 'Permission denied by security rules' };
+    return { allowed: false, expressionCount: maxExprCount, reason: lastReason };
   }
 
   private evalCandidate(
@@ -564,6 +585,19 @@ export class FirestoreRulesEmulator {
   ): unknown {
     const type = getNodeType(node);
     const children = node.children ?? [];
+
+    if (
+      type !== 'PrimaryExpressionContext' &&
+      type !== 'PrimarySimpleExpressionContext' &&
+      type !== 'LiteralExpressionContext' &&
+      type !== 'LiteralPrimaryExpressionContext' &&
+      type !== 'ParensSimpleExpressionContext'
+    ) {
+      this.activeExprCount += 1;
+      if (this.activeExprCount > MAX_FIRESTORE_RULE_EXPRESSIONS) {
+        throw new ExpressionLimitExceededError(this.activeExprCount);
+      }
+    }
 
     switch (type) {
       case 'ParensSimpleExpressionContext': {
@@ -711,7 +745,7 @@ export class FirestoreRulesEmulator {
       case 'number':
         return typeof value === 'number' && Number.isFinite(value);
       case 'timestamp':
-        return value instanceof EmulatorTimestamp;
+        return value instanceof Timestamp;
       case 'list':
         return Array.isArray(value);
       case 'map':
@@ -719,7 +753,7 @@ export class FirestoreRulesEmulator {
           typeof value === 'object' &&
           value !== null &&
           !Array.isArray(value) &&
-          !(value instanceof EmulatorTimestamp)
+          !(value instanceof Timestamp)
         );
       default:
         return false;
