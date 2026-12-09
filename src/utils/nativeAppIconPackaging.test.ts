@@ -383,5 +383,21 @@ test('CI workflows and package.json enforce pinned versions, Node 24 actions run
   assert.match(buildReleaseYml, /RELEASE_APK="release\/\$\{APP_SLUG\}-\$\{VERSION\}-Android\.apk"/);
   assert.match(buildReleaseYml, /apksigner" verify --verbose --print-certs/);
   assert.match(buildReleaseYml, /CN=Android Debug/);
-  assert.match(buildReleaseYml, /Signer #1 certificate SHA-256 digest:/);
+  assert.equal(
+    buildReleaseYml.includes('Signer #1 certificate SHA-256 digest:'),
+    false,
+    'build-release.yml must not depend on Signer #1 prefix which fails on V3.0 Signer apksigner output'
+  );
+  const sha256ParserMatches = buildReleaseYml.match(/tolower\(\$0\) ~ \/certificate sha-256 digest:\//g) ?? [];
+  assert.equal(
+    sha256ParserMatches.length,
+    2,
+    'Expected both android and release jobs to use the scheme-agnostic awk SHA-256 digest parser'
+  );
+  const hexValidationMatches = buildReleaseYml.match(/if \[\[ ! "\$ACTUAL_SHA256" =~ \^\[0-9a-f\]\{64\}\$ \]\]; then/g) ?? [];
+  assert.equal(
+    hexValidationMatches.length,
+    2,
+    'Expected both android and release jobs to validate the extracted 64-char hex SHA-256 digest'
+  );
 });

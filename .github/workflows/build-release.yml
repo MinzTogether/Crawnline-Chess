@@ -198,7 +198,20 @@ jobs:
             fi
             if [ -n "${EXPECTED_CERT_SHA256:-}" ]; then
               NORMALIZED_EXPECTED=$(echo "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-              ACTUAL_SHA256=$(echo "$CERT_INFO" | grep -i "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+              ACTUAL_SHA256=$(
+                printf '%s\n' "$CERT_INFO" |
+                awk -F': ' '
+                  tolower($0) ~ /certificate sha-256 digest:/ {
+                    gsub(/:/, "", $NF)
+                    print tolower($NF)
+                    exit
+                  }
+                '
+              )
+              if [[ ! "$ACTUAL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "::error::Could not extract a valid SHA-256 fingerprint."
+                exit 1
+              fi
               if [ "$ACTUAL_SHA256" != "$NORMALIZED_EXPECTED" ]; then
                 echo "::error::Certificate SHA-256 fingerprint mismatch (expected $NORMALIZED_EXPECTED, got $ACTUAL_SHA256)."
                 exit 1
@@ -402,9 +415,18 @@ jobs:
               exit 1
             fi
 
-            ACTUAL_SHA256=$(echo "$CERT_INFO" | grep -i "Signer #1 certificate SHA-256 digest:" | awk '{print $NF}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-            if [ -z "$ACTUAL_SHA256" ]; then
-              echo "::error::Could not extract certificate SHA-256 fingerprint from '$RELEASE_APK'."
+            ACTUAL_SHA256=$(
+              printf '%s\n' "$CERT_INFO" |
+              awk -F': ' '
+                tolower($0) ~ /certificate sha-256 digest:/ {
+                  gsub(/:/, "", $NF)
+                  print tolower($NF)
+                  exit
+                }
+              '
+            )
+            if [[ ! "$ACTUAL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not extract a valid SHA-256 fingerprint from '$RELEASE_APK'."
               exit 1
             fi
 
