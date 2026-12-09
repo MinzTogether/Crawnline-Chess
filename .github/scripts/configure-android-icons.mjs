@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_ICON_MANIFEST, DEFAULT_APP_ICON_ID } from './app-icon-manifest.mjs';
 
 const VALID_APP_ID_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
@@ -234,30 +234,218 @@ ${putLines}
 `;
 }
 
-export function generateMainActivityJava(appId) {
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const FIREBASE_CONFIG_PATH = path.resolve(SCRIPT_DIR, '..', '..', 'firebase-applet-config.json');
+
+export function resolveOfficialFirebaseAuthDomain() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(FIREBASE_CONFIG_PATH, 'utf8'));
+    if (typeof raw.authDomain === 'string' && raw.authDomain.trim()) {
+      return raw.authDomain.trim();
+    }
+    if (typeof raw.projectId === 'string' && raw.projectId.trim()) {
+      return `${raw.projectId.trim()}.firebaseapp.com`;
+    }
+  } catch {
+    // Fall back to canonical Firebase default domain
+  }
+  return 'crownlinechess.firebaseapp.com';
+}
+
+export const DEFAULT_FIREBASE_AUTH_DOMAIN = resolveOfficialFirebaseAuthDomain();
+
+export function generateMainActivityJava(appId, authDomain = DEFAULT_FIREBASE_AUTH_DOMAIN) {
   if (!VALID_APP_ID_RE.test(appId)) {
     throw new Error(`Invalid Android applicationId: ${appId}`);
   }
+  const safeAuthDomain = String(authDomain || DEFAULT_FIREBASE_AUTH_DOMAIN).trim().toLowerCase();
 
   return `package ${appId};
 
+import android.annotation.SuppressLint;
+import android.app.Dialog;
 import android.content.Context;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Message;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
+import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
 
     private static final String JS_BRIDGE_NAME = "CrownlineAndroidIcon";
+    public static final String OFFICIAL_FIREBASE_AUTH_DOMAIN = ${JSON.stringify(safeAuthDomain)};
+
+    private static String sanitizeWebViewUserAgent(String rawUa) {
+        if (rawUa == null || rawUa.isEmpty()) {
+            return rawUa;
+        }
+        return rawUa
+            .replace("; wv)", ")")
+            .replace("; wv;", ";")
+            .replaceAll("\\\\s*Version/[0-9.]+", "")
+            .trim();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private static void configureWebViewForFirebaseAuth(WebView webView) {
+        if (webView == null) {
+            return;
+        }
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(true);
+        String cleanUa = sanitizeWebViewUserAgent(settings.getUserAgentString());
+        if (cleanUa != null && !cleanUa.isEmpty()) {
+            settings.setUserAgentString(cleanUa);
+        }
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(webView, true);
+    }
+
+    private static boolean isPassthroughAuthRequest(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String path = uri.getPath();
+        if (path != null && (path.startsWith("/__/auth/") || path.startsWith("/__/firebase/"))) {
+            return true;
+        }
+        String host = uri.getHost();
+        if (host == null) {
+            return false;
+        }
+        String lowerHost = host.toLowerCase();
+        return !lowerHost.equals(OFFICIAL_FIREBASE_AUTH_DOMAIN) && !lowerHost.equals("localhost");
+    }
+
+    private static boolean isInAppOAuthNavigation(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String host = uri.getHost();
+        String path = uri.getPath();
+        if (host == null) {
+            return false;
+        }
+        String lowerHost = host.toLowerCase();
+        if (lowerHost.equals(OFFICIAL_FIREBASE_AUTH_DOMAIN) || lowerHost.endsWith(".firebaseapp.com") || lowerHost.endsWith(".web.app")) {
+            return path != null && (path.startsWith("/__/auth/") || path.startsWith("/__/firebase/"));
+        }
+        return lowerHost.equals("accounts.google.com")
+            || lowerHost.endsWith(".google.com")
+            || lowerHost.endsWith(".googleapis.com")
+            || lowerHost.endsWith(".gstatic.com");
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().addJavascriptInterface(
+            final WebView mainWebView = getBridge().getWebView();
+            configureWebViewForFirebaseAuth(mainWebView);
+
+            mainWebView.addJavascriptInterface(
                 new AppIconJsBridge(getApplicationContext()),
                 JS_BRIDGE_NAME
             );
+
+            getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                    if (request != null && isPassthroughAuthRequest(request.getUrl())) {
+                        return null;
+                    }
+                    return super.shouldInterceptRequest(view, request);
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    if (request != null && isInAppOAuthNavigation(request.getUrl())) {
+                        return false;
+                    }
+                    return super.shouldOverrideUrlLoading(view, request);
+                }
+            });
+
+            mainWebView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                @Override
+                public boolean onCreateWindow(
+                    WebView view,
+                    boolean isDialog,
+                    boolean isUserGesture,
+                    Message resultMsg
+                ) {
+                    if (resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+                        return false;
+                    }
+                    final Dialog oauthDialog = new Dialog(
+                        MainActivity.this,
+                        android.R.style.Theme_DeviceDefault_NoActionBar
+                    );
+                    final WebView popupWebView = new WebView(MainActivity.this);
+                    configureWebViewForFirebaseAuth(popupWebView);
+
+                    popupWebView.setLayoutParams(
+                        new ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    );
+
+                    popupWebView.setWebViewClient(new WebViewClient() {
+                        @Override
+                        public boolean shouldOverrideUrlLoading(WebView popup, WebResourceRequest request) {
+                            return false;
+                        }
+                    });
+
+                    popupWebView.setWebChromeClient(new WebChromeClient() {
+                        @Override
+                        public void onCloseWindow(WebView window) {
+                            try {
+                                if (oauthDialog.isShowing()) {
+                                    oauthDialog.dismiss();
+                                }
+                            } catch (Exception ignored) {
+                            }
+                            try {
+                                window.destroy();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    });
+
+                    oauthDialog.setContentView(popupWebView);
+                    oauthDialog.setCancelable(true);
+                    oauthDialog.setOnDismissListener(d -> {
+                        try {
+                            popupWebView.destroy();
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    oauthDialog.show();
+
+                    WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                    transport.setWebView(popupWebView);
+                    resultMsg.sendToTarget();
+                    return true;
+                }
+            });
         }
     }
 
@@ -282,10 +470,31 @@ public class MainActivity extends BridgeActivity {
 `;
 }
 
-export function configureAndroidIcons({ androidDir, distDir, appId }) {
+function patchCapacitorConfigAuthDomain(configPath, authDomain) {
+  if (!fs.existsSync(configPath)) return;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    parsed.server = {
+      ...(parsed.server && typeof parsed.server === 'object' ? parsed.server : {}),
+      hostname: authDomain,
+      androidScheme: 'https',
+    };
+    fs.writeFileSync(configPath, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
+  } catch {
+    // Ignore malformed optional config files
+  }
+}
+
+export function configureAndroidIcons({
+  androidDir,
+  distDir,
+  appId,
+  authDomain = DEFAULT_FIREBASE_AUTH_DOMAIN,
+}) {
   if (!VALID_APP_ID_RE.test(appId)) {
     throw new Error(`Invalid Android applicationId: ${appId}`);
   }
+  const safeAuthDomain = String(authDomain || DEFAULT_FIREBASE_AUTH_DOMAIN).trim().toLowerCase();
 
   const resolvedAndroidDir = path.resolve(androidDir);
   const resolvedDistDir = path.resolve(distDir);
@@ -295,6 +504,15 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
   const mipmapXxxhdpiDir = resolveConfined(resDir, 'mipmap-xxxhdpi');
   const mipmapAnydpiDir = resolveConfined(resDir, 'mipmap-anydpi-v26');
   const valuesDir = resolveConfined(resDir, 'values');
+
+  patchCapacitorConfigAuthDomain(
+    path.join(path.dirname(resolvedAndroidDir), 'capacitor.config.json'),
+    safeAuthDomain
+  );
+  patchCapacitorConfigAuthDomain(
+    resolveConfined(appMainDir, path.join('assets', 'capacitor.config.json')),
+    safeAuthDomain
+  );
 
   for (const dirName of STOCK_MIPMAP_DIRS) {
     const dirPath = resolveConfined(resDir, dirName);
@@ -367,7 +585,7 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
   );
   fs.writeFileSync(
     resolveConfined(javaDir, 'MainActivity.java'),
-    generateMainActivityJava(appId),
+    generateMainActivityJava(appId, safeAuthDomain),
     'utf8'
   );
 
@@ -389,6 +607,7 @@ export function configureAndroidIcons({ androidDir, distDir, appId }) {
     iconCount: APP_ICON_MANIFEST.length,
     manifestPath,
     javaDir,
+    authDomain: safeAuthDomain,
   };
 }
 
@@ -399,20 +618,21 @@ function parseCliArgs(argv) {
     if (key === '--android-dir') args.androidDir = argv[++i];
     else if (key === '--dist-dir') args.distDir = argv[++i];
     else if (key === '--app-id') args.appId = argv[++i];
+    else if (key === '--auth-domain') args.authDomain = argv[++i];
   }
   return args;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { androidDir, distDir, appId } = parseCliArgs(process.argv.slice(2));
+  const { androidDir, distDir, appId, authDomain } = parseCliArgs(process.argv.slice(2));
   if (!androidDir || !distDir || !appId) {
     console.error(
-      'Usage: node configure-android-icons.mjs --android-dir <dir> --dist-dir <dir> --app-id <id>'
+      'Usage: node configure-android-icons.mjs --android-dir <dir> --dist-dir <dir> --app-id <id> [--auth-domain <domain>]'
     );
     process.exit(1);
   }
-  const result = configureAndroidIcons({ androidDir, distDir, appId });
+  const result = configureAndroidIcons({ androidDir, distDir, appId, authDomain });
   console.log(
-    `Configured ${result.iconCount} Android <activity-alias> icons at ${result.manifestPath}`
+    `Configured ${result.iconCount} Android <activity-alias> icons (authDomain=${result.authDomain}) at ${result.manifestPath}`
   );
 }

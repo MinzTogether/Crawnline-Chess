@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   reload,
@@ -9,6 +10,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile as updateFirebaseAuthProfile,
   type User,
@@ -16,7 +18,14 @@ import {
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+export const OFFICIAL_FIREBASE_AUTH_DOMAIN =
+  (typeof firebaseConfig.authDomain === 'string' && firebaseConfig.authDomain.trim()) ||
+  `${firebaseConfig.projectId}.firebaseapp.com`;
+
+const app = initializeApp({
+  ...firebaseConfig,
+  authDomain: OFFICIAL_FIREBASE_AUTH_DOMAIN,
+});
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
@@ -24,12 +33,14 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateFirebaseAuthProfile,
   type User,

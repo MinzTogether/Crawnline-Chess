@@ -39,6 +39,7 @@ import {
   auth,
   createUserWithEmailAndPassword,
   db,
+  getRedirectResult,
   googleProvider,
   onAuthStateChanged,
   OperationType,
@@ -48,6 +49,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateFirebaseAuthProfile,
   type CloudOperationResult,
@@ -470,6 +472,18 @@ export function usePreferencesController() {
         setCloudSyncStatus('unverified');
       }
     });
+
+    void getRedirectResult(auth).catch((err: unknown) => {
+      const code = (err as { code?: string })?.code ?? '';
+      if (
+        code &&
+        code !== 'auth/popup-closed-by-user' &&
+        code !== 'auth/cancelled-popup-request'
+      ) {
+        setAuthError(code || (err instanceof Error ? err.message : 'auth/unknown'));
+      }
+    });
+
     return () => unsubscribe();
   }, [evaluateGuestMigrationPrompt, switchActiveStoragePartition]);
 
@@ -1155,8 +1169,34 @@ export function usePreferencesController() {
       return true;
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
+      const isInIframe =
+        typeof window !== 'undefined' &&
+        (() => {
+          try {
+            return window.self !== window.top;
+          } catch {
+            return true;
+          }
+        })();
+      if (
+        !isInIframe &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return true;
+        } catch (redirectErr) {
+          const redirectCode = (redirectErr as { code?: string })?.code ?? '';
+          setAuthError(
+            redirectCode ||
+              (redirectErr instanceof Error ? redirectErr.message : 'auth/unknown')
+          );
+          return false;
+        }
+      }
       if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+        setAuthError(code || (err instanceof Error ? err.message : 'auth/unknown'));
       }
       return false;
     } finally {

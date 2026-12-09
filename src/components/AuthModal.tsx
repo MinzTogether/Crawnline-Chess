@@ -21,7 +21,7 @@ export type AuthModalMode = 'signin' | 'signup' | 'reset';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function mapFirebaseAuthErrorKey(codeOrMessage: string): TranslationKey {
+export function mapFirebaseAuthErrorKey(codeOrMessage: string): TranslationKey {
   const lower = codeOrMessage.toLowerCase();
   if (
     lower.includes('auth/invalid-credential') ||
@@ -44,6 +44,18 @@ function mapFirebaseAuthErrorKey(codeOrMessage: string): TranslationKey {
   }
   if (lower.includes('auth/operation-not-allowed')) {
     return 'authErrorOperationNotAllowed';
+  }
+  if (lower.includes('auth/unauthorized-domain')) {
+    return 'authErrorUnauthorizedDomain';
+  }
+  if (
+    lower.includes('auth/popup-blocked') ||
+    lower.includes('auth/operation-not-supported-in-this-environment')
+  ) {
+    return 'authErrorPopupBlocked';
+  }
+  if (lower.includes('auth/network-request-failed')) {
+    return 'authErrorNetworkFailed';
   }
   return 'authErrorGeneric';
 }

@@ -130,11 +130,16 @@ jobs:
           cd android-shell
           npm init -y > /dev/null
           npm install "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
+          AUTH_DOMAIN=$(node -e "const cfg = require('$GITHUB_WORKSPACE/firebase-applet-config.json'); process.stdout.write((cfg.authDomain && cfg.authDomain.trim()) || (cfg.projectId + '.firebaseapp.com'));")
           cat > capacitor.config.json <<EOF
           {
             "appId": "${APP_ID}",
             "appName": "${APP_NAME}",
-            "webDir": "dist"
+            "webDir": "dist",
+            "server": {
+              "hostname": "${AUTH_DOMAIN}",
+              "androidScheme": "https"
+            }
           }
           EOF
           npx cap add android
@@ -143,7 +148,8 @@ jobs:
           node "$GITHUB_WORKSPACE/.github/scripts/configure-android-icons.mjs" \
             --android-dir "$GITHUB_WORKSPACE/android-shell/android" \
             --dist-dir "$GITHUB_WORKSPACE/android-shell/dist" \
-            --app-id "${APP_ID}"
+            --app-id "${APP_ID}" \
+            --auth-domain "${AUTH_DOMAIN}"
 
       - name: Build exactly one APK
         env:

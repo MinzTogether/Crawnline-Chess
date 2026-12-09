@@ -15,7 +15,7 @@ import type {
 } from '../hooks/usePreferencesController';
 import type { PersistedOpeningUnlock } from '../game/openingBook';
 import type { BoardThemeId } from '../types/chess';
-import type { AuthModalMode } from './AuthModal';
+import { mapFirebaseAuthErrorKey, type AuthModalMode } from './AuthModal';
 import { OpeningBookSection } from './OpeningBookSection';
 import { useI18n } from '../i18n/LanguageContext';
 
@@ -265,7 +265,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
 
           {authError && (
             <p data-testid="google-auth-error" className="text-xs text-[#E04F4F] font-semibold anim-soft-pop">
-              {authError}
+              {authError.toLowerCase().includes('auth/')
+                ? t(mapFirebaseAuthErrorKey(authError))
+                : authError}
             </p>
           )}
 

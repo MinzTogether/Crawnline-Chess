@@ -168,6 +168,12 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
     assert.match(managerJava, /PackageManager\.DONT_KILL_APP/);
     assert.match(mainJava, /CrownlineAndroidIcon/);
     assert.match(mainJava, /@JavascriptInterface/);
+    assert.match(mainJava, /OFFICIAL_FIREBASE_AUTH_DOMAIN = "crownlinechess\.firebaseapp\.com"/);
+    assert.match(mainJava, /sanitizeWebViewUserAgent/);
+    assert.match(mainJava, /path\.startsWith\("\/__\/auth\/"\)/);
+    assert.match(mainJava, /onCreateWindow/);
+    assert.match(mainJava, /WebViewTransport/);
+    assert.match(mainJava, /onCloseWindow/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -273,6 +279,7 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
 
     const buildMeta = JSON.parse(fs.readFileSync(path.join(shellDir, 'build-metadata.json'), 'utf8'));
     assert.equal(buildMeta.version, '1.2.3');
+    assert.equal(buildMeta.authDomain, 'crownlinechess.firebaseapp.com');
     assert.equal(buildMeta.electronVersion, '35.0.0');
     assert.equal(buildMeta.electronBuilderVersion, '26.0.12');
     assert.equal(buildMeta.iconCount, 18);
@@ -283,6 +290,12 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
     assert.match(mainCjs, /sandbox:\s*true/);
     assert.match(mainCjs, /win\.setIcon\(/);
     assert.match(mainCjs, /isTrustedIpcEvent/);
+    assert.match(mainCjs, /OFFICIAL_AUTH_DOMAIN = "crownlinechess\.firebaseapp\.com"/);
+    assert.match(mainCjs, /allowedOrigin = 'https:\/\/' \+ OFFICIAL_AUTH_DOMAIN/);
+    assert.match(mainCjs, /protocol\.handle\('https'/);
+    assert.match(mainCjs, /pathname\.startsWith\('\/__\/auth\/'\)/);
+    assert.match(mainCjs, /isOAuthPopupUrl/);
+    assert.match(mainCjs, /action:\s*'allow'/);
 
     const preloadCjs = fs.readFileSync(path.join(shellDir, 'preload.cjs'), 'utf8');
     assert.match(preloadCjs, /contextBridge\.exposeInMainWorld/);

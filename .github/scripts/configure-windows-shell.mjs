@@ -7,11 +7,29 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_ICON_MANIFEST, DEFAULT_APP_ICON_ID } from './app-icon-manifest.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const FIREBASE_CONFIG_PATH = path.resolve(SCRIPT_DIR, '..', '..', 'firebase-applet-config.json');
 const CANONICAL_ELECTRON_LOCKFILE_PATH = path.join(
   SCRIPT_DIR,
   'electron-shell-package-lock.json'
 );
 let cachedCanonicalLockfile = null;
+
+export function resolveOfficialFirebaseAuthDomain() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(FIREBASE_CONFIG_PATH, 'utf8'));
+    if (typeof raw.authDomain === 'string' && raw.authDomain.trim()) {
+      return raw.authDomain.trim();
+    }
+    if (typeof raw.projectId === 'string' && raw.projectId.trim()) {
+      return `${raw.projectId.trim()}.firebaseapp.com`;
+    }
+  } catch {
+    // Fall back to canonical Firebase default domain
+  }
+  return 'crownlinechess.firebaseapp.com';
+}
+
+export const DEFAULT_FIREBASE_AUTH_DOMAIN = resolveOfficialFirebaseAuthDomain();
 
 function loadCanonicalElectronLockfile() {
   if (!cachedCanonicalLockfile) {
@@ -244,12 +262,17 @@ contextBridge.exposeInMainWorld(
 `;
 }
 
-export function generateMainCjs({ appId, appName }) {
+export function generateMainCjs({
+  appId,
+  appName,
+  authDomain = DEFAULT_FIREBASE_AUTH_DOMAIN,
+}) {
   const safeAppId = String(appId || 'com.minztogether.crownlinechess');
   const safeAppName = String(appName || 'Crownline Chess');
+  const safeAuthDomain = String(authDomain || DEFAULT_FIREBASE_AUTH_DOMAIN).trim().toLowerCase();
 
   return `'use strict';
-const { app, BrowserWindow, ipcMain, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, net, session, shell } = require('electron');
 const path = require('path');
 const { startServer } = require('./server.cjs');
 const {
@@ -263,9 +286,43 @@ const {
 const PORT = 38417;
 const DIST_DIR = path.join(__dirname, 'dist');
 const ICON_CACHE = new Map();
+const OFFICIAL_AUTH_DOMAIN = ${JSON.stringify(safeAuthDomain)};
 
 app.setAppUserModelId(${JSON.stringify(safeAppId)});
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+if (typeof app.userAgentFallback === 'string') {
+  app.userAgentFallback = app.userAgentFallback.replace(/\\s*Electron\\/[^\\s]+/gi, '').trim();
+}
+
+function isOAuthPopupUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (trimmed === '' || trimmed === 'about:blank') return true;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch (e) {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname || '/';
+  if (
+    host === OFFICIAL_AUTH_DOMAIN ||
+    host.endsWith('.firebaseapp.com') ||
+    host.endsWith('.web.app')
+  ) {
+    return pathname.startsWith('/__/auth/') || pathname.startsWith('/__/firebase/');
+  }
+  return (
+    host === 'accounts.google.com' ||
+    host.endsWith('.google.com') ||
+    host.endsWith('.googleapis.com') ||
+    host.endsWith('.gstatic.com')
+  );
+}
 
 function loadWindowIcon(iconId) {
   const safeId = isValidAppIconId(iconId) ? iconId : DEFAULT_APP_ICON_ID;
@@ -346,7 +403,28 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async function () {
     const port = await startServer(DIST_DIR, PORT);
-    allowedOrigin = 'http://127.0.0.1:' + port;
+    const localLoopbackOrigin = 'http://127.0.0.1:' + port;
+    allowedOrigin = 'https://' + OFFICIAL_AUTH_DOMAIN;
+
+    if (session && session.defaultSession && session.defaultSession.protocol) {
+      session.defaultSession.protocol.handle('https', function (request) {
+        let parsedUrl;
+        try {
+          parsedUrl = new URL(request.url);
+        } catch (e) {
+          return net.fetch(request, { bypassCustomProtocolHandlers: true });
+        }
+        const host = parsedUrl.hostname.toLowerCase();
+        const pathname = parsedUrl.pathname || '/';
+        const isFirebaseReservedPath =
+          pathname.startsWith('/__/auth/') || pathname.startsWith('/__/firebase/');
+        if (host === OFFICIAL_AUTH_DOMAIN && !isFirebaseReservedPath) {
+          const localUrl = localLoopbackOrigin + pathname + (parsedUrl.search || '');
+          return net.fetch(localUrl, { bypassCustomProtocolHandlers: true });
+        }
+        return net.fetch(request, { bypassCustomProtocolHandlers: true });
+      });
+    }
 
     const initialIconId = readPersistedAppIcon(app.getPath('userData'));
     const initialIconImage = loadWindowIcon(initialIconId);
@@ -373,6 +451,24 @@ if (!app.requestSingleInstanceLock()) {
     }
     win.setMenuBarVisibility(false);
     win.webContents.setWindowOpenHandler(function (details) {
+      if (isOAuthPopupUrl(details.url)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 520,
+            height: 680,
+            autoHideMenuBar: true,
+            parent: win || undefined,
+            modal: false,
+            icon: initialIconImage || undefined,
+            webPreferences: {
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+            },
+          },
+        };
+      }
       if (/^https?:/i.test(details.url) && !details.url.startsWith(allowedOrigin)) {
         shell.openExternal(details.url);
       }
@@ -506,11 +602,13 @@ export function configureWindowsShell({
   appId = process.env.APP_ID || 'com.minztogether.crownlinechess',
   version = process.env.VERSION || '0.0.0',
   owner = process.env.OWNER || 'Crownline Chess',
+  authDomain = process.env.AUTH_DOMAIN || DEFAULT_FIREBASE_AUTH_DOMAIN,
   electronVersion = process.env.ELECTRON_VERSION || DEFAULT_ELECTRON_VERSION,
   electronBuilderVersion = process.env.ELECTRON_BUILDER_VERSION || DEFAULT_ELECTRON_BUILDER_VERSION,
 }) {
   const resolvedShellDir = path.resolve(shellDir);
   const resolvedDistDir = path.resolve(distDir);
+  const safeAuthDomain = String(authDomain || DEFAULT_FIREBASE_AUTH_DOMAIN).trim().toLowerCase();
 
   if (!fs.existsSync(resolvedDistDir)) {
     throw new Error(`dist directory not found: ${resolvedDistDir}`);
@@ -538,7 +636,7 @@ export function configureWindowsShell({
   fs.writeFileSync(resolveConfined(resolvedShellDir, 'preload.cjs'), generatePreloadCjs(), 'utf8');
   fs.writeFileSync(
     resolveConfined(resolvedShellDir, 'main.cjs'),
-    generateMainCjs({ appId, appName }),
+    generateMainCjs({ appId, appName, authDomain: safeAuthDomain }),
     'utf8'
   );
   fs.writeFileSync(
@@ -581,6 +679,7 @@ export function configureWindowsShell({
         appId,
         version,
         owner,
+        authDomain: safeAuthDomain,
         electronVersion,
         electronBuilderVersion,
         iconCount: APP_ICON_MANIFEST.length,
@@ -594,6 +693,7 @@ export function configureWindowsShell({
   return {
     shellDir: resolvedShellDir,
     iconCount: APP_ICON_MANIFEST.length,
+    authDomain: safeAuthDomain,
   };
 }
 
@@ -608,6 +708,7 @@ function parseCliArgs(argv) {
     else if (key === '--app-id') args.appId = argv[++i];
     else if (key === '--version') args.version = argv[++i];
     else if (key === '--owner') args.owner = argv[++i];
+    else if (key === '--auth-domain') args.authDomain = argv[++i];
   }
   return args;
 }
@@ -619,5 +720,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   }
   const result = configureWindowsShell(cli);
-  console.log(`Configured Windows Electron shell (${result.iconCount} icons) at ${result.shellDir}`);
+  console.log(
+    `Configured Windows Electron shell (${result.iconCount} icons, authDomain=${result.authDomain}) at ${result.shellDir}`
+  );
 }
