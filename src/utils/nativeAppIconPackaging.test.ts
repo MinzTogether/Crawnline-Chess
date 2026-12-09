@@ -200,12 +200,76 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
     assert.equal(pkg.devDependencies.electron, '35.0.0');
     assert.equal(pkg.devDependencies['electron-builder'], '26.0.12');
 
-    const pkgLock = JSON.parse(fs.readFileSync(path.join(shellDir, 'package-lock.json'), 'utf8'));
+    const pkgLock = JSON.parse(fs.readFileSync(path.join(shellDir, 'package-lock.json'), 'utf8')) as {
+      name: string;
+      version: string;
+      lockfileVersion: number;
+      packages: Record<
+        string,
+        {
+          name?: string;
+          version?: string;
+          resolved?: string;
+          integrity?: string;
+          dev?: boolean;
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+        }
+      >;
+    };
     assert.equal(pkgLock.lockfileVersion, 3);
-    assert.equal(pkgLock.packages[''].devDependencies.electron, '35.0.0');
-    assert.equal(pkgLock.packages[''].devDependencies['electron-builder'], '26.0.12');
-    assert.equal(pkgLock.packages['node_modules/electron'].version, '35.0.0');
-    assert.equal(pkgLock.packages['node_modules/electron-builder'].version, '26.0.12');
+    assert.equal(pkgLock.name, 'crownline-chess');
+    assert.equal(pkgLock.version, '1.2.3');
+    assert.equal(pkgLock.packages[''].name, 'crownline-chess');
+    assert.equal(pkgLock.packages[''].version, '1.2.3');
+    assert.equal(pkgLock.packages[''].devDependencies?.electron, '35.0.0');
+    assert.equal(pkgLock.packages[''].devDependencies?.['electron-builder'], '26.0.12');
+    assert.equal(pkgLock.packages['node_modules/electron']?.version, '35.0.0');
+    assert.equal(pkgLock.packages['node_modules/electron-builder']?.version, '26.0.12');
+
+    // Verify full transitive dependency graph + resolved & sha512 integrity for every package
+    const nonRootPackageEntries = Object.entries(pkgLock.packages).filter(([key]) => key !== '');
+    assert.ok(
+      nonRootPackageEntries.length >= 350,
+      `Expected complete transitive dependency graph (>=350 packages), got ${nonRootPackageEntries.length}`
+    );
+    for (const requiredTransitive of [
+      'node_modules/electron',
+      'node_modules/electron-builder',
+      'node_modules/app-builder-lib',
+      'node_modules/builder-util',
+      'node_modules/7zip-bin',
+      'node_modules/@electron/get',
+    ]) {
+      const entry = pkgLock.packages[requiredTransitive];
+      assert.ok(entry, `Missing required transitive package ${requiredTransitive} in package-lock.json`);
+      assert.ok(
+        typeof entry.resolved === 'string' && entry.resolved.startsWith('https://registry.npmjs.org/'),
+        `Missing resolved URL on ${requiredTransitive}`
+      );
+      assert.ok(
+        typeof entry.integrity === 'string' && entry.integrity.startsWith('sha512-'),
+        `Missing SHA-512 integrity hash on ${requiredTransitive}`
+      );
+    }
+    for (const [pkgPath, entry] of nonRootPackageEntries) {
+      assert.ok(
+        typeof entry.version === 'string' && entry.version.length > 0,
+        `Missing version on ${pkgPath}`
+      );
+      const isRegistryUrl = typeof entry.resolved === 'string' && entry.resolved.startsWith('https://');
+      const isGitUrl = typeof entry.resolved === 'string' && entry.resolved.startsWith('git+');
+      assert.ok(
+        isRegistryUrl || isGitUrl,
+        `Missing valid resolved URL on ${pkgPath}`
+      );
+      if (isRegistryUrl) {
+        assert.ok(
+          typeof entry.integrity === 'string' && entry.integrity.startsWith('sha512-'),
+          `Missing sha512 integrity on ${pkgPath}`
+        );
+      }
+    }
 
     const buildMeta = JSON.parse(fs.readFileSync(path.join(shellDir, 'build-metadata.json'), 'utf8'));
     assert.equal(buildMeta.version, '1.2.3');
@@ -303,6 +367,11 @@ test('CI workflows and package.json enforce pinned versions, Node 24 actions run
   assert.match(ciYml, /bun run build/);
   assert.match(buildReleaseYml, /build-metadata\.json/);
   assert.match(buildReleaseYml, /package-lock\.json/);
+  assert.equal(
+    buildReleaseYml.includes('npm install --package-lock-only'),
+    false,
+    'build-release.yml must run npm ci directly from the complete package-lock.json'
+  );
 
   // P1: Release tag builds must require signing secrets, never fall back to Debug APK,
   // reject *-debug.apk in release job, and verify signature + certificate SHA-256 fingerprint.

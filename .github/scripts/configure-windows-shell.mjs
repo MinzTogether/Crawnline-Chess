@@ -1,8 +1,25 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_ICON_MANIFEST, DEFAULT_APP_ICON_ID } from './app-icon-manifest.mjs';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const CANONICAL_ELECTRON_LOCKFILE_PATH = path.join(
+  SCRIPT_DIR,
+  'electron-shell-package-lock.json'
+);
+let cachedCanonicalLockfile = null;
+
+function loadCanonicalElectronLockfile() {
+  if (!cachedCanonicalLockfile) {
+    const raw = fs.readFileSync(CANONICAL_ELECTRON_LOCKFILE_PATH, 'utf8');
+    cachedCanonicalLockfile = JSON.parse(raw);
+  }
+  return JSON.parse(JSON.stringify(cachedCanonicalLockfile));
+}
 
 function resolveConfined(baseDir, relativePath) {
   const base = path.resolve(baseDir);
@@ -428,30 +445,57 @@ export function buildElectronPackageLockJson({
   electronBuilderVersion = DEFAULT_ELECTRON_BUILDER_VERSION,
 }) {
   const pkgName = String(appSlug || 'crownline-chess').toLowerCase();
-  return {
-    name: pkgName,
-    version: version || '0.0.0',
-    lockfileVersion: 3,
-    requires: true,
-    packages: {
-      '': {
-        name: pkgName,
-        version: version || '0.0.0',
-        devDependencies: {
-          electron: electronVersion,
-          'electron-builder': electronBuilderVersion,
+  const safeVersion = version || '0.0.0';
+  const canonical = loadCanonicalElectronLockfile();
+  const canonicalElectronVersion = canonical.packages?.['node_modules/electron']?.version;
+  const canonicalBuilderVersion = canonical.packages?.['node_modules/electron-builder']?.version;
+
+  if (
+    electronVersion === canonicalElectronVersion &&
+    electronBuilderVersion === canonicalBuilderVersion
+  ) {
+    canonical.name = pkgName;
+    canonical.version = safeVersion;
+    canonical.packages[''] = {
+      name: pkgName,
+      version: safeVersion,
+      devDependencies: {
+        electron: electronVersion,
+        'electron-builder': electronBuilderVersion,
+      },
+    };
+    return canonical;
+  }
+
+  // When non-default Electron versions are requested, resolve a real lockfile via npm in a clean temp directory
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crownline-electron-lock-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmpDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: pkgName,
+          version: safeVersion,
+          devDependencies: {
+            electron: electronVersion,
+            'electron-builder': electronBuilderVersion,
+          },
         },
-      },
-      'node_modules/electron': {
-        version: electronVersion,
-        dev: true,
-      },
-      'node_modules/electron-builder': {
-        version: electronBuilderVersion,
-        dev: true,
-      },
-    },
-  };
+        null,
+        2
+      ) + '\n',
+      'utf8'
+    );
+    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    execFileSync(
+      npmCmd,
+      ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'],
+      { cwd: tmpDir, stdio: 'pipe' }
+    );
+    return JSON.parse(fs.readFileSync(path.join(tmpDir, 'package-lock.json'), 'utf8'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 export function configureWindowsShell({
