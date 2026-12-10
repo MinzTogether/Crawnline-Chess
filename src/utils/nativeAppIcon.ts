@@ -1,8 +1,13 @@
 import { resolveAppIconId, type AppIconId } from './appIconCatalog';
+import type { PersistedAuthAccount } from './authSessionStorage';
 
 export interface AndroidAppIconBridge {
   setAppIcon: (iconId: AppIconId) => boolean | void;
   getActiveAppIcon?: () => string;
+  getPersistedAuthAccount?: () => string | null;
+  setPersistedAuthAccount?: (accountJson: string) => boolean;
+  clearPersistedAuthAccount?: () => boolean;
+  requestNativeGoogleSignIn?: () => boolean;
 }
 
 export interface ElectronAppIconResult {
@@ -14,17 +19,21 @@ export interface ElectronAppIconResult {
 export interface ElectronAppIconBridge {
   setAppIcon: (iconId: AppIconId) => Promise<ElectronAppIconResult | boolean | void> | ElectronAppIconResult | boolean | void;
   getAppIcon?: () => Promise<string> | string;
+  getAuthSession?: () => Promise<PersistedAuthAccount | null> | PersistedAuthAccount | null;
+  setAuthSession?: (account: PersistedAuthAccount | null) => Promise<{ ok: boolean }> | { ok: boolean };
 }
 
 export interface NativeAppIconWindowLike {
   CrownlineAndroidIcon?: AndroidAppIconBridge;
   crownlineElectron?: ElectronAppIconBridge;
+  __crownlineOnNativeGoogleAuth?: (payload: string | Record<string, unknown>) => void;
 }
 
 declare global {
   interface Window {
     CrownlineAndroidIcon?: AndroidAppIconBridge;
     crownlineElectron?: ElectronAppIconBridge;
+    __crownlineOnNativeGoogleAuth?: (payload: string | Record<string, unknown>) => void;
   }
 }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { Color } from 'chess.js';
 import {
   ArrowLeft,
@@ -168,6 +168,12 @@ export const MainHub: React.FC<MainHubProps> = ({
     setAuthModalMode(mode);
     setAuthModalOpen(true);
   };
+
+  useEffect(() => {
+    if (authUser && authModalOpen) {
+      setAuthModalOpen(false);
+    }
+  }, [authUser, authModalOpen]);
   const [customBoard, setCustomBoard] = useState<BoardMap>(() => fenToBoardMap(STANDARD_START_FEN));
   const [customTurn, setCustomTurn] = useState<Color>('w');
   const [variantOpponent, setVariantOpponent] = useState<'stockfish' | 'local'>('stockfish');

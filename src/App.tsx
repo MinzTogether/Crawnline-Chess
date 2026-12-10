@@ -87,6 +87,7 @@ import {
   type SavedActiveMatch,
 } from './game/activeMatchStorage';
 import { FirestoreErrorBoundary } from './firebase/FirestoreErrorBoundary';
+import { GoogleAccountPickerModal } from './components/GoogleAccountPickerModal';
 
 const INITIAL_FEN = new Chess().fen();
 
@@ -125,6 +126,14 @@ export default function App() {
     cloudSyncStatus,
     cloudSyncError,
     clearCloudSyncError,
+    savedGoogleAccounts,
+    isGooglePickerOpen,
+    hasNativeGooglePicker,
+    closeGooglePicker,
+    selectSavedGoogleAccount,
+    removeSavedGoogleAccount,
+    pickNativeDeviceGoogleAccount,
+    signInWithAnotherGoogleAccount,
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
@@ -1618,6 +1627,21 @@ export default function App() {
               onDismiss={() => setResumePromptDismissedForId(savedActiveMatch.matchId)}
             />
           )}
+          <GoogleAccountPickerModal
+            isOpen={isGooglePickerOpen}
+            accounts={savedGoogleAccounts}
+            hasNativeDevicePicker={hasNativeGooglePicker}
+            authBusy={authBusy}
+            onClose={closeGooglePicker}
+            onSelectAccount={selectSavedGoogleAccount}
+            onRemoveAccount={removeSavedGoogleAccount}
+            onPickFromNativeDevice={() => {
+              void pickNativeDeviceGoogleAccount();
+            }}
+            onUseAnotherAccount={() => {
+              void signInWithAnotherGoogleAccount();
+            }}
+          />
         </LanguageProvider>
       </FirestoreErrorBoundary>
     );

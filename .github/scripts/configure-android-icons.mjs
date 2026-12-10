@@ -262,9 +262,13 @@ export function generateMainActivityJava(appId, authDomain = DEFAULT_FIREBASE_AU
 
   return `package ${appId};
 
+import android.accounts.AccountManager;
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
@@ -280,10 +284,14 @@ import android.webkit.WebViewClient;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
 
     private static final String JS_BRIDGE_NAME = "CrownlineAndroidIcon";
+    private static final String AUTH_PREFS_NAME = "crownline_native_auth_prefs";
+    private static final String AUTH_PREFS_KEY = "persisted_auth_account_json";
+    private static final int RC_CHOOSE_GOOGLE_ACCOUNT = 9401;
     public static final String OFFICIAL_FIREBASE_AUTH_DOMAIN = ${JSON.stringify(safeAuthDomain)};
 
     private static String sanitizeWebViewUserAgent(String rawUa) {
@@ -352,6 +360,91 @@ public class MainActivity extends BridgeActivity {
             || lowerHost.endsWith(".gstatic.com");
     }
 
+    private void dispatchNativeGoogleAuthPayload(final String payloadJson) {
+        runOnUiThread(() -> {
+            if (getBridge() == null || getBridge().getWebView() == null) {
+                return;
+            }
+            String quoted = JSONObject.quote(payloadJson != null ? payloadJson : "{}");
+            String script =
+                "if (typeof window.__crownlineOnNativeGoogleAuth === 'function') {" +
+                "  window.__crownlineOnNativeGoogleAuth(" + quoted + ");" +
+                "}";
+            getBridge().getWebView().evaluateJavascript(script, null);
+        });
+    }
+
+    private boolean launchNativeGoogleAccountPicker() {
+        try {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = AccountManager.newChooseAccountIntent(
+                        null,
+                        null,
+                        new String[]{"com.google"},
+                        null,
+                        null,
+                        null,
+                        null
+                    );
+                    startActivityForResult(intent, RC_CHOOSE_GOOGLE_ACCOUNT);
+                } catch (Exception e) {
+                    try {
+                        JSONObject err = new JSONObject();
+                        err.put("ok", false);
+                        err.put("error", e.getMessage() != null ? e.getMessage() : "picker_launch_failed");
+                        dispatchNativeGoogleAuthPayload(err.toString());
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == RC_CHOOSE_GOOGLE_ACCOUNT) {
+            try {
+                if (resultCode == Activity.RESULT_OK && data != null) {
+                    String email = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+                    if (email != null && !email.trim().isEmpty()) {
+                        String cleanEmail = email.trim();
+                        String localPart = cleanEmail.split("@")[0];
+                        JSONObject res = new JSONObject();
+                        res.put("ok", true);
+                        res.put("email", cleanEmail);
+                        res.put("displayName", localPart);
+                        res.put("providerId", "device-google");
+                        res.put("emailVerified", true);
+                        res.put("lastSignedInAt", System.currentTimeMillis());
+                        dispatchNativeGoogleAuthPayload(res.toString());
+                        return;
+                    }
+                }
+                JSONObject cancelled = new JSONObject();
+                cancelled.put("ok", false);
+                cancelled.put("cancelled", true);
+                dispatchNativeGoogleAuthPayload(cancelled.toString());
+            } catch (Exception e) {
+                dispatchNativeGoogleAuthPayload("{\\"ok\\":false,\\"error\\":\\"activity_result_error\\"}");
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onPause() {
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
+        super.onPause();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -360,7 +453,7 @@ public class MainActivity extends BridgeActivity {
             configureWebViewForFirebaseAuth(mainWebView);
 
             mainWebView.addJavascriptInterface(
-                new AppIconJsBridge(getApplicationContext()),
+                new AppIconJsBridge(this),
                 JS_BRIDGE_NAME
             );
 
@@ -418,6 +511,10 @@ public class MainActivity extends BridgeActivity {
                         @Override
                         public void onCloseWindow(WebView window) {
                             try {
+                                CookieManager.getInstance().flush();
+                            } catch (Exception ignored) {
+                            }
+                            try {
                                 if (oauthDialog.isShowing()) {
                                     oauthDialog.dismiss();
                                 }
@@ -450,10 +547,12 @@ public class MainActivity extends BridgeActivity {
     }
 
     private static final class AppIconJsBridge {
+        private final MainActivity activity;
         private final Context appContext;
 
-        AppIconJsBridge(Context appContext) {
-            this.appContext = appContext;
+        AppIconJsBridge(MainActivity activity) {
+            this.activity = activity;
+            this.appContext = activity.getApplicationContext();
         }
 
         @JavascriptInterface
@@ -464,6 +563,44 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String getActiveAppIcon() {
             return AppIconManager.getActiveIconId(appContext);
+        }
+
+        @JavascriptInterface
+        public String getPersistedAuthAccount() {
+            try {
+                SharedPreferences prefs = appContext.getSharedPreferences(AUTH_PREFS_NAME, Context.MODE_PRIVATE);
+                return prefs.getString(AUTH_PREFS_KEY, "");
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setPersistedAuthAccount(String accountJson) {
+            if (accountJson == null) {
+                return false;
+            }
+            try {
+                SharedPreferences prefs = appContext.getSharedPreferences(AUTH_PREFS_NAME, Context.MODE_PRIVATE);
+                return prefs.edit().putString(AUTH_PREFS_KEY, accountJson).commit();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean clearPersistedAuthAccount() {
+            try {
+                SharedPreferences prefs = appContext.getSharedPreferences(AUTH_PREFS_NAME, Context.MODE_PRIVATE);
+                return prefs.edit().remove(AUTH_PREFS_KEY).commit();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean requestNativeGoogleSignIn() {
+            return activity.launchNativeGoogleAccountPicker();
         }
     }
 }

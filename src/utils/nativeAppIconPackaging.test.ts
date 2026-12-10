@@ -6,6 +6,16 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { APP_ICONS } from './appIconCatalog';
+import {
+  clearActiveAuthSession,
+  deriveDisplayNameFromEmail,
+  invokeNativeAndroidGooglePicker,
+  isNativeAndroidGooglePickerAvailable,
+  loadActiveAuthSession,
+  loadSavedAuthAccounts,
+  removeSavedAuthAccount,
+  saveActiveAuthSession,
+} from './authSessionStorage';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = process.cwd();
@@ -174,6 +184,13 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
     assert.match(mainJava, /onCreateWindow/);
     assert.match(mainJava, /WebViewTransport/);
     assert.match(mainJava, /onCloseWindow/);
+    assert.match(mainJava, /AccountManager\.newChooseAccountIntent/);
+    assert.match(mainJava, /RC_CHOOSE_GOOGLE_ACCOUNT = 9401/);
+    assert.match(mainJava, /requestNativeGoogleSignIn/);
+    assert.match(mainJava, /getPersistedAuthAccount/);
+    assert.match(mainJava, /setPersistedAuthAccount/);
+    assert.match(mainJava, /clearPersistedAuthAccount/);
+    assert.match(mainJava, /CookieManager\.getInstance\(\)\.flush\(\)/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -329,6 +346,28 @@ test('configureWindowsShell creates hardened Electron shell and icon-manager.cjs
 
     fs.writeFileSync(path.join(userDataDir, 'app-icon.txt'), '../../etc/passwd\n', 'utf8');
     assert.equal(iconManager.readPersistedAppIcon(userDataDir), 'white-king');
+
+    // Verify Windows Electron persistent auth session storage (userData/auth-session.json)
+    assert.match(mainCjs, /ipcMain\.handle\('auth-session:get'/);
+    assert.match(mainCjs, /ipcMain\.handle\('auth-session:set'/);
+    assert.match(preloadCjs, /getAuthSession:/);
+    assert.match(preloadCjs, /setAuthSession:/);
+    assert.equal(iconManager.readPersistedAuthSession(userDataDir), null);
+    const sampleSession = {
+      uid: 'g_test_1234567890abcdef',
+      email: 'test@gmail.com',
+      displayName: 'Test Player',
+      photoURL: null,
+      emailVerified: true,
+      providerId: 'google.com',
+      lastSignedInAt: 1730000000000,
+    };
+    const persistedRes = iconManager.persistAuthSession(userDataDir, sampleSession);
+    assert.deepEqual(persistedRes, { ok: true });
+    assert.deepEqual(iconManager.readPersistedAuthSession(userDataDir), sampleSession);
+    const clearedRes = iconManager.persistAuthSession(userDataDir, null);
+    assert.deepEqual(clearedRes, { ok: true });
+    assert.equal(iconManager.readPersistedAuthSession(userDataDir), null);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -414,3 +453,103 @@ test('CI workflows and package.json enforce pinned versions, Node 24 actions run
     'Expected both android and release jobs to validate the extracted 64-char hex SHA-256 digest'
   );
 });
+
+test('authSessionStorage persists active session, maintains saved Google accounts list, and bridges with Android AccountManager & SharedPreferences', async () => {
+  const store = new Map<string, string>();
+  const mockStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+  };
+
+  let androidPersistedJson: string | null = null;
+  let lastNativeRequested = false;
+  const mockWin = {
+    CrownlineAndroidIcon: {
+      setAppIcon: () => true,
+      getAppIcon: () => 'white-king',
+      getPersistedAuthAccount: () => androidPersistedJson,
+      setPersistedAuthAccount: (json: string) => {
+        androidPersistedJson = json;
+        return true;
+      },
+      clearPersistedAuthAccount: () => {
+        androidPersistedJson = null;
+        return true;
+      },
+      requestNativeGoogleSignIn: () => {
+        lastNativeRequested = true;
+        setTimeout(() => {
+          mockWin.__crownlineOnNativeGoogleAuth?.({
+            ok: true,
+            email: 'grandmaster.nguyen@gmail.com',
+            displayName: 'Grandmaster Nguyen',
+            providerId: 'device-google',
+          });
+        }, 5);
+        return true;
+      },
+    },
+  } as unknown as Window;
+
+  assert.equal(deriveDisplayNameFromEmail('minz.together_99@gmail.com'), 'Minz Together 99');
+  assert.equal(isNativeAndroidGooglePickerAvailable(mockWin), true);
+  assert.equal(loadActiveAuthSession(mockStorage, mockWin), null);
+  assert.deepEqual(loadSavedAuthAccounts(mockStorage), []);
+
+  // 1. Native Android OS Google Account Picker selects a device Google account
+  const pickRes = await invokeNativeAndroidGooglePicker(mockWin);
+  assert.equal(lastNativeRequested, true);
+  assert.equal(pickRes.ok, true);
+  assert.equal(pickRes.account?.email, 'grandmaster.nguyen@gmail.com');
+  assert.match(pickRes.account?.uid ?? '', /^g_grandmaster_nguyen_[0-9a-f]{16}$/);
+
+  // 2. Save active session -> persists to both localStorage and Android SharedPreferences + saved accounts list
+  const saved1 = saveActiveAuthSession(pickRes.account!, mockStorage, mockWin);
+  assert.equal(saved1.uid, pickRes.account?.uid);
+  assert.ok(String(androidPersistedJson ?? '').includes('grandmaster.nguyen@gmail.com'));
+  assert.equal(loadActiveAuthSession(mockStorage, mockWin)?.email, 'grandmaster.nguyen@gmail.com');
+  assert.equal(loadSavedAuthAccounts(mockStorage).length, 1);
+
+  // 3. Even if WebView localStorage is cleared on app restart, Android SharedPreferences restores the session
+  store.clear();
+  const restoredFromAndroid = loadActiveAuthSession(mockStorage, mockWin);
+  assert.equal(restoredFromAndroid?.email, 'grandmaster.nguyen@gmail.com');
+  assert.equal(loadSavedAuthAccounts(mockStorage).length, 1);
+
+  // 4. Add a second Google account and verify ordering + removal in saved accounts list
+  saveActiveAuthSession(
+    {
+      uid: 'firebase-uid-2',
+      email: 'second.account@gmail.com',
+      displayName: 'Second Account',
+      photoURL: 'https://example.com/avatar.png',
+      emailVerified: true,
+      providerId: 'google.com',
+      lastSignedInAt: Date.now() + 1000,
+    },
+    mockStorage,
+    mockWin
+  );
+  const allSaved = loadSavedAuthAccounts(mockStorage);
+  assert.equal(allSaved.length, 2);
+  assert.equal(allSaved[0].email, 'second.account@gmail.com');
+  assert.equal(allSaved[1].email, 'grandmaster.nguyen@gmail.com');
+
+  // 5. Explicit Sign Out clears the active session (both localStorage & Android SharedPreferences)
+  // while keeping the saved accounts list for 1-tap re-login in GoogleAccountPickerModal
+  clearActiveAuthSession(mockStorage, mockWin);
+  assert.equal(androidPersistedJson, null);
+  assert.equal(loadActiveAuthSession(mockStorage, mockWin), null);
+  assert.equal(loadSavedAuthAccounts(mockStorage).length, 2);
+
+  // 6. User can remove an account from the saved accounts list
+  const remaining = removeSavedAuthAccount('firebase-uid-2', mockStorage);
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].email, 'grandmaster.nguyen@gmail.com');
+});
+

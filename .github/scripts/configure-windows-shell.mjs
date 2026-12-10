@@ -226,9 +226,53 @@ function persistAppIcon(userDataDir, iconId) {
   }
 }
 
+const PERSISTED_AUTH_SESSION_FILENAME = 'auth-session.json';
+
+function getPersistedAuthSessionFilePath(userDataDir) {
+  return resolveConfinedPath(userDataDir, PERSISTED_AUTH_SESSION_FILENAME);
+}
+
+function readPersistedAuthSession(userDataDir) {
+  const filePath = getPersistedAuthSessionFilePath(userDataDir);
+  if (!filePath) return null;
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && typeof parsed.uid === 'string' && parsed.uid.trim()) {
+      return parsed;
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function persistAuthSession(userDataDir, sessionObj) {
+  const filePath = getPersistedAuthSessionFilePath(userDataDir);
+  if (!filePath) return { ok: false, error: 'invalid_path' };
+  try {
+    if (!sessionObj) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch (e) {}
+      return { ok: true };
+    }
+    if (typeof sessionObj !== 'object' || typeof sessionObj.uid !== 'string' || !sessionObj.uid.trim()) {
+      return { ok: false, error: 'invalid_session' };
+    }
+    const baseDir = path.dirname(filePath);
+    fs.mkdirSync(baseDir, { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(sessionObj, null, 2) + '\\n', 'utf8');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: 'write_failed' };
+  }
+}
+
 module.exports = {
   DEFAULT_APP_ICON_ID: DEFAULT_APP_ICON_ID,
   PERSISTED_ICON_FILENAME: PERSISTED_ICON_FILENAME,
+  PERSISTED_AUTH_SESSION_FILENAME: PERSISTED_AUTH_SESSION_FILENAME,
   APP_ICON_FILES: APP_ICON_FILES,
   isValidAppIconId: isValidAppIconId,
   resolveAppIconId: resolveAppIconId,
@@ -237,6 +281,8 @@ module.exports = {
   getPersistedIconFilePath: getPersistedIconFilePath,
   readPersistedAppIcon: readPersistedAppIcon,
   persistAppIcon: persistAppIcon,
+  readPersistedAuthSession: readPersistedAuthSession,
+  persistAuthSession: persistAuthSession,
 };
 `;
 }
@@ -256,6 +302,12 @@ contextBridge.exposeInMainWorld(
     },
     getAppIcon: function () {
       return ipcRenderer.invoke('app-icon:get');
+    },
+    getAuthSession: function () {
+      return ipcRenderer.invoke('auth-session:get');
+    },
+    setAuthSession: function (sessionObj) {
+      return ipcRenderer.invoke('auth-session:set', sessionObj || null);
     },
   })
 );
@@ -281,6 +333,8 @@ const {
   resolveIconAssetPath,
   readPersistedAppIcon,
   persistAppIcon,
+  readPersistedAuthSession,
+  persistAuthSession,
 } = require('./icon-manager.cjs');
 
 const PORT = 38417;
@@ -399,6 +453,20 @@ if (!app.requestSingleInstanceLock()) {
       return { ok: false, error: 'untrusted_origin' };
     }
     return applyWindowIcon(iconId, true);
+  });
+
+  ipcMain.handle('auth-session:get', function (event) {
+    if (!isTrustedIpcEvent(event)) {
+      return null;
+    }
+    return readPersistedAuthSession(app.getPath('userData'));
+  });
+
+  ipcMain.handle('auth-session:set', function (event, sessionObj) {
+    if (!isTrustedIpcEvent(event)) {
+      return { ok: false, error: 'untrusted_origin' };
+    }
+    return persistAuthSession(app.getPath('userData'), sessionObj);
   });
 
   app.whenReady().then(async function () {

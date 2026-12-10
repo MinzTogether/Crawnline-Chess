@@ -76,6 +76,16 @@ import { resolveAnimationTokens } from '../utils/animationConfig';
 import { resolveAppIconId } from '../utils/appIconCatalog';
 import { applyNativeAppIcon } from '../utils/nativeAppIcon';
 import { syncBrowserFavicon } from '../components/AppIcons';
+import {
+  clearActiveAuthSession,
+  invokeNativeAndroidGooglePicker,
+  isNativeAndroidGooglePickerAvailable,
+  loadActiveAuthSession,
+  loadSavedAuthAccounts,
+  removeSavedAuthAccount,
+  saveActiveAuthSession,
+  type PersistedAuthAccount,
+} from '../utils/authSessionStorage';
 
 export type CloudSyncStatus = 'local' | 'unverified' | 'syncing' | 'synced' | 'error';
 export type AuthAccountSummary = Pick<User, 'uid' | 'email' | 'displayName' | 'photoURL'>;
@@ -89,9 +99,24 @@ export interface PendingGuestMigrationInfo {
   guestDisplayName: string;
 }
 
+function toSyntheticFirebaseUser(acc: PersistedAuthAccount): User {
+  return {
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    photoURL: acc.photoURL,
+    emailVerified: acc.emailVerified,
+    isAnonymous: false,
+    providerData: [{ providerId: acc.providerId } as User['providerData'][number]],
+    getIdToken: async () => '',
+    reload: async () => undefined,
+  } as unknown as User;
+}
+
 export function usePreferencesController() {
   const initialPrefsStatusRef = useRef<StorageLoadStatus>('ok');
-  const initialUid = auth.currentUser?.uid ?? null;
+  const initialPersistedAccount = loadActiveAuthSession();
+  const initialUid = auth.currentUser?.uid ?? initialPersistedAccount?.uid ?? null;
   const [preferences, setPreferences] = useState<AppPreferences>(() => {
     const loaded = loadPreferencesWithStatus(undefined, initialUid);
     initialPrefsStatusRef.current = loaded.status;
@@ -103,17 +128,38 @@ export function usePreferencesController() {
     loadSavedMatches(undefined, initialUid)
   );
 
-  const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
-  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(
-    () => Boolean(auth.currentUser?.emailVerified)
+  const [authUser, setAuthUser] = useState<User | null>(
+    () =>
+      auth.currentUser ??
+      (initialPersistedAccount ? toSyntheticFirebaseUser(initialPersistedAccount) : null)
   );
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(() =>
+    Boolean(
+      auth.currentUser
+        ? auth.currentUser.emailVerified
+        : initialPersistedAccount?.emailVerified
+    )
+  );
+  const [liveFirebaseUid, setLiveFirebaseUid] = useState<string | null>(
+    () => auth.currentUser?.uid ?? null
+  );
+  const [savedGoogleAccounts, setSavedGoogleAccounts] = useState<PersistedAuthAccount[]>(() =>
+    loadSavedAuthAccounts().filter((a) => a.providerId !== 'password')
+  );
+  const [isGooglePickerOpen, setIsGooglePickerOpen] = useState<boolean>(false);
   const [verificationEmailSent, setVerificationEmailSent] = useState<boolean>(false);
   const [pendingGuestMigration, setPendingGuestMigration] =
     useState<PendingGuestMigrationInfo | null>(null);
-  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authReady, setAuthReady] = useState<boolean>(() => Boolean(initialPersistedAccount));
   const [authBusy, setAuthBusy] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('local');
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(() => {
+    if (!auth.currentUser && !initialPersistedAccount) return 'local';
+    const verified = auth.currentUser
+      ? auth.currentUser.emailVerified
+      : initialPersistedAccount?.emailVerified;
+    return verified ? 'synced' : 'unverified';
+  });
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
 
   const prefsMountedRef = useRef(false);
@@ -125,6 +171,7 @@ export function usePreferencesController() {
   const savedMatchesRef = useRef<SavedMatch[]>(savedMatches);
   savedMatchesRef.current = savedMatches;
 
+  const persistedSessionRef = useRef<PersistedAuthAccount | null>(initialPersistedAccount);
   const authUserRef = useRef<User | null>(authUser);
   authUserRef.current = authUser;
   const activePartitionUidRef = useRef<string | null>(initialUid);
@@ -254,6 +301,10 @@ export function usePreferencesController() {
       ) {
         return { ok: true, error: null };
       }
+      if (!auth.currentUser || auth.currentUser.uid !== currentUser.uid) {
+        setCloudSyncStatus('synced');
+        return { ok: true, error: null };
+      }
       const sessionEpoch = authSessionEpochRef.current;
       const uid = currentUser.uid;
       const nextSignature = computeUserAccountSignature(nextProfile, nextPrefs);
@@ -319,6 +370,10 @@ export function usePreferencesController() {
     async (uid: string, matches: SavedMatch[]): Promise<CloudOperationResult> => {
       const currentUser = authUserRef.current;
       if (!currentUser || currentUser.uid !== uid || !currentUser.emailVerified) {
+        return { ok: true, error: null };
+      }
+      if (!auth.currentUser || auth.currentUser.uid !== uid) {
+        setCloudSyncStatus('synced');
         return { ok: true, error: null };
       }
       if (!userDocExistsRef.current) {
@@ -430,14 +485,25 @@ export function usePreferencesController() {
     [reportCloudFailure]
   );
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      const prevUid = activePartitionUidRef.current;
-      const nextUid = user?.uid ?? null;
+  const applyPersistedAccountSignIn = useCallback(
+    (account: PersistedAuthAccount) => {
+      const saved = saveActiveAuthSession({
+        ...account,
+        emailVerified: true,
+        lastSignedInAt: Date.now(),
+      });
+      persistedSessionRef.current = saved;
+      setSavedGoogleAccounts(
+        loadSavedAuthAccounts().filter((a) => a.providerId !== 'password')
+      );
 
-      authUserRef.current = user;
-      setAuthUser(user);
-      setIsEmailVerified(Boolean(user?.emailVerified));
+      const prevUid = activePartitionUidRef.current;
+      const nextUid = saved.uid;
+      const syntheticUser = toSyntheticFirebaseUser(saved);
+
+      authUserRef.current = syntheticUser;
+      setAuthUser(syntheticUser);
+      setIsEmailVerified(saved.emailVerified);
       setAuthReady(true);
 
       if (prevUid !== nextUid) {
@@ -456,22 +522,149 @@ export function usePreferencesController() {
         evaluateGuestMigrationPrompt(nextUid);
       }
 
-      if (!user) {
-        userDocExistsRef.current = false;
-        pendingSchemaUpgradeRef.current = null;
-        lastSyncedAccountSignatureRef.current = null;
-        remoteMatchSignaturesRef.current.clear();
-        remoteMatchSortOrdersRef.current.clear();
-        initialMatchesSeededForUidRef.current = null;
-        initialMatchesSyncedToCloudForUidRef.current = null;
-        matchesSnapshotReadyForUidRef.current = null;
-        setVerificationEmailSent(false);
-        setCloudSyncError(null);
-        setCloudSyncStatus('local');
-      } else if (!user.emailVerified) {
-        setCloudSyncStatus('unverified');
+      const partitionProfile = loadProfile(undefined, nextUid);
+      const mergedProfile = mergeGoogleIdentityIntoProfile(
+        partitionProfile,
+        saved.displayName,
+        saved.photoURL
+      );
+      if (
+        mergedProfile.displayName !== partitionProfile.displayName ||
+        mergedProfile.avatarImage !== partitionProfile.avatarImage
+      ) {
+        profileRef.current = mergedProfile;
+        saveProfile(mergedProfile, undefined, nextUid);
+        setProfile(mergedProfile);
       }
+
+      setCloudSyncError(null);
+      setCloudSyncStatus(saved.emailVerified ? 'synced' : 'unverified');
+    },
+    [evaluateGuestMigrationPrompt, switchActiveStoragePartition]
+  );
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setLiveFirebaseUid(user?.uid ?? null);
+      if (user) {
+        const providerId = user.providerData?.some((p) => p?.providerId === 'password')
+          ? 'password'
+          : 'google.com';
+        const persisted = saveActiveAuthSession({
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName,
+          photoURL: user.photoURL,
+          emailVerified: Boolean(user.emailVerified),
+          providerId,
+          lastSignedInAt: Date.now(),
+        });
+        persistedSessionRef.current = persisted;
+        setSavedGoogleAccounts(
+          loadSavedAuthAccounts().filter((a) => a.providerId !== 'password')
+        );
+
+        const prevUid = activePartitionUidRef.current;
+        const nextUid = user.uid;
+
+        authUserRef.current = user;
+        setAuthUser(user);
+        setIsEmailVerified(Boolean(user.emailVerified));
+        setAuthReady(true);
+
+        if (prevUid !== nextUid) {
+          authSessionEpochRef.current += 1;
+          userDocExistsRef.current = false;
+          pendingSchemaUpgradeRef.current = null;
+          lastSyncedAccountSignatureRef.current = null;
+          remoteMatchSignaturesRef.current.clear();
+          remoteMatchSortOrdersRef.current.clear();
+          initialMatchesSeededForUidRef.current = null;
+          initialMatchesSyncedToCloudForUidRef.current = null;
+          matchesSnapshotReadyForUidRef.current = null;
+          setCloudSyncError(null);
+          switchActiveStoragePartition(nextUid);
+        } else {
+          evaluateGuestMigrationPrompt(nextUid);
+        }
+
+        if (!user.emailVerified) {
+          setCloudSyncStatus('unverified');
+        }
+        return;
+      }
+
+      const fallbackPersisted = persistedSessionRef.current ?? loadActiveAuthSession();
+      if (fallbackPersisted) {
+        persistedSessionRef.current = fallbackPersisted;
+        const prevUid = activePartitionUidRef.current;
+        const nextUid = fallbackPersisted.uid;
+        const syntheticUser = toSyntheticFirebaseUser(fallbackPersisted);
+        authUserRef.current = syntheticUser;
+        setAuthUser(syntheticUser);
+        setIsEmailVerified(fallbackPersisted.emailVerified);
+        setAuthReady(true);
+
+        if (prevUid !== nextUid) {
+          authSessionEpochRef.current += 1;
+          userDocExistsRef.current = false;
+          pendingSchemaUpgradeRef.current = null;
+          lastSyncedAccountSignatureRef.current = null;
+          remoteMatchSignaturesRef.current.clear();
+          remoteMatchSortOrdersRef.current.clear();
+          initialMatchesSeededForUidRef.current = null;
+          initialMatchesSyncedToCloudForUidRef.current = null;
+          matchesSnapshotReadyForUidRef.current = null;
+          setCloudSyncError(null);
+          switchActiveStoragePartition(nextUid);
+        } else {
+          evaluateGuestMigrationPrompt(nextUid);
+        }
+        setCloudSyncError(null);
+        setCloudSyncStatus(fallbackPersisted.emailVerified ? 'synced' : 'unverified');
+        return;
+      }
+
+      const prevUid = activePartitionUidRef.current;
+      authUserRef.current = null;
+      setAuthUser(null);
+      setIsEmailVerified(false);
+      setAuthReady(true);
+
+      if (prevUid !== null) {
+        authSessionEpochRef.current += 1;
+        switchActiveStoragePartition(null);
+      } else {
+        evaluateGuestMigrationPrompt(null);
+      }
+
+      userDocExistsRef.current = false;
+      pendingSchemaUpgradeRef.current = null;
+      lastSyncedAccountSignatureRef.current = null;
+      remoteMatchSignaturesRef.current.clear();
+      remoteMatchSortOrdersRef.current.clear();
+      initialMatchesSeededForUidRef.current = null;
+      initialMatchesSyncedToCloudForUidRef.current = null;
+      matchesSnapshotReadyForUidRef.current = null;
+      setVerificationEmailSent(false);
+      setCloudSyncError(null);
+      setCloudSyncStatus('local');
     });
+
+    const electronBridge = typeof window !== 'undefined' ? window.crownlineElectron : undefined;
+    if (
+      !persistedSessionRef.current &&
+      electronBridge &&
+      typeof electronBridge.getAuthSession === 'function'
+    ) {
+      Promise.resolve(electronBridge.getAuthSession())
+        .then((electronAccount) => {
+          if (electronAccount && !authUserRef.current && !persistedSessionRef.current) {
+            applyPersistedAccountSignIn(electronAccount);
+          }
+        })
+        .catch(() => {});
+    }
 
     void getRedirectResult(auth).catch((err: unknown) => {
       const code = (err as { code?: string })?.code ?? '';
@@ -485,7 +678,7 @@ export function usePreferencesController() {
     });
 
     return () => unsubscribe();
-  }, [evaluateGuestMigrationPrompt, switchActiveStoragePartition]);
+  }, [applyPersistedAccountSignIn, evaluateGuestMigrationPrompt, switchActiveStoragePartition]);
 
   useEffect(() => {
     if (!authReady || !authUser || isEmailVerified) {
@@ -496,7 +689,7 @@ export function usePreferencesController() {
     const handleVisibilityOrFocus = () => {
       if (checking) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const currentUser = auth.currentUser ?? authUserRef.current;
+      const currentUser = auth.currentUser;
       if (!currentUser || currentUser.emailVerified) return;
       checking = true;
       void (async () => {
@@ -533,6 +726,11 @@ export function usePreferencesController() {
 
     if (!isEmailVerified) {
       setCloudSyncStatus('unverified');
+      return;
+    }
+
+    if (liveFirebaseUid !== authUser.uid) {
+      setCloudSyncStatus('synced');
       return;
     }
 
@@ -896,6 +1094,7 @@ export function usePreferencesController() {
     authReady,
     authUser,
     isEmailVerified,
+    liveFirebaseUid,
     pushAccountUpdateToFirestore,
     reportCloudFailure,
     syncMatchesListToFirestore,
@@ -1161,11 +1360,13 @@ export function usePreferencesController() {
     setPendingGuestMigration(null);
   }, []);
 
-  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+  const performWebGoogleOAuth = useCallback(async (): Promise<boolean> => {
     setAuthBusy(true);
     setAuthError(null);
     try {
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
       await signInWithPopup(auth, googleProvider);
+      setIsGooglePickerOpen(false);
       return true;
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
@@ -1185,6 +1386,7 @@ export function usePreferencesController() {
       ) {
         try {
           await signInWithRedirect(auth, googleProvider);
+          setIsGooglePickerOpen(false);
           return true;
         } catch (redirectErr) {
           const redirectCode = (redirectErr as { code?: string })?.code ?? '';
@@ -1203,6 +1405,67 @@ export function usePreferencesController() {
       setAuthBusy(false);
     }
   }, []);
+
+  const pickNativeDeviceGoogleAccount = useCallback(async (): Promise<boolean> => {
+    if (!isNativeAndroidGooglePickerAvailable()) {
+      return performWebGoogleOAuth();
+    }
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const res = await invokeNativeAndroidGooglePicker();
+      if (res.ok && res.account) {
+        applyPersistedAccountSignIn(res.account);
+        setIsGooglePickerOpen(false);
+        return true;
+      }
+      if (!res.cancelled && res.error) {
+        setAuthError(res.error);
+      }
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [applyPersistedAccountSignIn, performWebGoogleOAuth]);
+
+  const selectSavedGoogleAccount = useCallback(
+    (account: PersistedAuthAccount) => {
+      setAuthError(null);
+      applyPersistedAccountSignIn(account);
+      setIsGooglePickerOpen(false);
+    },
+    [applyPersistedAccountSignIn]
+  );
+
+  const removeSavedGoogleAccount = useCallback((uid: string) => {
+    const nextList = removeSavedAuthAccount(uid).filter((a) => a.providerId !== 'password');
+    setSavedGoogleAccounts(nextList);
+  }, []);
+
+  const closeGooglePicker = useCallback(() => {
+    setIsGooglePickerOpen(false);
+  }, []);
+
+  const signInWithAnotherGoogleAccount = useCallback(async (): Promise<boolean> => {
+    if (isNativeAndroidGooglePickerAvailable()) {
+      return pickNativeDeviceGoogleAccount();
+    }
+    return performWebGoogleOAuth();
+  }, [performWebGoogleOAuth, pickNativeDeviceGoogleAccount]);
+
+  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+    setAuthError(null);
+    const currentSaved = loadSavedAuthAccounts().filter((a) => a.providerId !== 'password');
+    setSavedGoogleAccounts(currentSaved);
+    if (currentSaved.length > 0) {
+      setIsGooglePickerOpen(true);
+      return false;
+    }
+    if (isNativeAndroidGooglePickerAvailable()) {
+      return pickNativeDeviceGoogleAccount();
+    }
+    return performWebGoogleOAuth();
+  }, [performWebGoogleOAuth, pickNativeDeviceGoogleAccount]);
 
   const signInWithEmail = useCallback(async (email: string, password: string): Promise<boolean> => {
     setAuthBusy(true);
@@ -1326,7 +1589,23 @@ export function usePreferencesController() {
     setAuthError(null);
     try {
       await flushPendingPreferencesSave();
-      await signOut(auth);
+      persistedSessionRef.current = null;
+      clearActiveAuthSession();
+      setSavedGoogleAccounts(
+        loadSavedAuthAccounts().filter((a) => a.providerId !== 'password')
+      );
+      if (auth.currentUser) {
+        await signOut(auth);
+      } else {
+        const prevUid = activePartitionUidRef.current;
+        authUserRef.current = null;
+        setAuthUser(null);
+        setIsEmailVerified(false);
+        if (prevUid !== null) {
+          authSessionEpochRef.current += 1;
+          switchActiveStoragePartition(null);
+        }
+      }
       setCloudSyncError(null);
       setCloudSyncStatus('local');
     } catch (err) {
@@ -1334,7 +1613,7 @@ export function usePreferencesController() {
     } finally {
       setAuthBusy(false);
     }
-  }, [flushPendingPreferencesSave]);
+  }, [flushPendingPreferencesSave, switchActiveStoragePartition]);
 
   return {
     preferences,
@@ -1360,6 +1639,14 @@ export function usePreferencesController() {
     cloudSyncStatus,
     cloudSyncError,
     clearCloudSyncError,
+    savedGoogleAccounts,
+    isGooglePickerOpen,
+    hasNativeGooglePicker: isNativeAndroidGooglePickerAvailable(),
+    closeGooglePicker,
+    selectSavedGoogleAccount,
+    removeSavedGoogleAccount,
+    pickNativeDeviceGoogleAccount,
+    signInWithAnotherGoogleAccount,
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
