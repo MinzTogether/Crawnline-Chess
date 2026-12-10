@@ -291,6 +291,11 @@ public class MainActivity extends BridgeActivity {
     private static final String JS_BRIDGE_NAME = "CrownlineAndroidIcon";
     private static final String AUTH_PREFS_NAME = "crownline_native_auth_prefs";
     private static final String AUTH_PREFS_KEY = "persisted_auth_account_json";
+    private static final String GMS_PACKAGE_NAME = "com.google.android.gms";
+    private static final String ACTION_CHOOSE_ACCOUNT_USERTILE =
+        "com.google.android.gms.common.account.CHOOSE_ACCOUNT_USERTILE";
+    private static final String ACTION_CHOOSE_ACCOUNT =
+        "com.google.android.gms.common.account.CHOOSE_ACCOUNT";
     private static final int RC_CHOOSE_GOOGLE_ACCOUNT = 9401;
     public static final String OFFICIAL_FIREBASE_AUTH_DOMAIN = ${JSON.stringify(safeAuthDomain)};
 
@@ -360,33 +365,111 @@ public class MainActivity extends BridgeActivity {
             || lowerHost.endsWith(".gstatic.com");
     }
 
+    private static String formatDisplayNameFromEmail(String email) {
+        if (email == null) {
+            return "Player";
+        }
+        String localPart = email.split("@")[0].trim();
+        if (localPart.isEmpty()) {
+            return "Player";
+        }
+        String[] tokens = localPart.split("[._+-]+");
+        StringBuilder sb = new StringBuilder();
+        for (String token : tokens) {
+            if (token == null || token.isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            if (token.length() == 1) {
+                sb.append(token.toUpperCase());
+            } else {
+                sb.append(Character.toUpperCase(token.charAt(0)))
+                  .append(token.substring(1));
+            }
+        }
+        return sb.length() > 0 ? sb.toString() : localPart;
+    }
+
+    private static void applyGmsAccountPickerExtras(Intent intent, String callerPackage) {
+        String[] googleTypes = new String[]{"com.google"};
+        intent.putExtra(AccountManager.KEY_ACCOUNT_TYPES, googleTypes);
+        intent.putExtra("allowableAccountTypes", googleTypes);
+        intent.putExtra("alwaysPromptForAccount", true);
+        intent.putExtra("setGmsCoreAccount", false);
+        intent.putExtra("overrideTheme", 0);
+        intent.putExtra("overrideCustomTheme", 0);
+        if (callerPackage != null && !callerPackage.isEmpty()) {
+            intent.putExtra("realClientPackage", callerPackage);
+        }
+    }
+
+    private Intent buildGoogleAccountPickerIntent() {
+        String callerPkg = getPackageName();
+        try {
+            Intent userTileIntent = new Intent(ACTION_CHOOSE_ACCOUNT_USERTILE);
+            userTileIntent.setPackage(GMS_PACKAGE_NAME);
+            applyGmsAccountPickerExtras(userTileIntent, callerPkg);
+            if (userTileIntent.resolveActivity(getPackageManager()) != null) {
+                return userTileIntent;
+            }
+        } catch (Exception ignored) {
+        }
+
+        try {
+            Intent gmsChooseIntent = new Intent(ACTION_CHOOSE_ACCOUNT);
+            gmsChooseIntent.setPackage(GMS_PACKAGE_NAME);
+            applyGmsAccountPickerExtras(gmsChooseIntent, callerPkg);
+            if (gmsChooseIntent.resolveActivity(getPackageManager()) != null) {
+                return gmsChooseIntent;
+            }
+        } catch (Exception ignored) {
+        }
+
+        Intent fallbackIntent = AccountManager.newChooseAccountIntent(
+            null,
+            null,
+            new String[]{"com.google"},
+            null,
+            null,
+            null,
+            null
+        );
+        applyGmsAccountPickerExtras(fallbackIntent, callerPkg);
+        return fallbackIntent;
+    }
+
     private void dispatchNativeGoogleAuthPayload(final String payloadJson) {
         runOnUiThread(() -> {
-            if (getBridge() == null || getBridge().getWebView() == null) {
+            if (isFinishing() || isDestroyed() || getBridge() == null || getBridge().getWebView() == null) {
                 return;
             }
-            String quoted = JSONObject.quote(payloadJson != null ? payloadJson : "{}");
-            String script =
+            final WebView webView = getBridge().getWebView();
+            final String quoted = JSONObject.quote(payloadJson != null ? payloadJson : "{}");
+            final String script =
                 "if (typeof window.__crownlineOnNativeGoogleAuth === 'function') {" +
                 "  window.__crownlineOnNativeGoogleAuth(" + quoted + ");" +
                 "}";
-            getBridge().getWebView().evaluateJavascript(script, null);
+            webView.post(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    try {
+                        webView.evaluateJavascript(script, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
         });
     }
 
     private boolean launchNativeGoogleAccountPicker() {
         try {
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
                 try {
-                    Intent intent = AccountManager.newChooseAccountIntent(
-                        null,
-                        null,
-                        new String[]{"com.google"},
-                        null,
-                        null,
-                        null,
-                        null
-                    );
+                    Intent intent = buildGoogleAccountPickerIntent();
                     startActivityForResult(intent, RC_CHOOSE_GOOGLE_ACCOUNT);
                 } catch (Exception e) {
                     try {
@@ -406,17 +489,18 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == RC_CHOOSE_GOOGLE_ACCOUNT) {
             try {
                 if (resultCode == Activity.RESULT_OK && data != null) {
                     String email = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
                     if (email != null && !email.trim().isEmpty()) {
                         String cleanEmail = email.trim();
-                        String localPart = cleanEmail.split("@")[0];
+                        String displayName = formatDisplayNameFromEmail(cleanEmail);
                         JSONObject res = new JSONObject();
                         res.put("ok", true);
                         res.put("email", cleanEmail);
-                        res.put("displayName", localPart);
+                        res.put("displayName", displayName);
                         res.put("providerId", "device-google");
                         res.put("emailVerified", true);
                         res.put("lastSignedInAt", System.currentTimeMillis());
@@ -431,9 +515,7 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception e) {
                 dispatchNativeGoogleAuthPayload("{\\"ok\\":false,\\"error\\":\\"activity_result_error\\"}");
             }
-            return;
         }
-        super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override
@@ -471,7 +553,11 @@ public class MainActivity extends BridgeActivity {
                     if (request != null && isInAppOAuthNavigation(request.getUrl())) {
                         return false;
                     }
-                    return super.shouldOverrideUrlLoading(view, request);
+                    try {
+                        return super.shouldOverrideUrlLoading(view, request);
+                    } catch (Exception e) {
+                        return true;
+                    }
                 }
             });
 
@@ -486,12 +572,16 @@ public class MainActivity extends BridgeActivity {
                     if (resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
                         return false;
                     }
+                    if (isFinishing() || isDestroyed()) {
+                        return false;
+                    }
                     final Dialog oauthDialog = new Dialog(
                         MainActivity.this,
                         android.R.style.Theme_DeviceDefault_NoActionBar
                     );
                     final WebView popupWebView = new WebView(MainActivity.this);
                     configureWebViewForFirebaseAuth(popupWebView);
+                    popupWebView.getSettings().setSupportMultipleWindows(false);
 
                     popupWebView.setLayoutParams(
                         new ViewGroup.LayoutParams(
@@ -499,6 +589,32 @@ public class MainActivity extends BridgeActivity {
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     );
+
+                    final boolean[] popupCleanedUp = new boolean[]{false};
+                    final Runnable cleanupPopupWebView = () -> {
+                        if (popupCleanedUp[0]) {
+                            return;
+                        }
+                        popupCleanedUp[0] = true;
+                        try {
+                            if (popupWebView.getParent() instanceof ViewGroup) {
+                                ((ViewGroup) popupWebView.getParent()).removeView(popupWebView);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        try {
+                            popupWebView.stopLoading();
+                            popupWebView.setWebChromeClient(null);
+                            popupWebView.setWebViewClient(new WebViewClient());
+                        } catch (Exception ignored) {
+                        }
+                        mainWebView.post(() -> {
+                            try {
+                                popupWebView.destroy();
+                            } catch (Exception ignored) {
+                            }
+                        });
+                    };
 
                     popupWebView.setWebViewClient(new WebViewClient() {
                         @Override
@@ -515,27 +631,21 @@ public class MainActivity extends BridgeActivity {
                             } catch (Exception ignored) {
                             }
                             try {
-                                if (oauthDialog.isShowing()) {
+                                if (!isFinishing() && !isDestroyed() && oauthDialog.isShowing()) {
                                     oauthDialog.dismiss();
                                 }
                             } catch (Exception ignored) {
                             }
-                            try {
-                                window.destroy();
-                            } catch (Exception ignored) {
-                            }
+                            cleanupPopupWebView.run();
                         }
                     });
 
                     oauthDialog.setContentView(popupWebView);
                     oauthDialog.setCancelable(true);
-                    oauthDialog.setOnDismissListener(d -> {
-                        try {
-                            popupWebView.destroy();
-                        } catch (Exception ignored) {
-                        }
-                    });
-                    oauthDialog.show();
+                    oauthDialog.setOnDismissListener(d -> cleanupPopupWebView.run());
+                    if (!isFinishing() && !isDestroyed()) {
+                        oauthDialog.show();
+                    }
 
                     WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
                     transport.setWebView(popupWebView);

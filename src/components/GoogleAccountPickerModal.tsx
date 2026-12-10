@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { Smartphone, Trash2, UserPlus, X } from 'lucide-react';
 import type { PersistedAuthAccount } from '../utils/authSessionStorage';
+import type { AppIconId } from '../utils/appIconCatalog';
+import { AppLogoIcon } from './AppIcons';
 import { useI18n } from '../i18n/LanguageContext';
 
 interface GoogleAccountPickerModalProps {
@@ -8,6 +10,7 @@ interface GoogleAccountPickerModalProps {
   accounts: PersistedAuthAccount[];
   hasNativeDevicePicker: boolean;
   authBusy: boolean;
+  appIcon?: AppIconId;
   onSelectAccount: (account: PersistedAuthAccount) => void;
   onRemoveAccount: (uidOrEmail: string) => void;
   onPickFromNativeDevice: () => void;
@@ -15,11 +18,31 @@ interface GoogleAccountPickerModalProps {
   onClose: () => void;
 }
 
+const GOOGLE_AVATAR_PALETTE = [
+  '#E91E63',
+  '#1A73E8',
+  '#1E8E3E',
+  '#F29900',
+  '#9334E6',
+  '#00897B',
+  '#D93025',
+  '#5C6BC0',
+] as const;
+
+function pickGoogleAvatarColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return GOOGLE_AVATAR_PALETTE[hash % GOOGLE_AVATAR_PALETTE.length];
+}
+
 export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> = ({
   isOpen,
   accounts,
   hasNativeDevicePicker,
   authBusy,
+  appIcon = 'white-king',
   onSelectAccount,
   onRemoveAccount,
   onPickFromNativeDevice,
@@ -52,122 +75,115 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
           onClose();
         }
       }}
-      className="fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto anim-modal-backdrop"
+      className="fixed inset-0 z-60 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto anim-modal-backdrop"
     >
       <div
         data-testid="google-account-picker-modal"
-        className="w-full max-w-[420px] rounded-2xl bg-[var(--app-surface)] border border-[var(--app-border-strong)] shadow-2xl p-5 flex flex-col gap-4 anim-modal-card my-auto"
+        className="relative w-full max-w-[460px] rounded-[24px] bg-white text-[#1f1f1f] shadow-[0_20px_50px_rgba(0,0,0,0.45)] px-6 pt-7 pb-4 flex flex-col anim-modal-card my-auto"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[var(--app-surface-2)] border border-[var(--app-border-strong)] flex items-center justify-center shrink-0">
-              <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#EA4335"
-                  d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3 14.7 2 12 2 6.5 2 2 6.5 2 12s4.5 10 10 10c5.8 0 9.6-4.1 9.6-9.8 0-.7-.1-1.2-.2-1.7H12z"
-                />
-              </svg>
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="google-picker-title"
-                className="text-base font-extrabold tracking-tight text-[var(--app-text)] leading-tight"
-              >
-                {t('googlePickerTitle')}
-              </h2>
-              <p className="text-xs text-[var(--app-text-muted)] mt-0.5 leading-relaxed">
-                {t('googlePickerSubtitle')}
-              </p>
-            </div>
-          </div>
+        <button
+          type="button"
+          data-testid="google-picker-close"
+          disabled={authBusy}
+          onClick={onClose}
+          aria-label={t('close')}
+          className="absolute top-4 right-4 p-2 rounded-full text-[#5f6368] hover:text-[#1f1f1f] hover:bg-black/5 transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <X className="w-4 h-4" />
+        </button>
 
-          <button
-            type="button"
-            data-testid="google-picker-close"
-            disabled={authBusy}
-            onClick={onClose}
-            aria-label={t('close')}
-            className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[var(--app-text)] hover:bg-[var(--app-surface-2)] transition-colors cursor-pointer shrink-0 anim-interactive"
+        <div className="flex flex-col items-center text-center px-4">
+          <AppLogoIcon
+            iconId={appIcon}
+            className="w-12 h-12 rounded-[12px] shadow-xs shrink-0"
+          />
+          <h2
+            id="google-picker-title"
+            className="text-[22px] sm:text-[24px] font-normal tracking-normal text-[#1f1f1f] mt-3.5 leading-snug"
           >
-            <X className="w-4 h-4" />
-          </button>
+            {t('googlePickerTitle')}
+          </h2>
+          <p className="text-[14px] font-normal text-[#1f1f1f] mt-1 leading-normal">
+            {t('googlePickerSubtitle')}
+          </p>
         </div>
 
-        {accounts.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--app-text-muted)] px-1">
-              {t('googlePickerSavedOnDevice')}
-            </span>
-
-            <div className="flex flex-col divide-y divide-[var(--app-border)] rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface-2)] overflow-hidden">
-              {accounts.map((acc) => {
-                const initial = (acc.displayName || acc.email || 'G').trim().charAt(0).toUpperCase();
-                return (
-                  <div
-                    key={acc.uid}
-                    data-testid={`saved-google-account-${acc.uid}`}
-                    className="flex items-center justify-between gap-2 px-3.5 py-3 hover:bg-[var(--app-surface-hover)] transition-colors"
-                  >
-                    <button
-                      type="button"
-                      disabled={authBusy}
-                      onClick={() => onSelectAccount(acc)}
-                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer disabled:opacity-50"
+        <div
+          aria-label={t('googlePickerSavedOnDevice')}
+          className="mt-5 flex flex-col divide-y divide-[#e0e3e7] border-t border-[#e0e3e7] max-h-[56vh] overflow-y-auto"
+        >
+          {accounts.map((acc) => {
+            const initial = (acc.displayName || acc.email || 'G').trim().charAt(0).toUpperCase();
+            const avatarColor = pickGoogleAvatarColor(acc.email || acc.displayName || acc.uid);
+            return (
+              <div
+                key={acc.uid}
+                data-testid={`saved-google-account-${acc.uid}`}
+                className="flex items-center justify-between gap-2 py-3.5 px-2 hover:bg-[#f1f3f4] transition-colors"
+              >
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => onSelectAccount(acc)}
+                  className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer disabled:opacity-50"
+                >
+                  {acc.photoURL ? (
+                    <img
+                      src={acc.photoURL}
+                      alt={acc.displayName || acc.email || 'Google Account'}
+                      className="w-9 h-9 rounded-full object-cover shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div
+                      style={{ backgroundColor: avatarColor }}
+                      className="w-9 h-9 rounded-full text-white font-medium text-[16px] flex items-center justify-center shrink-0 select-none"
                     >
-                      {acc.photoURL ? (
-                        <img
-                          src={acc.photoURL}
-                          alt={acc.displayName || acc.email || 'Google Account'}
-                          className="w-9 h-9 rounded-full object-cover shrink-0 border border-[var(--app-border-strong)]"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-full bg-[var(--app-accent)] text-[var(--app-accent-fg)] font-extrabold text-sm flex items-center justify-center shrink-0">
-                          {initial}
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-extrabold text-[var(--app-text)] truncate">
-                          {acc.displayName || acc.email || acc.uid}
-                        </div>
-                        {acc.email && (
-                          <div className="text-[11px] text-[var(--app-text-muted)] font-mono truncate">
-                            {acc.email}
-                          </div>
-                        )}
+                      {initial}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[14px] font-medium text-[#1f1f1f] leading-tight truncate">
+                      {acc.displayName || acc.email || acc.uid}
+                    </div>
+                    {acc.email && (
+                      <div className="text-[12px] text-[#5f6368] leading-tight truncate mt-0.5">
+                        {acc.email}
                       </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={authBusy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemoveAccount(acc.email || acc.uid);
-                      }}
-                      aria-label={t('googlePickerRemoveAccountAria')}
-                      className="p-1.5 rounded-lg text-[var(--app-text-muted)] hover:text-[#E04F4F] hover:bg-[#E04F4F]/10 transition-colors cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                </button>
 
-        <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemoveAccount(acc.email || acc.uid);
+                  }}
+                  aria-label={t('googlePickerRemoveAccountAria')}
+                  className="p-1.5 rounded-full text-[#5f6368] hover:text-[#d93025] hover:bg-[#d93025]/10 transition-colors cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })}
+
           {hasNativeDevicePicker && (
             <button
               type="button"
               data-testid="google-picker-device-btn"
               disabled={authBusy}
               onClick={onPickFromNativeDevice}
-              className="w-full py-2.5 px-3.5 rounded-xl bg-[var(--app-accent)] hover:bg-[var(--app-accent-hover)] text-[var(--app-accent-fg)] text-xs font-extrabold transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 anim-interactive"
+              className="w-full py-3.5 px-2 hover:bg-[#f1f3f4] transition-colors flex items-center gap-3.5 text-left cursor-pointer disabled:opacity-50"
             >
-              <Smartphone className="w-4 h-4 shrink-0" />
-              <span>{t('googlePickerPickFromDeviceBtn')}</span>
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-[#444746]">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <span className="text-[14px] font-medium text-[#1f1f1f] truncate">
+                {t('googlePickerPickFromDeviceBtn')}
+              </span>
             </button>
           )}
 
@@ -176,10 +192,14 @@ export const GoogleAccountPickerModal: React.FC<GoogleAccountPickerModalProps> =
             data-testid="google-picker-another-btn"
             disabled={authBusy}
             onClick={onUseAnotherAccount}
-            className="w-full py-2.5 px-3.5 rounded-xl bg-[var(--app-surface-2)] hover:bg-[var(--app-surface-hover)] border border-[var(--app-border-strong)] text-xs font-bold text-[var(--app-text)] transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 anim-interactive"
+            className="w-full py-3.5 px-2 hover:bg-[#f1f3f4] transition-colors flex items-center gap-3.5 text-left cursor-pointer disabled:opacity-50"
           >
-            <UserPlus className="w-4 h-4 shrink-0 text-[var(--app-accent)]" />
-            <span>{t('googlePickerUseAnotherBtn')}</span>
+            <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-[#444746]">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <span className="text-[14px] font-medium text-[#1f1f1f] truncate">
+              {t('googlePickerUseAnotherBtn')}
+            </span>
           </button>
         </div>
       </div>

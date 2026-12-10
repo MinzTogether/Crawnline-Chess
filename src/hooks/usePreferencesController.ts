@@ -1176,6 +1176,7 @@ export function usePreferencesController() {
       const initialIcon = preferences.appIcon;
       lastSyncedAppIconRef.current = initialIcon;
       const electronBridge = typeof window !== 'undefined' ? window.crownlineElectron : undefined;
+      const androidBridge = typeof window !== 'undefined' ? window.CrownlineAndroidIcon : undefined;
       if (
         initialPrefsStatusRef.current === 'missing' &&
         electronBridge &&
@@ -1195,16 +1196,35 @@ export function usePreferencesController() {
             }
           })
           .catch(() => {});
+      } else if (androidBridge && typeof androidBridge.getActiveAppIcon === 'function') {
+        syncBrowserFavicon(initialIcon);
+        try {
+          const activeNativeIcon = resolveAppIconId(androidBridge.getActiveAppIcon());
+          if (
+            initialPrefsStatusRef.current === 'missing' &&
+            activeNativeIcon !== preferencesRef.current.appIcon
+          ) {
+            lastSyncedAppIconRef.current = activeNativeIcon;
+            syncBrowserFavicon(activeNativeIcon);
+            setPreferences((prev) =>
+              prev.appIcon === activeNativeIcon ? prev : { ...prev, appIcon: activeNativeIcon }
+            );
+          }
+        } catch {
+          // Ignore native bridge read errors
+        }
       } else {
         applyNativeAppIcon(preferences.appIcon, {
           syncFavicon: syncBrowserFavicon,
+          win: electronBridge ? { crownlineElectron: electronBridge } : null,
         });
       }
     } else if (lastSyncedAppIconRef.current !== preferences.appIcon) {
       lastSyncedAppIconRef.current = preferences.appIcon;
+      const electronBridge = typeof window !== 'undefined' ? window.crownlineElectron : undefined;
       applyNativeAppIcon(preferences.appIcon, {
-        persistBeforeNative: () => flushImmediatePreferencesSave(preferences),
         syncFavicon: syncBrowserFavicon,
+        win: electronBridge ? { crownlineElectron: electronBridge } : null,
       });
     } else {
       syncBrowserFavicon(preferences.appIcon);

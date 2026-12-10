@@ -1632,6 +1632,7 @@ export default function App() {
             accounts={savedGoogleAccounts}
             hasNativeDevicePicker={hasNativeGooglePicker}
             authBusy={authBusy}
+            appIcon={preferences.appIcon}
             onClose={closeGooglePicker}
             onSelectAccount={selectSavedGoogleAccount}
             onRemoveAccount={removeSavedGoogleAccount}

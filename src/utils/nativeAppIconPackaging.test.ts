@@ -184,8 +184,18 @@ test('configureAndroidIcons generates all 12 mipmaps, adaptive icons, activity-a
     assert.match(mainJava, /onCreateWindow/);
     assert.match(mainJava, /WebViewTransport/);
     assert.match(mainJava, /onCloseWindow/);
+    assert.match(mainJava, /com\.google\.android\.gms\.common\.account\.CHOOSE_ACCOUNT_USERTILE/);
+    assert.match(mainJava, /com\.google\.android\.gms\.common\.account\.CHOOSE_ACCOUNT/);
     assert.match(mainJava, /AccountManager\.newChooseAccountIntent/);
     assert.match(mainJava, /RC_CHOOSE_GOOGLE_ACCOUNT = 9401/);
+    const superOnActivityResultIndex = mainJava.indexOf('super.onActivityResult(requestCode, resultCode, data);');
+    const rcChooseCheckIndex = mainJava.indexOf('if (requestCode == RC_CHOOSE_GOOGLE_ACCOUNT)');
+    assert.ok(
+      superOnActivityResultIndex > 0 && superOnActivityResultIndex < rcChooseCheckIndex,
+      'MainActivity.onActivityResult must invoke super.onActivityResult before handling RC_CHOOSE_GOOGLE_ACCOUNT'
+    );
+    assert.match(mainJava, /cleanupPopupWebView/);
+    assert.match(mainJava, /removeView\(popupWebView\)/);
     assert.match(mainJava, /requestNativeGoogleSignIn/);
     assert.match(mainJava, /getPersistedAuthAccount/);
     assert.match(mainJava, /setPersistedAuthAccount/);
